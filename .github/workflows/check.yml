@@ -414,8 +414,10 @@ jobs:
           set -euo pipefail
           prerelease=()
           [[ $GITHUB_REF_NAME == *-rc.* ]] && prerelease=(--prerelease)
-          # Every archive and provenance file listed in SHA256SUMS is attached, so
-          # a new build in build-release.sh cannot be digested but left unpublished.
+          # Every file listed in SHA256SUMS is attached: the archives and
+          # provenance files from build-release.sh and the Agent binaries and
+          # manifests sign-agent-release.sh appended, so nothing digested can be
+          # left unpublished and nothing is attached twice.
           assets=()
           while read -r _ name; do
             assets+=("$RUNNER_TEMP/dist/$name")
@@ -425,11 +427,6 @@ jobs:
             deploy/linux/node-install.sh
             deploy/linux/panel-install.sh
           )
-          shopt -s nullglob
-          for agent_asset in "$RUNNER_TEMP"/dist/proxy-agent-*.bin "$RUNNER_TEMP"/dist/proxy-agent-*.manifest.json; do
-            assets+=("$agent_asset")
-          done
-          shopt -u nullglob
           gh release create "$GITHUB_REF_NAME" "${assets[@]}" --title "$GITHUB_REF_NAME" --generate-notes "${prerelease[@]}"
         env:
           GH_TOKEN: ${{ github.token }}

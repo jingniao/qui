@@ -3,7 +3,7 @@
     <Transition name="ios-modal">
       <div
         v-if="modelValue"
-        class="fixed inset-0 z-50 bg-black/40 backdrop-blur-md flex items-center justify-center p-4 overflow-hidden"
+        class="fixed inset-0 z-[70] bg-black/40 backdrop-blur-md flex items-center justify-center p-4 overflow-hidden"
         @click.self="handleClose"
       >
         <div class="ios-modal-panel w-full max-w-md bg-white rounded-3xl shadow-ios-lg border border-black/[0.08] p-6 space-y-4">

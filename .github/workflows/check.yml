@@ -414,10 +414,13 @@ jobs:
           set -euo pipefail
           prerelease=()
           [[ $GITHUB_REF_NAME == *-rc.* ]] && prerelease=(--prerelease)
-          assets=(
-            "$RUNNER_TEMP"/dist/proxy-control-*.tar.gz
-            "$RUNNER_TEMP"/dist/sing-box-*-qui.*-linux-*.tar.gz
-            "$RUNNER_TEMP"/dist/sing-box-*-qui.*-linux-*.provenance.txt
+          # Every archive and provenance file listed in SHA256SUMS is attached, so
+          # a new build in build-release.sh cannot be digested but left unpublished.
+          assets=()
+          while read -r _ name; do
+            assets+=("$RUNNER_TEMP/dist/$name")
+          done < "$RUNNER_TEMP/dist/SHA256SUMS"
+          assets+=(
             "$RUNNER_TEMP/dist/SHA256SUMS"
             deploy/linux/node-install.sh
             deploy/linux/panel-install.sh

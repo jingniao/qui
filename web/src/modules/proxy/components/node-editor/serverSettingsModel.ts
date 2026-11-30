@@ -144,7 +144,7 @@ export function xhttpSecurityNote(security: 'reality' | 'tls'): string {
 }
 export function publicReality(value: RealitySettings): RealitySettings {
   // Select public fields explicitly, including when reading a foreign response.
-  return { public_key: value.public_key || '', handshake_target: value.handshake_target?.trim() || '', server_names: nonemptyLines(value.server_names), short_ids: nonemptyLines(value.short_ids) };
+  return { public_key: value.public_key || '', handshake_target: value.handshake_target?.trim() || '', server_names: nonemptyLines(value.server_names), short_ids: nonemptyLines(value.short_ids), ...(value.sni_guard === true ? { sni_guard: true } : {}) };
 }
 
 export function validateServerFields(settings: ProtocolSettings): string {

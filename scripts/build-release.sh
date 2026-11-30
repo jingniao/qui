@@ -70,9 +70,11 @@ for architecture in "${architectures[@]}"; do
 done
 
 OUTPUT_DIRECTORY="$output" bash "$root/scripts/build-singbox.sh"
+OUTPUT_DIRECTORY="$output" bash "$root/scripts/build-nginx.sh"
 cd -- "$output"
 : > SHA256SUMS
-for archive in proxy-control-*.tar.gz sing-box-*-qui.*-linux-*.tar.gz sing-box-*-qui.*-linux-*.provenance.txt; do
+for archive in proxy-control-*.tar.gz sing-box-*-qui.*-linux-*.tar.gz sing-box-*-qui.*-linux-*.provenance.txt \
+  nginx-*-qui.*-linux-*.tar.gz nginx-*-qui.*-linux-*.provenance.txt; do
   digest=$(sha256sum -- "$archive"); digest=${digest%% *}
   printf '%s  %s\n' "$digest" "$archive" >> SHA256SUMS
 done

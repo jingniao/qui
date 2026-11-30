@@ -17,7 +17,7 @@ export interface RuntimePolicy { sessionMinutes:number; subscriptionFormat:strin
 export interface InstallEndpoint { host:string; httpPort:number; grpcHost:string; grpcPort:number; revision:number; updatedAt:string; updatedBy:string; }
 // The Owner-chosen path of the administrator login page ('/login' by default).
 export interface AdminEntry { path:string; revision:number; updatedAt:string; updatedBy:string; }
-export interface RealityPreset { id:string; name:string; handshakeTarget:string; serverNames:string[]; transport:''|'tcp'|'xhttp'; flow:''|'xtls-rprx-vision'; }
+export interface RealityPreset { id:string; name:string; handshakeTarget:string; serverNames:string[]; transport:''|'tcp'|'xhttp'; flow:''|'xtls-rprx-vision'; sniGuard:boolean; }
 export interface RealityPresets { items:RealityPreset[]; defaultId:string; revision:number; updatedAt:string; updatedBy:string; }
 export interface RuntimeSettings { policy:RuntimePolicy; revision:number; updatedAt:string; updatedBy:string; }
 export interface RuntimeInfo {

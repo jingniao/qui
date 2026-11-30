@@ -80,3 +80,24 @@ func TestLegacyGostCoreNameIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The Nginx SNI guard is the fourth core kind: all four load, a fifth entry is refused.
+func TestConfigAllowsFourCores(t *testing.T) {
+	four := "cores:\n - name: xray\n   path: /bin/xray\n - name: sing-box\n   path: /bin/sing-box\n - name: gost\n   path: /usr/local/lib/proxy-agent/gost\n - name: nginx\n   path: /usr/local/lib/proxy-agent/nginx\n"
+	for _, tc := range []struct {
+		body  string
+		valid bool
+	}{{four, true}, {four + " - name: xray\n   path: /bin/other\n", false}} {
+		p := filepath.Join(t.TempDir(), "config.yaml")
+		if err := os.WriteFile(p, []byte("development: true\ntls:\n client_ca: ''\n"+tc.body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := LoadAgent(p)
+		if (err == nil) != tc.valid {
+			t.Fatalf("valid=%v: %v", tc.valid, err)
+		}
+		if tc.valid && (len(Cores(c)) != 4 || c.CoreName != "xray") {
+			t.Fatalf("cores = %+v, primary %q", Cores(c), c.CoreName)
+		}
+	}
+}

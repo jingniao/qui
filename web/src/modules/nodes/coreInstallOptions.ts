@@ -14,10 +14,15 @@ export const CORE_INSTALL_OPTIONS: readonly CoreInstallOption[] = [
     name: 'gost',
     label: 'GOST',
     hint: '仅 linux/amd64，端口转发与隧道'
+  },
+  {
+    name: 'nginx',
+    label: 'Nginx（Reality 防偷守卫）',
+    hint: 'linux/amd64、arm64；入站开启防偷流量后才运行'
   }
 ];
 
-export const CORE_INSTALL_ORDER: readonly CoreName[] = ['xray', 'sing-box', 'gost'];
+export const CORE_INSTALL_ORDER: readonly CoreName[] = ['xray', 'sing-box', 'gost', 'nginx'];
 
 export function installCoresDescription(cores: CoreName[]): string {
   if (!cores.length) return '仅安装 Agent，登记后在 内核管理 添加';
@@ -25,7 +30,7 @@ export function installCoresDescription(cores: CoreName[]): string {
   return '';
 }
 
-// 用户内核在前，GOST 在后；空列表与仅 GOST 均为有效安装选项。
+// 用户内核在前，GOST、Nginx 在后；空列表与仅 GOST 均为有效安装选项。
 export function sortInstallCores(cores: Iterable<CoreName>, primary?: string): CoreName[] {
   const set = new Set(cores);
   const ordered = CORE_INSTALL_ORDER.filter(name => set.has(name));

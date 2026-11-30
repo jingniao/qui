@@ -68,6 +68,8 @@ Xray、sing-box 承载用户接入、身份、分流、Direct/Block、代理出�
 
 `desiredstate.Validate` 与 `ValidateCoreProtocol` 拒绝 GOST 的非 forward 入站；空 `core` 随主核心；能否安装 GOST 由 `Hello.gost_core_supported` 决定，不从版本号推断。GOST 永不成为主核心；支持 `core_optional_supported=true` 的 Agent 可没有用户内核（Xray/sing-box），旧 Agent 仍保留最后一个用户内核（`last_core`）。隧道管理要求各跳已启用 GOST，两节点契约 ≥3、三节点 ≥4，接收跳须公网地址或连接地址覆盖（第 14 节）。
 
+Nginx 是 Reality 防偷守卫核心（qui 自建静态构建 1.30.8 + OpenSSL 3.5.9，`linux/amd64`、`arm64`，只含 stream、stream_ssl、stream_ssl_preread），不拥有入站、不承载用户、永不成为主核心，能否安装由 `Hello.nginx_core_supported` 决定。它只在节点存在启用 `sni_guard` 的 Reality 入站时运行：Agent 从这些入站生成白名单（`server_names` → `handshake_target`），在 Agent 私有回环端口（`127.0.0.1`，交接时收养）上用 `ssl_preread` 读取 SNI，白名单内原样透传给握手目标，其余 SNI（含无 SNI）交给运行目录 unix socket 上的 `ssl_reject_handshake` 回 TLS alert；用户核心渲染时把这些入站的握手目标改写为该端口。MultiRuntime 固定让 nginx 先于用户核心切换、后于它们回滚；有守卫入站但 nginx 未安装时渲染失败（`sni_guard_core_missing`），不降级直连。守卫只监听回环、单进程（`master_process off`）、`access_log off`，resolver 取节点 `/etc/resolv.conf`（`valid=60s`，无 nameserver 即渲染失败）。健康 = 子进程存活 + 端口可连 + 随机 SNI 收到 alert；握手目标每 60 秒经守卫做一次 TLS 1.3 握手测延迟，失败只上报和告警，不重启、不计入健康。
+
 # 5. 总体架构
 
 管理员浏览器 → HTTPS/SSE → `proxy-panel`（嵌入 Web、REST、SQLite、管理与发布）→ gRPC/mTLS → 多台 Node Agent → 各节点核心（接入、中转、链与出口）。控制面只运行一个中央程序。
@@ -277,7 +279,7 @@ Owner 创建节点并签发一次性注册码 → 节点运行 `deploy/linux/nod
 **支持协议与传输边界**：
 - 支持 HTTP CONNECT、SOCKS5、Shadowsocks（空 `method` 默认 `chacha20-ietf-poly1305`）、VLESS、Trojan、WireGuard（仅 Xray）、Hysteria2/TUIC（仅 sing-box 需 QUIC 能力）与端口转发（`forward`）；不支持 VMess 与系统 TUN。完整范围见[协议矩阵](protocol-support-matrix.md)。
 - 传输限制（`desiredstate.ValidateInboundTransport`，在保存、`SnapshotIntent` 与发布前三处生效）：WebSocket、gRPC 仅限 VLESS/Trojan；xhttp 仅限 VLESS；HTTP/SOCKS5/Shadowsocks 仅允许 TCP。历史修订与备份仍可读旧组合。
-- **VLESS Reality 与 xhttp**：服务端设置使用类型化 `reality{private_key,public_key,handshake_target,server_names[],short_ids[]}` 与 `xhttp{host,path,mode}`，拒绝未知字段与 `extra`/`xmux`。Xray 支持 Reality TCP（无 flow/Vision）、Reality gRPC（无 flow）与 Reality/TLS xhttp（`auto`/`packet-up`/`stream-up`/`stream-one`）；sing-box 支持 Reality TCP（无 flow/Vision，仅单个具体 DNS SNI）。Reality 私钥仅存加密设置与修订，普通读取/差异/预览隐藏，普通编辑不轮换；X25519 密钥对须无填充 base64url 32 字节且公私钥匹配；Short ID 为 1–16 字符偶数十六进制；`server_names` 为 1–16 个具体主机名/IP（不接受通配符）；Vision 仅限 TCP + TLS/Reality。编辑器支持一键填入系统「Reality 预设」（第 27.19 节）。
+- **VLESS Reality 与 xhttp**：服务端设置使用类型化 `reality{private_key,public_key,handshake_target,server_names[],short_ids[]}` 与 `xhttp{host,path,mode}`，拒绝未知字段与 `extra`/`xmux`。Xray 支持 Reality TCP（无 flow/Vision）、Reality gRPC（无 flow）与 Reality/TLS xhttp（`auto`/`packet-up`/`stream-up`/`stream-one`）；sing-box 支持 Reality TCP（无 flow/Vision，仅单个具体 DNS SNI）。Reality 私钥仅存加密设置与修订，普通读取/差异/预览隐藏，普通编辑不轮换；X25519 密钥对须无填充 base64url 32 字节且公私钥匹配；Short ID 为 1–16 字符偶数十六进制；`server_names` 为 1–16 个具体主机名/IP（不接受通配符）；Vision 仅限 TCP + TLS/Reality。编辑器支持一键填入系统「Reality 预设」（第 27.19 节）。 `reality.sni_guard`（缺省 false）开启防偷流量守卫（第 4.4 节）：`server_names` 与 `handshake_target` 主机名不得落在 CDN 平台共享域名（`cloudfront.net`、`workers.dev`、`pages.dev`）下（`sni_guard_shared_domain`）；同一节点内同一 server name 在守卫入站间（含停用）只能对应一个握手目标（`sni_guard_conflict`）；保存草稿要求节点上报 `nginx_core_supported`（否则 `sni_guard_core_unsupported`），发布与回滚要求节点已启用 nginx 核心（否则 `sni_guard_core_missing`）。编辑器的「防偷流量（SNI 守卫）」开关对 Reality 入站始终显示，未装 Nginx 时弹出安装确认并排队安装（旧 Agent 提示先升级）。
 - **逐核设置契约门禁**：`desiredstate.CoreSettingsCapability{core,settings_contract_version,combinations[]}` 按（协议、方向、安全、传输、flow）逐项声明。版本 0、缺失、未知版本（接受上报但永不授权）或未列组合在保存、快照、发布与投递/回滚前一致拒绝；携带新设置的命令须本次连接已接收新序号能力报告，支持撤回时不破坏健康控制流。
 
 **TLS 证书来源**（`inbounds.tls_source`，面板元数据不进 `desiredstate`）：
@@ -368,9 +370,9 @@ Owner 创建节点并签发一次性注册码 → 节点运行 `deploy/linux/nod
 
 「发布到节点」用当前已保存的配置生成发布预览，与节点最后一次生效的配置和入站启用意图比对。弹窗只列出有差异的发布入口，关联的出站目标随批次处理。检查失败时显示节点及原因。提交时重新检查，跳过配置已生效的节点。
 
-新规则的转发目标可选「指定服务器出站」或「指定服务器组出站」。入口和目标服务器均需 Agent v1.12.4 或更新版本。同机目标使用专用直连。跨机目标使用内部 Shadowsocks 中继，目标服务器需要公网地址、可用端口范围及匹配的核心协议能力。目标防火墙须允许入口访问分配给中继的端口。面板先发布目标服务器，再发布入口，失败按批次反向回滚。选中多台服务器发布时，面板逐台等待前一个修订或批次结束，再提交下一台。确认超时或回滚失败时暂停后续提交。目标端保留已发布配置，首次发布时只下发中继及服务器出站网络设置。备份恢复保留运行中修订的监听分配和批次基线，有运行中或待确认的入口引用时，拒绝切换监听地址族或发布缺少该监听的版本。目标的中继入站直接拨号，组内以成员顺序主备切换，所有成员不可用时阻断。既有出站、出口组和代理链策略继续使用已保存的目标。
-
 节点策略列表按各入口服务器已确认的规则及在途修订显示「待发布」「发布中」「已发布」「发布失败」或「未启用」。发布中显示已确认的入口数与当前涉及的入口总数。当前策略对应的发布失败时显示失败服务器、错误原因和配置版本，远端出站批次可显示实际失败的出口服务器。正在应用较早草稿的修订不计入当前策略的发布进度。停用策略后仍需发布，相关入口确认移除后显示「未启用」。
+
+新规则的转发目标可选「指定服务器出站」或「指定服务器组出站」。入口和目标服务器均需 Agent v1.12.4 或更新版本。同机目标使用专用直连。跨机目标使用内部 Shadowsocks 中继，目标服务器需要公网地址、可用端口范围及匹配的核心协议能力。目标防火墙须允许入口访问分配给中继的端口。面板先发布目标服务器，再发布入口，失败按批次反向回滚。选中多台服务器发布时，面板逐台等待前一个修订或批次结束，再提交下一台。确认超时或回滚失败时暂停后续提交。目标端保留已发布配置，首次发布时只下发中继及服务器出站网络设置。备份恢复保留运行中修订的监听分配和批次基线，有运行中或待确认的入口引用时，拒绝切换监听地址族或发布缺少该监听的版本。目标的中继入站直接拨号，组内以成员顺序主备切换，所有成员不可用时阻断。既有出站、出口组和代理链策略继续使用已保存的目标。
 
 - **展开上限**：单条策略手写条目 ≤2000 条；引用规则集展开后单条 ≤50000 条（超过 2000 条需逐核上报 `expanded_policy_supported`，否则快照与发布前拒绝）；整份期望状态上限 2 MiB。内置默认禁用的 `policy-block-china`（匹配 `service-cn` → Block）为普通策略，可编辑或删除。
 - **节点原生规则集**：规则集外部来源支持 `native` 格式，同时提供 sing-box `.srs` 与 Xray geosite/geoip 地址及标签（白名单限于 `testingcf.jsdelivr.net`/`cdn.jsdelivr.net`/`fastly.jsdelivr.net` 上的 MetaCubeX `meta-rules-dat`，面板与 Agent 双检）。节点所有启用 Xray/sing-box 核心均上报 `native_rule_sets_supported` 时，在期望状态 `match.rule_sets` 下发引用并跳过 yaml/text 展开（不计条数上限）；否则维持展开。Agent 在独立准备任务中下载候选文件至 `runtime/<core>/rulesets/`（单文件 ≤32 MiB、3 分钟、下载期间不阻塞心跳），失败沿用旧文件（首次缺失报 `rule_set_unavailable` 回滚），替换保留 `.prev` 以便校验或健康失败恢复，成功清理无引用旧文件。Xray 开启访问记录时仅对 WireGuard 与 HTTP/SOCKS5 按凭据复制策略规则，VLESS/Trojan/Shadowsocks 由访问日志 email 归属账户。
@@ -456,17 +458,17 @@ Linux Agent 更新仅有效本机更新授权允许保留核心：旧 Agent 最�
 
 **核心更新**：Owner 提交组件、稳定版本、白名单 GitHub URL 与厂商公布归档 SHA-256 → 面板与 Agent 双检平台/版本/来源/摘要 → 解包（拒绝符号链接、穿越、多余文件）→ 原生版本与健康校验切换，失败回滚。缺失组件走同一请求安装启用。
 - **发布信息自动填写**：`GET /api/v1/core-releases`（Owner，缓存 10 分钟，`?refresh=1` 跳过，失败不缓存且返回 502 `core_release_lookup_failed` 不回显上游）按（组件、来源）列最近 5 个正式版与厂商公布摘要（Xray `.dgst`、官方 sing-box GitHub 摘要、qui `SHA256SUMS`、GOST 本地固定值），面板从不自行算摘要；按节点架构与 libc（Alpine 选 `-musl`）解析，手改后不覆盖。
-- **来源约束**：Xray 仅官方；sing-box 支持官方与精确 `sing-box-<版本>-qui.<序号>-linux-<架构>.tar.gz`（需 Agent 能力）；GOST 固定 `linux/amd64` 3.3.2（`go-gost/gost` 归档摘要固定于 `pkg/contracts/release`，需 `Hello.gost_core_supported`）。
+- **来源约束**：Xray 仅官方；sing-box 支持官方与精确 `sing-box-<版本>-qui.<序号>-linux-<架构>.tar.gz`（需 Agent 能力）；GOST 固定 `linux/amd64` 3.3.2（`go-gost/gost` 归档摘要固定于 `pkg/contracts/release`，需 `Hello.gost_core_supported`）。Nginx 仅 qui 来源 `nginx-<版本>-qui.<序号>-linux-<amd64|arm64>.tar.gz`（摘要取同一发布的 `SHA256SUMS`，需 `Hello.nginx_core_supported`）。
 - **任务与回执**：按（节点、组件）唯一活跃，同节点不同组件可并发。断线重发同身份；worker 内存队列保留回执至 Ack（连续 3 次永久拒绝则丢弃并 Warn），重启丢失由重连关闭或 Owner 清理兜底。升级成功须等 `Capabilities.cores` 上报后可选，进行中列入 `core_selectionBlocked`（操作拒绝 `core_pending`）。
 - **无修订节点基础配置**：从未发布配置的在线节点升级 Agent 或核心前，调用 `POST /api/v1/nodes/{id}/baseline` 发布仅含节点级必需设置的基础修订（`auto: baseline before upgrade`，无入站不启核），等待确认（最多 3 分钟）后再排队升级。
 
-**核心移除**：`POST /api/v1/nodes/{id}/cores/{component}/remove`（Owner＋CSRF＋`confirmNodeId`＋当前确认修订）创建 `core_remove_tasks`，下发 `RemoveCoreCommand`，移除回执**持久保存**至 Ack。拒绝码：`core_in_use`（草稿/已发布含该核入站，含禁用）、`core_pending`、`last_core`（仅不支持可选用户内核的旧 Agent 不可移除最后 Xray/sing-box）、`revision_mismatch`。支持新能力的 Agent 移除最后用户内核前，面板检查全部依赖，任一阻塞返回 409 `user_core_in_use`：非 GOST 入站（草稿及已发布、启用及停用）、本节点出站/出口组/代理链跳、以本节点为中转或出口的中转线路与画布方案；GOST 隧道不阻塞。Agent 先检查回退镜像并激活配置格式 6，失败以 `fallback_incompatible` 结束移除任务，错误码原样保留。移除须确认进程退出（`ErrCoreStopUnconfirmed` 保留全部现场），随后更新 `cores.json.enc`、删 `runtime/<core>/` 与自管镜像（保留安装器文件）。回滚到已移除核心的历史修订在面板明确拒绝，须重装组件或发布新修订。
+**核心移除**：`POST /api/v1/nodes/{id}/cores/{component}/remove`（Owner＋CSRF＋`confirmNodeId`＋当前确认修订）创建 `core_remove_tasks`，下发 `RemoveCoreCommand`，移除回执**持久保存**至 Ack。拒绝码：`core_in_use`（草稿/已发布含该核入站，含禁用）；移除 nginx 时，任何开启 `sni_guard` 的 Reality 入站（草稿或已发布、启用或停用）都算占用、`core_pending`、`last_core`（仅不支持可选用户内核的旧 Agent 不可移除最后 Xray/sing-box）、`revision_mismatch`。支持新能力的 Agent 移除最后用户内核前，面板检查全部依赖，任一阻塞返回 409 `user_core_in_use`：非 GOST 入站（草稿及已发布、启用及停用）、本节点出站/出口组/代理链跳、以本节点为中转或出口的中转线路与画布方案；GOST 隧道不阻塞。Agent 先检查回退镜像并激活配置格式 6，失败以 `fallback_incompatible` 结束移除任务，错误码原样保留。移除须确认进程退出（`ErrCoreStopUnconfirmed` 保留全部现场），随后更新 `cores.json.enc`、删 `runtime/<core>/` 与自管镜像（保留安装器文件）。回滚到已移除核心的历史修订在面板明确拒绝，须重装组件或发布新修订。
 
 # 23. Node Agent 模块设计
 
 受支持代码以 **v1.7.5** 为下限：低版本、dev 或缺版本 Agent 在 `Enroll` 与 `Hello` 阶段拒绝（登记检查先于签证与 token 消耗）。安装与恢复前的镜像探测必须同时通过 v2 storage 与 control-only 合同，缺能力或多余输出一律拒绝。目录沿用 1.7.5 布局；保留对 1.7.5 有效安装记录 v1 的兼容读取。
 
-核心模块：`Identity`（身份/证书）、`Control`（连接/心跳/重连/Ack）、`Capability`（系统/核心探测）、`Reconciler`（期望协调）、`Compiler`（Xray/sing-box/GOST）、`Supervisor`（进程/健康）、`Collector`（统计/域名）、`Spool`（持久缓存）、`Updater`/`agenthost`/`agentjobs`（Agent 与核心更新）。GOST 持久化 JSON、运行前生成 YAML。
+核心模块：`Identity`（身份/证书）、`Control`（连接/心跳/重连/Ack）、`Capability`（系统/核心探测）、`Reconciler`（期望协调）、`Compiler`（Xray/sing-box/GOST/Nginx 守卫）、`Supervisor`（进程/健康）、`Collector`（统计/域名）、`Spool`（持久缓存）、`Updater`/`agenthost`/`agentjobs`（Agent 与核心更新）。GOST 持久化 JSON、运行前生成 YAML。
 
 **安全与固定操作白名单**：**严禁**任意 Shell、Web Terminal、任意命令或上传脚本执行。仅允许应用/回滚版本、重启/重载核心、健康检查、证书轮换、Agent/核心更新与移除，以及以下固定操作：
 - **强制出站源地址与端口跳跃**：独立 oneshot `host-network` helper（仅 `CAP_NET_ADMIN`）维护 nft 表 `inet proxy_agent_source`（含 `extra_exempt_ipv4/ipv6`，每族最多 16 项，由回执 `features:["extra_exempt"]` 声明能力；`panel_ipv4/ipv6` 为面板控制地址每族最多 16 项、渲染为 `daddr != {…}`，由 `panel_exempt` 声明，旧 helper 不写该字段）与 `inet proxy_agent_hop`。
@@ -705,6 +707,7 @@ POST /api/v1/revisions
 POST /api/v1/revisions/{id}/deploy
 POST /api/v1/nodes/{id}/rollback
 POST /api/v1/nodes/{id}/baseline                  # Owner+CSRF，{confirmNodeId}，无修订节点发布升级基础配置
+GET  /api/v1/revisions/{id}/diff                 # 另含 guardRoutes[{serverName,target}]（守卫白名单，不含端口和密钥）
 GET/POST /api/v1/nodes/{id}/restart-core          # {expectedRevision,confirmNodeId,core?}，空 core 为整节点
 GET  /api/v1/nodes/{id}/health-checks
 GET  /api/v1/nodes/{id}/inbound-states            # Owner/Viewer，逐入站发布状态
@@ -868,7 +871,7 @@ POST /api/v1/notification-channels/{id}/test
 
 ## 27.19 系统设置：Reality 预设（v1.6.0）
 
-存于 `system_settings.reality_presets`，`GET/PUT /api/v1/system/reality-presets`（Owner＋CSRF＋`expectedRevision`）。最多 20 项，仅存公开参数 `{id,name,handshakeTarget,serverNames,transport,flow}` 与 `defaultId`（不含私钥或 Short ID）；名称 1–64 字符唯一，`serverNames` 为 1–16 个具体 DNS 主机名，`transport` 为 `''`/`tcp`/`xhttp`，Vision 仅配 `tcp`。编辑器仅复制参数，不绑定预设 ID。
+存于 `system_settings.reality_presets`，`GET/PUT /api/v1/system/reality-presets`（Owner＋CSRF＋`expectedRevision`）。最多 20 项，仅存公开参数 `{id,name,handshakeTarget,serverNames,transport,flow,sniGuard}` 与 `defaultId`（不含私钥或 Short ID）；名称 1–64 字符唯一，`serverNames` 为 1–16 个具体 DNS 主机名，`transport` 为 `''`/`tcp`/`xhttp`，Vision 仅配 `tcp`。编辑器仅复制参数，不绑定预设 ID。`sniGuard` 一并复制到入站的 `reality.sni_guard`，节点未装 Nginx 时走同一安装确认。
 
 # 28. gRPC 节点通信
 
@@ -880,6 +883,7 @@ POST /api/v1/notification-channels/{id}/test
 关键字段与能力协商：
 - `Heartbeat`：省略即缺测、实测 0 保留；`public_ip`（9）由默认路由网卡按公网 IPv4 ＞ 公网 IPv6 选出（绝不发私网/回环/CGNAT）；`interfaces`（20）上报网卡累计字节；`boot_id`（34）与 `default_route_interface`（35）用于整机流量；`public_addresses`（36）上报最多 16 个全局单播候选；`tcp_out_segs`（37）与 `tcp_retrans_segs`（38）用于计算 TCP 重传率；`source_address_status`（39）上报运行修订中已不在本机的出站源绑定（见 13.1「出口 IP 缺失报警」）。
 - **GOST 能力**：`Hello.gost_core_supported`（13）声明可安装/移除 GOST（落库 `nodes.gost_core_supported`，恢复清零重连刷新）；`CoreCapability.gost_contract_version`（9）声明契约版本（0–4，当前 Agent 上报 **4**，隧道两节点 ≥3、三节点 ≥4）。
+- **Nginx 守卫**：`Hello.nginx_core_supported`（22）声明可安装 Nginx 守卫（落库 `nodes.nginx_core_supported`，迁移 0168，恢复清零）；`CoreStatus.guard_targets`（6，仅 nginx，≤64 项）上报每条白名单路由最近一次上游探测（延迟、最近错误、连续失败次数）。面板在运行快照 `cores[].guardTargets` 输出，连续失败达 3 次时按失败段发一次 `sni_guard_target` 告警（标题「Reality 握手目标异常」），恢复后再失败才再次告警。
 - **逐核与主机能力**：逐核声明 `tls_certificate_files_supported`（12）、`domain_keyword_supported`（13）、`expanded_policy_supported`（14）、`native_rule_sets_supported`（15）、`outbound_source_supported`（16）及 `server_settings_contract_version`/`combinations`（10/11）；节点级声明 `panel_catalogue_supported`（26）、`port_hop_supported`（28）、`host_source_extra_exempt_supported`（32）。`HostInfo` 上报 `/etc/proxy-agent/certs/` 只读证书清单（9/10，永不读私钥，5 分钟重扫）及虚拟化、19 键调优状态、可用/可加载算法、句柄上限与 sysctl 来源（11–18）。`TuningResult.initial`（4）回传 19 键基线快照；`Welcome.agent_catalogue_port`（22）告知只读目录端口。
 
 # 29. 安全设计
@@ -895,6 +899,7 @@ POST /api/v1/notification-channels/{id}/test
 - Agent 主动 mTLS 连接中央端，每节点独立私钥（不上传）与 90 天证书，支持轮换、吊销与一次性注册/恢复码（旧指纹永久作废）。
 - 自动续证仅在控制连接内执行（签发满 30 天或余期 ≤14 天，沿用原私钥，失败退避 1 小时，服务端准入一致）。
 - 不使用 SSH 作为日常控制通道，不提供任意命令执行。
+- Reality 防偷守卫只监听 `127.0.0.1`，不占公网端口，不记录探测者 IP 或 SNI（`access_log off`）。
 - 网页升级须先建立受管安装历史；旧托管目录 `GET /agent-catalogue/` 仅开放严格正则白名单路径，底层 `os.OpenRoot` 防路径穿越，且 Agent 仅信控制连接同主机与 Welcome 端口。
 
 ## 29.3 凭据安全

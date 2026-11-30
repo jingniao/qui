@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 中央面板 `proxy-panel` | `cmd/panel`、`internal/panel`、`internal/platform`、`web` | 管理、订阅、策略、发布、统计与备份恢复 |
 | 节点 `proxy-agent` | `cmd/agent`、`internal/agent` | 注册、配置应用、核心管理、采集、断线缓存与更新 |
-| 代理核心 | `internal/agent/core/{xray,singbox,gost}` | Xray、sing-box 处理用户代理；GOST 3.3.2 处理转发与加密中继 |
+| 代理核心 | `internal/agent/core/{xray,singbox,gost,nginx}` | Xray、sing-box 处理用户代理；GOST 3.3.2 处理转发与加密中继；Nginx（qui 构建）作 Reality 防偷守卫，按 SNI 白名单透传握手 |
 | 更新工具 | `cmd/qui-update-db`、`cmd/qui-update-state`、`deploy/linux/update.sh` | Bash 编排服务与锁，Go 处理数据库文件事务、journal、快照丢弃和事件编码 |
 
 面板是 Go 单体与本地 SQLite，Vue 构建产物由 `web.Files()` 嵌入。Agent 主动连接面板，用户代理流量由节点核心处理。Xray 使用官方构建，sing-box 使用官方或 qui 的未修改上游构建。
@@ -85,7 +85,7 @@ SQLite 路径来自配置 `database`。当前迁移头为 **0165**（`0165_reins
 | 订阅 | Token → 用户授权 → 成功发布节点/导入缓存 → 中立模型 → 格式导出；请求时不抓取外部来源，维护或确认离线的整条线路排除 |
 | 出站源地址 | 核心渲染绑定源 IP/网卡；入站出口 IP 分别编译、探测和选路；整机强制出站经受限 nft helper，发布后生效 |
 | 遥测 | 采样写本地 spool → 控制通道批量上传 → 面板持久入账后 ACK → Agent 删除；只聚合域名元数据，不保存正文或凭据 |
-| 多核心 | 一条 Revision 覆盖全部核心，全部校验后依序切换，失败逆序补偿；支持空核心或纯 GOST 节点时不承载用户配置与订阅 |
+| 多核心 | 一条 Revision 覆盖全部核心，全部校验后依序切换，失败逆序补偿；支持空核心或纯 GOST 节点时不承载用户配置与订阅；Nginx 守卫由 Reality 入站的 `sni_guard` 派生，固定先于用户核心切换 |
 | 隧道与画布 | 保存草稿与端口预留不部署，发布重算依赖并按出口至入口执行；订阅使用成功快照，画布仅创建受支持的代理中转 |
 | 删除与重装 | 删除先检查依赖，已登记节点撤销身份并保留历史流量。重装成功核销恢复码时，同事务将未结束升级标为 `superseded`，保留执行证据并释放配置恢复占用 |
 

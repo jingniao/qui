@@ -40,7 +40,7 @@ func RequireExpandedPolicySupport(state State, cores []CoreKeywordCapability) er
 			continue
 		}
 		for _, core := range cores {
-			if core.Name != CoreGost && !core.ExpandedPolicySupported {
+			if CarriesUsers(core.Name) && !core.ExpandedPolicySupported {
 				return &ExpandedPolicyError{PolicyName: policy.Name, Count: count}
 			}
 		}

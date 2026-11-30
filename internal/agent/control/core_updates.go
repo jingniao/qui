@@ -27,7 +27,7 @@ import (
 // expected executable, checks its own version and switches under the existing
 // supervised rollback.
 type coreUpdates struct {
-	makeRuntime  func(string, string, string, string) core.Runtime
+	makeRuntime  func(string, string, string, string) (core.Runtime, error)
 	children     map[string]*coreUpdates
 	cfg          config.Agent
 	nodeID       string

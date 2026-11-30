@@ -11,7 +11,7 @@ export function defaultRealityPreset(value: RealityPresets | null): RealityPrese
   return value?.items.find(item => item.id === value.defaultId);
 }
 export function applyRealityPreset(settings: ProtocolSettings, preset: RealityPreset, server: NodeView | undefined, core: CoreName | ''): ProtocolSettings {
-  const result = { ...settings, reality: { ...settings.reality!, handshake_target: preset.handshakeTarget, server_names: [...preset.serverNames] } };
+  const result = { ...settings, reality: { ...settings.reality!, handshake_target: preset.handshakeTarget, server_names: [...preset.serverNames], ...(preset.sniGuard === true ? { sni_guard: true } : {}) } };
   if (!preset.transport && !preset.flow) return result;
   const next = { ...result, transport: preset.transport || settings.transport || 'tcp', flow: preset.flow };
   if (serverSettingsReason(server, core, 'vless', next, false)) return result;

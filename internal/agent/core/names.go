@@ -16,5 +16,5 @@ func CarriesUsers(name string) bool { return desiredstate.CarriesUsers(name) }
 // CoreNames is every core kind this Agent runs, in the order the component
 // workers enumerate them.
 func CoreNames() []string {
-	return []string{desiredstate.CoreXray, desiredstate.CoreSingBox, desiredstate.CoreGost}
+	return []string{desiredstate.CoreXray, desiredstate.CoreSingBox, desiredstate.CoreGost, desiredstate.CoreNginx}
 }

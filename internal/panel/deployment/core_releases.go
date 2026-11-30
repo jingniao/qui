@@ -27,7 +27,7 @@ import (
 //
 //   - Xray:              the <asset>.dgst file the project publishes beside every asset;
 //   - official sing-box: the sha256 GitHub shows for the asset on the release page;
-//   - qui sing-box:      the SHA256SUMS file of our own release;
+//   - qui sing-box, qui nginx: the SHA256SUMS file of our own release;
 //   - GOST:              the reviewed pin in pkg/contracts/release, without a request.
 //
 // When two published values exist for one asset (Xray and qui also carry the
@@ -101,6 +101,9 @@ type coreReleaseSource struct {
 	// version reads the core version from a release; "" skips the release.
 	version func(tag string, assetNames []string) string
 	digest  string // "dgst", "github" or "sums"
+	// quiAsset names the archives of a qui source; its first group is the core
+	// version and its last the architecture.
+	quiAsset *regexp.Regexp
 }
 
 type coreReleaseAssetName struct {
@@ -109,6 +112,7 @@ type coreReleaseAssetName struct {
 
 var stableTagPattern = regexp.MustCompile(`^v([0-9]+\.[0-9]+\.[0-9]+)$`)
 var quiSingboxAssetPattern = regexp.MustCompile(`^sing-box-([0-9]+\.[0-9]+\.[0-9]+)-qui\.([1-9][0-9]*)-linux-(amd64|arm64)\.tar\.gz$`)
+var quiNginxAssetPattern = regexp.MustCompile(`^nginx-([0-9]+\.[0-9]+\.[0-9]+)-qui\.([1-9][0-9]*)-linux-(amd64|arm64)\.tar\.gz$`)
 var hexDigestPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func stableTagVersion(tag string, _ []string) string {
@@ -142,19 +146,31 @@ var coreReleaseSources = map[string]coreReleaseSource{
 	// and many panel releases ship the same build.
 	"sing-box/qui": {
 		component: "sing-box", source: "qui", repo: "jingniao/qui", digest: "sums",
-		version: func(tag string, names []string) string {
-			if stableTagPattern.FindStringSubmatch(tag) == nil {
-				return ""
-			}
-			for _, name := range names {
-				if match := quiSingboxAssetPattern.FindStringSubmatch(name); match != nil {
-					return match[1]
-				}
-			}
-			return ""
-		},
+		version: quiVersion(quiSingboxAssetPattern), quiAsset: quiSingboxAssetPattern,
 		assets: nil, // read from the release itself, see quiAssets
 	},
+	// The Nginx Reality SNI guard exists only as our own build, in the same release.
+	"nginx/qui": {
+		component: "nginx", source: "qui", repo: "jingniao/qui", digest: "sums",
+		version: quiVersion(quiNginxAssetPattern), quiAsset: quiNginxAssetPattern,
+	},
+}
+
+// quiVersion reads the core version of a qui release from its archive names: the
+// panel version in the tag is not the core version, and many panel releases
+// ship the same build.
+func quiVersion(pattern *regexp.Regexp) func(string, []string) string {
+	return func(tag string, names []string) string {
+		if stableTagPattern.FindStringSubmatch(tag) == nil {
+			return ""
+		}
+		for _, name := range names {
+			if match := pattern.FindStringSubmatch(name); match != nil {
+				return match[1]
+			}
+		}
+		return ""
+	}
 }
 
 func (s *CoreReleaseService) apiBase() string {
@@ -198,6 +214,9 @@ func (s *CoreReleaseService) client() *http.Client {
 func (s *CoreReleaseService) List(ctx context.Context, component, source string, refresh bool) (CoreReleaseList, error) {
 	if source == "" {
 		source = "official"
+		if component == "nginx" {
+			source = "qui"
+		}
 	}
 	if component == "gost" && source == "official" {
 		return gostReleaseList(), nil
@@ -283,7 +302,7 @@ func (s *CoreReleaseService) fetch(ctx context.Context, spec coreReleaseSource) 
 		}
 		wanted := spec.assets
 		if spec.source == "qui" {
-			wanted = func(string) []coreReleaseAssetName { return quiAssets(version, names) }
+			wanted = func(string) []coreReleaseAssetName { return quiAssets(spec.quiAsset, version, names) }
 		}
 		var sums map[string]string
 		if spec.digest == "sums" {
@@ -325,12 +344,12 @@ func (s *CoreReleaseService) fetch(ctx context.Context, spec coreReleaseSource) 
 	return list, nil
 }
 
-// quiAssets lists the qui sing-box archives of one release that carry the given
-// core version, one per architecture.
-func quiAssets(version string, names []string) []coreReleaseAssetName {
+// quiAssets lists the qui archives of one release that match pattern and carry
+// the given core version, one per architecture.
+func quiAssets(pattern *regexp.Regexp, version string, names []string) []coreReleaseAssetName {
 	assets := []coreReleaseAssetName{}
 	for _, name := range names {
-		match := quiSingboxAssetPattern.FindStringSubmatch(name)
+		match := pattern.FindStringSubmatch(name)
 		if match == nil || match[1] != version {
 			continue
 		}

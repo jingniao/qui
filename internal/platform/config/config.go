@@ -257,7 +257,7 @@ func (c Agent) Validate() error {
 		return fmt.Errorf("updates: %w", err)
 	}
 	if c.CoreName != "" && !desiredstate.KnownCore(c.CoreName) {
-		return errors.New("core_name must be xray, sing-box or gost")
+		return errors.New("core_name must be xray, sing-box, gost or nginx")
 	}
 	if err := validateAddress(c.ControlAddress, c.Development); err != nil {
 		return err

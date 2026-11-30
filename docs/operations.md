@@ -395,6 +395,15 @@ systemctl start proxy-panel.service
 - **健康与重启**：健康仅查进程与本机监听（指标错或目标不通不判不健康，测目标用 `tcp-probes`）。发布会重启同节点**全部核心**；GOST 崩溃独立退避拉起。
 - **目标池/端口范围/限流**（节点转发入站）：`targets` ≤32（`round`/`fifo`，`fifo` 切换与超限均为先接后关）；`port_end` ≤256 端口（单节点 ≤1024 生产服务），限速与 TCP `max_connections`（UDP-only 禁用）均按展开后单服务计，健康检查短暂占 1 连接名额。转发字节仅进节点总量（见[项目说明书](project-spec.md)）。
 
+## 20.1 Nginx 守卫运维与排障
+
+- **定位**：Reality 防偷流量守卫，qui 静态构建（`/usr/local/lib/proxy-agent/nginx`），配置 `<DataDirectory>/runtime/nginx/nginx.conf`（Agent 生成，勿手改），错误日志 `runtime/nginx/error.log`，不写访问日志。只在存在启用 `sni_guard` 的 Reality 入站时运行；只监听 `127.0.0.1` 的 Agent 私有端口。
+- **查看状态**：服务器详情「协议能力」显示每条路由「域名 → 握手目标：延迟」，失败时显示最近错误。发布预览（修订差异）列出守卫放行的域名与目标。
+- **守卫故障**（进程退出、端口不通、随机 SNI 没被拒绝）：判为核心不健康，Supervisor 自动拉起并走核心告警；此时该入站的新连接无法握手。
+- **握手目标故障**：只上报与告警（连续 3 次失败发「Reality 握手目标异常」，恢复后再失败才再发），不重启守卫、不影响发布。先在节点上 `curl -sv --resolve` 或 `openssl s_client -connect <目标> -servername <域名>` 确认目标可达。
+- **延迟高**：CloudFront 等 CDN 按递归 DNS 位置选边缘，节点 `/etc/resolv.conf` 指向远处的公共 DNS 时可能分到远端边缘；守卫的 resolver 取自该文件（`valid=60s`），改用就近 DNS 后等一分钟复查延迟。`resolv.conf` 没有 nameserver 时发布直接失败。守卫按 A 与 AAAA 记录轮询上游，IPv6 路由不通的节点每次轮到 IPv6 地址会等 5 秒连接超时；resolver 在发布时写入配置，之后修改 `resolv.conf` 要再发布一次才生效。
+- **移除**：任何开启 `sni_guard` 的入站（含停用、草稿）存在时移除 nginx 返回 `core_in_use`；先关闭开关并发布。
+
 ## 21. 隧道管理与中转方案（v1.4）
 
 配置与接口见[项目说明书 §27.13](project-spec.md#2713-隧道管理与节点中转)。各跳须 `linux/amd64` 且可跑 GOST（两跳契约 ≥3、三跳 ≥4），接收跳设公网地址/`connectHost` 并放通前跳 TCP 中继端口，入口按 network 放通；发布页可逐台补装缺失 GOST 3.3.2（单台等 5 分钟，直接调 API 返 409 `gost_install_required`），闲置 GOST 见 `gostRemovable`。先预览再按 `exit → mid → entry` 发布（失败反滚）；目标变动标 `needs_publish`，删除已发布对象先标 `pending_delete`；发布持久收尾，超 300 秒返 202（`status=publishing`），重启自动幂等完成。轮换凭据（`POST /api/v1/tunnels/{id}/rotate-credentials`）须重发且会短暂中断会话；删除不保证立即撤销离线节点旧凭据。目标仅见中继源 IP（设备限制合为一来源），账户流量在目标计量，UDP 经 TLS/TCP 封装可能受队头阻塞。

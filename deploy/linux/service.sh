@@ -520,7 +520,7 @@ qui_record_cores() {
   if [[ $format == proxycontrol-install-v1 ]]; then
     name=$(sed -n '5p' "$record"); digest=$(sed -n '6p' "$record")
     if [[ -n $name ]]; then
-      [[ $component == agent && ( $name == xray || $name == sing-box || $name == gost ) && $digest =~ ^[0-9a-f]{64}$ ]] || return 1
+      [[ $component == agent && ( $name == xray || $name == sing-box || $name == gost || $name == nginx ) && $digest =~ ^[0-9a-f]{64}$ ]] || return 1
       record_cores+=("$name"); record_digests+=("$digest")
     else [[ -z $digest ]] || return 1; fi
     return 0
@@ -529,7 +529,7 @@ qui_record_cores() {
   [[ $(sed -n '$=' "$record") -ge 12 ]] || return 1
   while IFS= read -r line || [[ -n $line ]]; do
     read -r extra name path digest remainder <<< "$line"
-    [[ $extra == core && $component == agent && ( $name == xray || $name == sing-box || $name == gost ) && $path == /usr/local/lib/proxy-agent/"$name" && $digest =~ ^[0-9a-f]{64}$ && -z $remainder ]] || return 1
+    [[ $extra == core && $component == agent && ( $name == xray || $name == sing-box || $name == gost || $name == nginx ) && $path == /usr/local/lib/proxy-agent/"$name" && $digest =~ ^[0-9a-f]{64}$ && -z $remainder ]] || return 1
     [[ " ${record_cores[*]} " != *" $name "* ]] || return 1
     record_cores+=("$name"); record_digests+=("$digest")
   done < <(sed -n '13,$p' "$record")
@@ -551,12 +551,12 @@ qui_agent_core_config() {
   awk '/^["\047]?(cores|core_name|core_path)["\047]?[[:space:]]*:/ {skip=1; next} /^[^[:space:]#]/ {skip=0} !skip {print}' "$source" > "$destination" || return 1
   if [[ ${#record_cores[@]} == 0 ]]; then
     printf 'cores: []\n' >> "$destination" || return 1
-  elif [[ ${record_cores[0]} == gost ]]; then
+  elif [[ ${record_cores[0]} == gost || ${record_cores[0]} == nginx ]]; then
     # No user core: the list alone is authoritative (v1.9.0+ Agents only).
     printf 'cores:\n' >> "$destination" || return 1
   else
     # The scalar pair keeps old Agents usable during a rollback; cores is
-    # authoritative for the multi-core Agent. User cores always precede GOST.
+    # authoritative for the multi-core Agent. User cores always precede GOST and Nginx.
     printf 'core_name: %s\ncore_path: /usr/local/lib/proxy-agent/%s\ncores:\n' "${record_cores[0]}" "${record_cores[0]}" >> "$destination" || return 1
   fi
   for core in "${record_cores[@]}"; do

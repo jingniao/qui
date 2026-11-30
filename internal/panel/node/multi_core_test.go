@@ -136,3 +136,33 @@ func TestHeartbeatWithIdleGostAndUnconfirmedLifecycleIsAccepted(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestValidateCoreStatusesGuardTargets(t *testing.T) {
+	target := func() *pb.GuardTargetStatus {
+		return &pb.GuardTargetStatus{ServerName: "a.example.com", Target: "a.example.com:443", LatencyMs: 12, CheckedAt: timestamppb.Now()}
+	}
+	four := []*pb.CoreStatus{{Name: "nginx", Healthy: true, GuardTargets: []*pb.GuardTargetStatus{target()}}, {Name: "xray", Healthy: true}, {Name: "sing-box", Healthy: true}, {Name: "gost", Healthy: true}}
+	if err := validateCoreStatuses(four); err != nil {
+		t.Fatalf("four cores with a guard target refused: %v", err)
+	}
+	many := make([]*pb.GuardTargetStatus, 65)
+	for i := range many {
+		many[i] = target()
+	}
+	for name, status := range map[string]*pb.CoreStatus{
+		"too many targets":     {Name: "nginx", Healthy: true, GuardTargets: many},
+		"long server name":     {Name: "nginx", Healthy: true, GuardTargets: []*pb.GuardTargetStatus{{ServerName: strings.Repeat("a", 256), Target: "a:443"}}},
+		"long target":          {Name: "nginx", Healthy: true, GuardTargets: []*pb.GuardTargetStatus{{ServerName: "a", Target: strings.Repeat("a", 256)}}},
+		"long error":           {Name: "nginx", Healthy: true, GuardTargets: []*pb.GuardTargetStatus{{ServerName: "a", Target: "a:443", LastError: strings.Repeat("e", 257)}}},
+		"nil target":           {Name: "nginx", Healthy: true, GuardTargets: []*pb.GuardTargetStatus{nil}},
+		"bad checked_at":       {Name: "nginx", Healthy: true, GuardTargets: []*pb.GuardTargetStatus{{ServerName: "a", Target: "a:443", CheckedAt: &timestamppb.Timestamp{Seconds: -1 << 62}}}},
+		"targets on non-nginx": {Name: "xray", Healthy: true, GuardTargets: []*pb.GuardTargetStatus{target()}},
+	} {
+		if err := validateCoreStatuses([]*pb.CoreStatus{status}); err == nil {
+			t.Fatalf("%s accepted", name)
+		}
+	}
+	if err := validateCoreStatuses(append(four, &pb.CoreStatus{Name: "nginx"})); err == nil {
+		t.Fatal("five core statuses accepted")
+	}
+}

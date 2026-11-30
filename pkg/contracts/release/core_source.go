@@ -10,11 +10,21 @@ import (
 // ErrSourceURL reports a core asset URL that is not an allowed release asset
 // of the expected project. Only the exact download prefix, with no userinfo,
 // query, fragment, path traversal or extra segment, is accepted.
-var ErrSourceURL = errors.New("core release URL must be an official Xray-core, official sing-box or qui sing-box release asset")
+var ErrSourceURL = errors.New("core release URL must be an official Xray-core, official sing-box, qui sing-box or qui nginx release asset")
 
 const quiCorePrefix = "https://github.com/jingniao/qui/releases/download/"
 
-var quiCoreAsset = regexp.MustCompile(`^sing-box-[0-9]+\.[0-9]+\.[0-9]+-qui\.[1-9][0-9]*-linux-(amd64|arm64)\.tar\.gz$`)
+// quiCoreAssets are the archive names our own release publishes per component.
+// The Nginx SNI guard exists only as a qui build: upstream ships no static
+// binary with the stream modules the guard needs.
+var quiCoreAssets = map[string]*regexp.Regexp{
+	"sing-box": regexp.MustCompile(`^sing-box-[0-9]+\.[0-9]+\.[0-9]+-qui\.[1-9][0-9]*-linux-(amd64|arm64)\.tar\.gz$`),
+	"nginx":    regexp.MustCompile(`^nginx-[0-9]+\.[0-9]+\.[0-9]+-qui\.[1-9][0-9]*-linux-(amd64|arm64)\.tar\.gz$`),
+}
+
+// QuiNginxVersion is the Nginx release scripts/build-nginx.sh compiles. The
+// installer and the release lookup use it as the one pinned guard version.
+const QuiNginxVersion = "1.30.8"
 
 // QuiCoreSource identifies our release source after CoreAssetURL validation.
 func QuiCoreSource(value string) bool {
@@ -25,6 +35,7 @@ var coreSourcePrefixes = map[string]string{
 	"xray":     "https://github.com/XTLS/Xray-core/releases/download/",
 	"sing-box": "https://github.com/SagerNet/sing-box/releases/download/",
 	"gost":     "https://github.com/go-gost/gost/releases/download/",
+	"nginx":    quiCorePrefix,
 }
 
 // The reviewed GOST pin. G1 accepts exactly this release, this asset and this
@@ -57,7 +68,7 @@ func CoreRedirectHost(host string) bool {
 // this value: it comes from the Owner and is re-validated by the Agent.
 func CoreAssetURL(component, value string) (*url.URL, string, error) {
 	prefix, ok := coreSourcePrefixes[component]
-	qui := component == "sing-box" && QuiCoreSource(value)
+	qui := component == "nginx" || component == "sing-box" && QuiCoreSource(value)
 	if qui {
 		prefix = quiCorePrefix
 	}
@@ -69,7 +80,7 @@ func CoreAssetURL(component, value string) (*url.URL, string, error) {
 		return nil, "", ErrSourceURL
 	}
 	tag, asset, _ := strings.Cut(remainder, "/")
-	if qui && (!quiCoreAsset.MatchString(asset) || strings.Contains(tag, "..")) {
+	if qui && (!quiCoreAssets[component].MatchString(asset) || strings.Contains(tag, "..")) {
 		return nil, "", ErrSourceURL
 	}
 	// GOST is pinned to one reviewed release: any other tag or asset name is
@@ -120,8 +131,8 @@ func ArchiveKind(asset string) string {
 }
 
 // allowedArchive reports whether the asset's container is published by the
-// component: Xray ships zip archives only, sing-box ships zip and tar.gz and the
-// pinned GOST release ships one tar.gz.
+// component: Xray ships zip archives only, sing-box ships zip and tar.gz, the
+// pinned GOST release ships one tar.gz and the qui Nginx build ships tar.gz.
 func allowedArchive(component, asset string) bool {
 	kind := ArchiveKind(asset)
 	if component == "xray" {
@@ -129,6 +140,9 @@ func allowedArchive(component, asset string) bool {
 	}
 	if component == "gost" {
 		return kind == "tar.gz" && strings.EqualFold(asset, GostAsset)
+	}
+	if component == "nginx" {
+		return kind == "tar.gz"
 	}
 	return component == "sing-box" && (kind == "zip" || kind == "tar.gz")
 }
@@ -153,7 +167,7 @@ func CoreAssetMatches(component, osName, architecture, asset string) bool {
 			return strings.Contains(lower, "arm64")
 		}
 		return architecture == "amd64" && strings.Contains(lower, "64") && !strings.Contains(lower, "arm")
-	case "sing-box":
+	case "sing-box", "nginx":
 		return architecture == "amd64" && strings.Contains(lower, "-amd64") || architecture == "arm64" && strings.Contains(lower, "-arm64")
 	default:
 		return false

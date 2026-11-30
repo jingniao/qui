@@ -61,6 +61,7 @@ export function quiSourceAllowed(node: NodeView | null | undefined): boolean {
 // sing-box without them runs the official build. Adding sing-box defaults to the
 // qui build where the Agent accepts it, like the installer does.
 export function defaultCoreSource(component: CoreName, node: NodeView | null | undefined): CoreSource {
+  if (component === 'nginx') return 'qui';
   if (component !== 'sing-box') return 'official';
   const core = node?.capabilities?.cores?.find(item => item.name === 'sing-box');
   if (core && typeof core.singbox_user_stats === 'boolean') return core.singbox_user_stats ? 'qui' : 'official';
@@ -118,3 +119,14 @@ export function pickAsset(item: CoreRelease | undefined, node: NodeView | null |
   return candidates.find(asset => asset.libc === libc) ?? null;
 }
 
+
+// The qui Nginx guard of the newest qui release that has an archive and a
+// SHA256SUMS digest for this server; there is no manual choice for it.
+export async function nginxInstallRelease(node: NodeView) {
+  const list = await coreReleasesAPI.list('nginx', 'qui');
+  for (const item of list.items) {
+    const fields = coreReleaseFields(item, node);
+    if (fields.url && fields.sha256) return fields;
+  }
+  throw new Error('没有适用于该服务器的 Nginx 发布资产或摘要');
+}

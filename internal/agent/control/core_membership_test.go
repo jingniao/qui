@@ -40,8 +40,8 @@ func membershipHarness(t *testing.T) (*coreUpdates, *core.MultiRuntime, string, 
 	w.cfg.CoreName = "sing-box"
 	w.cfg.CorePath = original
 	w.detect = multi.DetectCapabilities
-	w.makeRuntime = func(node, directory, name, path string) core.Runtime {
-		return &fakeCoreRuntime{name: name, version: "26.3.27", selected: path}
+	w.makeRuntime = func(node, directory, name, path string) (core.Runtime, error) {
+		return &fakeCoreRuntime{name: name, version: "26.3.27", selected: path}, nil
 	}
 	return w, multi, c.DataDirectory, original
 }
@@ -173,8 +173,8 @@ func TestAbsentCoreFailureDoesNotEnable(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) { rw.Write(archive) }))
 	defer server.Close()
 	w.source = updateSource(t, server)
-	w.makeRuntime = func(node, directory, name, path string) core.Runtime {
-		return &fakeCoreRuntime{name: name, version: "1.0.0", selected: path}
+	w.makeRuntime = func(node, directory, name, path string) (core.Runtime, error) {
+		return &fakeCoreRuntime{name: name, version: "1.0.0", selected: path}, nil
 	}
 	req := addRequest(digest)
 	r, err := w.execute(context.Background(), req)
@@ -293,8 +293,8 @@ func TestCoreRemovalKeepsRuntimeUntilExitIsConfirmed(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	w, multi, dir, original := membershipHarness(t)
-	w.makeRuntime = func(node, directory, name, path string) core.Runtime {
-		return &refusingClose{&fakeCoreRuntime{name: name, version: "26.3.27", selected: path}}
+	w.makeRuntime = func(node, directory, name, path string) (core.Runtime, error) {
+		return &refusingClose{&fakeCoreRuntime{name: name, version: "26.3.27", selected: path}}, nil
 	}
 	addFixtureCore(t, w, original)
 	runtimeDir, marker := coreRuntimeMaterial(t, dir, "xray")
@@ -513,8 +513,8 @@ func TestRemovalStartupRecoveryWaitsForConfirmedExit(t *testing.T) {
 	}
 	runtimeDir, marker := coreRuntimeMaterial(t, dir, "xray")
 	enabled := []configuration.Core{{Name: "sing-box", Path: original}}
-	refusing := func(node, directory, name, path string) core.Runtime {
-		return &refusingClose{&fakeCoreRuntime{name: name, selected: path}}
+	refusing := func(node, directory, name, path string) (core.Runtime, error) {
+		return &refusingClose{&fakeCoreRuntime{name: name, selected: path}}, nil
 	}
 	if err := recoverCoreInventory(dir, w.nodeID, inventory, enabled, refusing); err == nil {
 		t.Fatal("unconfirmed removal recovered")
@@ -525,8 +525,8 @@ func TestRemovalStartupRecoveryWaitsForConfirmedExit(t *testing.T) {
 	if _, err := os.Stat(marker); err != nil {
 		t.Fatal("runtime material removed before exact exit", err)
 	}
-	stopped := func(node, directory, name, path string) core.Runtime {
-		return &fakeCoreRuntime{name: name, selected: path}
+	stopped := func(node, directory, name, path string) (core.Runtime, error) {
+		return &fakeCoreRuntime{name: name, selected: path}, nil
 	}
 	if err := recoverCoreInventory(dir, w.nodeID, inventory, enabled, stopped); err != nil {
 		t.Fatal(err)
@@ -572,5 +572,18 @@ func TestRemovalPersistsNewPrimary(t *testing.T) {
 	cores, err := inventory.Merge(w.cfg)
 	if err != nil || cores[0].Name != multi.Name() {
 		t.Fatal("startup/live primary mismatch", cores, err)
+	}
+}
+
+// An unknown core name must not fall through to another core's adapter.
+func TestCoreRuntimeUnknownNameErrors(t *testing.T) {
+	if runtime, err := coreRuntime("node", t.TempDir(), "foo", "/bin/foo"); err == nil || runtime != nil {
+		t.Fatalf("coreRuntime(foo) = %v, %v", runtime, err)
+	}
+	for _, name := range core.CoreNames() {
+		runtime, err := coreRuntime("node", t.TempDir(), name, "/bin/"+name)
+		if err != nil || runtime.Name() != name {
+			t.Fatalf("coreRuntime(%s) = %v, %v", name, runtime, err)
+		}
 	}
 }

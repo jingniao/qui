@@ -163,7 +163,7 @@ func CorePinnedTarget(component, version, digest string) bool {
 
 // CoreComponent reports whether a component is a managed proxy core.
 func CoreComponent(value string) bool {
-	return value == "xray" || value == "sing-box" || value == "gost"
+	return value == "xray" || value == "sing-box" || value == "gost" || value == "nginx"
 }
 
 func DecodeCoreUpdateRequest(data []byte) (CoreUpdateRequest, error) {

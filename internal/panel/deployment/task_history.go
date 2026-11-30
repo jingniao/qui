@@ -56,7 +56,7 @@ func (r *Repository) TaskHistory(ctx context.Context, kind, status, keyword stri
 	args := []any{}
 	if kind != "all" && kind != "" {
 		switch kind {
-		case "agent", "xray", "sing-box", "gost":
+		case "agent", "xray", "sing-box", "gost", "nginx":
 		default:
 			return nil, 0, errTaskHistoryFilter
 		}

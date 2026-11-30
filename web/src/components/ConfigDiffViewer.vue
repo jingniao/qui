@@ -2,6 +2,10 @@
   <div class="space-y-4">
     <p class="text-sm text-ios-secondary font-medium">{{ diff.baseRevision ? '#' + diff.baseRevision : '空配置' }} → #{{ diff.revision }} · {{ diff.changes.length }} 项字段变化</p>
     <p class="text-xs text-ios-tertiary">比较已保存的业务配置。凭据和密钥只显示变更标记；发布时仍会执行节点能力、依赖和核心校验。</p>
+    <section v-if="diff.guardRoutes?.length" class="p-3 rounded-2xl bg-black/[0.03] space-y-1">
+      <p class="text-xs font-semibold text-ios-label">防偷流量守卫放行（域名 → 握手目标）</p>
+      <p v-for="route in diff.guardRoutes" :key="route.serverName" class="text-xs font-mono break-all text-ios-secondary">{{ route.serverName }} → {{ route.target }}</p>
+    </section>
     <p v-if="!diff.changes.length" class="p-4 bg-black/[0.03] rounded-2xl text-sm text-ios-tertiary">这两个版本没有业务配置变化。</p>
     <div v-else class="space-y-3">
       <section v-for="change in diff.changes" :key="change.category + '/' + change.id + '/' + change.field" class="border border-black/[0.08] rounded-2xl p-4 space-y-2 bg-white">

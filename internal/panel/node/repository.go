@@ -99,6 +99,9 @@ type Node struct {
 	Tags                       []string         `json:"tags"`
 	// GostCoreSupported is Hello.gost_core_supported: the Agent can install GOST.
 	GostCoreSupported bool `json:"gostCoreSupported"`
+	// NginxCoreSupported is Hello.nginx_core_supported: the Agent can install the
+	// Nginx Reality SNI guard core.
+	NginxCoreSupported bool `json:"nginxCoreSupported"`
 }
 
 func timestamp(value time.Time) string { return value.UTC().Format("2006-01-02T15:04:05.000000000Z") }
@@ -438,7 +441,7 @@ func (r *Repository) Revoke(ctx context.Context, id string) error {
 	return nil
 }
 
-const columns = "id,name,status,enabled,hostname,operating_system,agent_version,public_ip,outbound_source_ip,outbound_interface,host_source_ipv4,host_source_ipv6,last_heartbeat,last_sequence,capabilities_json,heartbeat_json,created_at,allow_subscription,maintenance,coalesce(deleted_at,''),public_ip_manual,connect_host,public_addresses_json,public_ip_selected,coalesce((SELECT agent_supported FROM node_update_capabilities WHERE node_id=nodes.id),0),coalesce((SELECT tags_json FROM node_meta WHERE node_id=nodes.id),'[]'),gost_core_supported,EXISTS(SELECT 1 FROM relay_cleanup_nodes WHERE node_id=nodes.id),coalesce((SELECT last_code FROM relay_cleanup_nodes WHERE node_id=nodes.id),''),(SELECT duration_minutes*60 FROM notification_rules WHERE kind='node_offline'),coalesce((SELECT agent_system_supported FROM node_update_capabilities WHERE node_id=nodes.id),0),coalesce((SELECT agent_system_error FROM node_update_capabilities WHERE node_id=nodes.id),''),coalesce((SELECT agent_bootstrap_version FROM node_update_capabilities WHERE node_id=nodes.id),'')"
+const columns = "id,name,status,enabled,hostname,operating_system,agent_version,public_ip,outbound_source_ip,outbound_interface,host_source_ipv4,host_source_ipv6,last_heartbeat,last_sequence,capabilities_json,heartbeat_json,created_at,allow_subscription,maintenance,coalesce(deleted_at,''),public_ip_manual,connect_host,public_addresses_json,public_ip_selected,coalesce((SELECT agent_supported FROM node_update_capabilities WHERE node_id=nodes.id),0),coalesce((SELECT tags_json FROM node_meta WHERE node_id=nodes.id),'[]'),gost_core_supported,nginx_core_supported,EXISTS(SELECT 1 FROM relay_cleanup_nodes WHERE node_id=nodes.id),coalesce((SELECT last_code FROM relay_cleanup_nodes WHERE node_id=nodes.id),''),(SELECT duration_minutes*60 FROM notification_rules WHERE kind='node_offline'),coalesce((SELECT agent_system_supported FROM node_update_capabilities WHERE node_id=nodes.id),0),coalesce((SELECT agent_system_error FROM node_update_capabilities WHERE node_id=nodes.id),''),coalesce((SELECT agent_bootstrap_version FROM node_update_capabilities WHERE node_id=nodes.id),'')"
 
 type scanner interface{ Scan(...any) error }
 
@@ -449,7 +452,7 @@ var storedJSON = protojson.UnmarshalOptions{DiscardUnknown: true}
 func scan(row scanner) (Node, error) {
 	n := Node{Capabilities: &pb.Capabilities{}, Heartbeat: &pb.Heartbeat{}, PublicAddresses: []PublicAddress{}}
 	var capabilities, heartbeat, addrsJSON, tags string
-	err := row.Scan(&n.ID, &n.Name, &n.Status, &n.Enabled, &n.Hostname, &n.OS, &n.AgentVersion, &n.PublicIP, &n.OutboundSourceIP, &n.OutboundInterface, &n.HostSourceIPv4, &n.HostSourceIPv6, &n.LastHeartbeat, &n.LastSequence, &capabilities, &heartbeat, &n.CreatedAt, &n.AllowSubscription, &n.Maintenance, &n.DeletedAt, &n.PublicIPManual, &n.ConnectHost, &addrsJSON, &n.PublicIPSelected, &n.AgentUpdateSupported, &tags, &n.GostCoreSupported, &n.RelayCleanupPending, &n.RelayCleanupCode, &n.OfflineAfterSeconds, &n.AgentSystemUpdateSupported, &n.AgentSystemUpdateError, &n.AgentBootstrapVersion)
+	err := row.Scan(&n.ID, &n.Name, &n.Status, &n.Enabled, &n.Hostname, &n.OS, &n.AgentVersion, &n.PublicIP, &n.OutboundSourceIP, &n.OutboundInterface, &n.HostSourceIPv4, &n.HostSourceIPv6, &n.LastHeartbeat, &n.LastSequence, &capabilities, &heartbeat, &n.CreatedAt, &n.AllowSubscription, &n.Maintenance, &n.DeletedAt, &n.PublicIPManual, &n.ConnectHost, &addrsJSON, &n.PublicIPSelected, &n.AgentUpdateSupported, &tags, &n.GostCoreSupported, &n.NginxCoreSupported, &n.RelayCleanupPending, &n.RelayCleanupCode, &n.OfflineAfterSeconds, &n.AgentSystemUpdateSupported, &n.AgentSystemUpdateError, &n.AgentBootstrapVersion)
 	if err != nil {
 		return n, err
 	}

@@ -300,6 +300,9 @@ func renderInboundBase(n node.Node, record Inbound) (desiredstate.Inbound, error
 	if err := ValidateInboundServerSettings(n.Capabilities, record.Core, record.Protocol, record.Settings); err != nil {
 		return desiredstate.Inbound{}, fmt.Errorf("入站「%s」（%s）：%w", record.Name, record.ID, err)
 	}
+	if err := ValidateInboundSNIGuard(n.Capabilities, n.NginxCoreSupported, record.Settings, true); err != nil {
+		return desiredstate.Inbound{}, fmt.Errorf("入站「%s」（%s）：%w", record.Name, record.ID, err)
+	}
 	// An acme inbound is published with the pair read from the certificate
 	// library; one without a pair must fail the publication instead of reaching
 	// a node without its certificate.

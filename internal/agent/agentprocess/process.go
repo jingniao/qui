@@ -259,7 +259,7 @@ func ConfirmCoresStopped(directory string) error {
 	if runtime.GOOS != "linux" {
 		return nil
 	}
-	for _, name := range []string{"xray", "sing-box", "gost"} {
+	for _, name := range core.CoreNames() {
 		run, _, err := core.LoadCoreRun(filepath.Join(directory, "runtime", name))
 		if err != nil {
 			return errors.Join(ErrStopUnconfirmed, err)

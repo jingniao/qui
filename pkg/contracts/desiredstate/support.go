@@ -68,6 +68,10 @@ const (
 	// carries no user credential, subscription, quota, device gate, source
 	// observation or domain record.
 	CoreGost = "gost"
+	// CoreNginx is the Reality SNI guard. It owns no inbound and carries no
+	// user: the Agent derives its whole configuration from the Reality inbounds
+	// of the user cores that enable sni_guard (State.GuardRoutes).
+	CoreNginx = "nginx"
 )
 
 // GostContractVersion is the settings contract an Agent's GOST core reports in

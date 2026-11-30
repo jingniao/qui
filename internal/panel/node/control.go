@@ -67,6 +67,10 @@ type Control struct {
 	HeartbeatNotify func(string)
 	Runtime         *RuntimeSnapshots
 	DashboardNotify func()
+	// GuardTargetAlert sends one alert message for a node whose Reality handshake
+	// target keeps failing through the Nginx guard. Optional and nil-safe.
+	GuardTargetAlert func(nodeID, message string)
+	guardAlerts      GuardTargetAlerts
 
 	// Logger receives one warning per refused node certificate, so an operator
 	// can see an old Agent still presenting a replaced certificate. Optional;
@@ -422,7 +426,8 @@ func (c *Control) Connect(stream grpc.BidiStreamingServer[pb.AgentMessage, pb.Se
 	agentRecoverySupported := agentUpdateSupported && first.GetHello().AgentRecoverySupported
 	if !draining {
 		gostSupported := first.GetHello().GostCoreSupported
-		if _, err := c.Repository.Database.ExecContext(ctx, "UPDATE nodes SET multi_core_supported=?,node_traffic_supported=?,gost_core_supported=? WHERE id=?", multiSupported, nodeTrafficSupported, gostSupported, id); err != nil {
+		nginxSupported := first.GetHello().NginxCoreSupported
+		if _, err := c.Repository.Database.ExecContext(ctx, "UPDATE nodes SET multi_core_supported=?,node_traffic_supported=?,gost_core_supported=?,nginx_core_supported=? WHERE id=?", multiSupported, nodeTrafficSupported, gostSupported, nginxSupported, id); err != nil {
 			return failure(codes.Internal, "multi-core negotiation persistence failed", err)
 		}
 		if err := c.Repository.AgentSystemUpdateSupport(ctx, id, systemSupported, first.GetHello().AgentSystemUpdateError, first.GetHello().AgentBootstrapVersion); err != nil {
@@ -769,6 +774,11 @@ func (c *Control) Connect(stream grpc.BidiStreamingServer[pb.AgentMessage, pb.Se
 		if updateSupported {
 			if err := c.coreUpdateCapabilitiesStored(ctx, id, message, coreUpdates); err != nil {
 				return failure(codes.Internal, "stale core update closure failed", err)
+			}
+		}
+		if heartbeat := message.GetHeartbeat(); heartbeat != nil && c.GuardTargetAlert != nil && message.Sequence > lastSequence {
+			for _, alert := range c.guardAlerts.Observe(id, heartbeat.Cores) {
+				c.GuardTargetAlert(id, alert)
 			}
 		}
 		if message.GetHeartbeat() != nil {

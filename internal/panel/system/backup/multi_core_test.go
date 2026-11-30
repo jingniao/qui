@@ -65,3 +65,24 @@ func TestMultiCoreArchiveInventoryAndResultValidation(t *testing.T) {
 		t.Fatal("mismatched removal result accepted")
 	}
 }
+
+// A node that once removed the Nginx guard keeps that removal task; the archive
+// must stay valid.
+func TestMultiCoreArchiveAcceptsNginxRemoval(t *testing.T) {
+	t.Parallel()
+	source, _, _ := sourceFixture(t)
+	db := source.Database
+	var node string
+	var rev int64
+	if err := db.QueryRow("SELECT n.id,r.id FROM nodes n CROSS JOIN config_revisions r LIMIT 1").Scan(&node, &rev); err != nil {
+		t.Fatal(err)
+	}
+	stamp := time.Now().UTC().Format(time.RFC3339Nano)
+	result, _ := json.Marshal(&pb.RemoveCoreResult{Id: "remove-nginx", Component: "nginx", Revision: rev, Success: true, Code: "success"})
+	if _, err := db.Exec("INSERT INTO core_remove_tasks(id,node_id,component,revision,status,code,result_json,created_by,created_at,updated_at) VALUES('remove-nginx',?,'nginx',?,'success','success',?,'owner',?,?)", node, rev, result, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateMultiCore(context.Background(), db); err != nil {
+		t.Fatalf("an nginx removal made the archive invalid: %v", err)
+	}
+}

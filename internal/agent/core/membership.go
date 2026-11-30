@@ -15,7 +15,7 @@ func (m *MultiRuntime) AddIdle(r Runtime) error {
 	}
 	r.ConfigureRuntime(m.hooks)
 	m.runtimes[r.Name()] = r
-	m.names = append(m.names, r.Name())
+	m.names = withCoreName(m.names, r.Name())
 	m.expected[r.Name()] = false
 	if m.primary == "" && CarriesUsers(r.Name()) {
 		m.primary = r.Name()

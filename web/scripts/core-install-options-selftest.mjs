@@ -27,7 +27,12 @@ const mod = await import(await tsModuleUrl(optionsUrl));
 
 // 1. 验证内核选项定义
 assert.ok(Array.isArray(mod.CORE_INSTALL_OPTIONS), 'CORE_INSTALL_OPTIONS 必须是数组');
-assert.equal(mod.CORE_INSTALL_OPTIONS.length, 3, '必须包含 xray、sing-box、gost 三项');
+assert.equal(mod.CORE_INSTALL_OPTIONS.length, 4, '必须包含 xray、sing-box、gost、nginx 四项');
+const nginxOption = mod.CORE_INSTALL_OPTIONS.find(o => o.name === 'nginx');
+assert.equal(nginxOption.label, 'Nginx（Reality 防偷守卫）');
+assert.match(nginxOption.hint, /amd64/);
+assert.match(nginxOption.hint, /arm64/);
+assert.deepEqual(mod.sortInstallCores(['nginx', 'gost', 'xray']), ['xray', 'gost', 'nginx']);
 const gostOption = mod.CORE_INSTALL_OPTIONS.find(o => o.name === 'gost');
 assert.ok(gostOption, '必须包含 GOST 选项');
 assert.match(gostOption.hint, /仅 linux\/amd64/);

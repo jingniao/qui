@@ -871,7 +871,7 @@ component_files() {
     else
       printf '%s\n' "$root/etc/init.d/proxy-agent-update" "$root/usr/local/lib/proxy-agent/agent-update-watch"
     fi
-    printf '%s\n' "$root/usr/local/lib/proxy-agent/xray" "$root/usr/local/lib/proxy-agent/sing-box" "$root/usr/local/lib/proxy-agent/gost" "$root/etc/proxy-agent/config.yaml"
+    printf '%s\n' "$root/usr/local/lib/proxy-agent/xray" "$root/usr/local/lib/proxy-agent/sing-box" "$root/usr/local/lib/proxy-agent/gost" "$root/usr/local/lib/proxy-agent/nginx" "$root/etc/proxy-agent/config.yaml"
   fi
   printf '%s\n' "$registry/$component.manifest"
 }

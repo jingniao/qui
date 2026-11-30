@@ -144,3 +144,28 @@ func ValidateInboundServerSettings(c *pb.Capabilities, name, protocol string, se
 	}
 	return desiredstate.RequireInboundServerSettings(core.Name, node.SettingsContractCapability(core), protocol, settings)
 }
+
+// ErrSNIGuardCoreUnsupported refuses a guarded Reality inbound on a node whose
+// Agent cannot install the Nginx guard (it does not report nginx_core_supported).
+var ErrSNIGuardCoreUnsupported = errors.New("sni_guard_core_unsupported: 该节点 Agent 版本过旧，需先升级 Agent 才能安装 Nginx")
+
+// ErrSNIGuardCoreMissing refuses publishing a guarded Reality inbound before the
+// node runs the Nginx guard core.
+var ErrSNIGuardCoreMissing = errors.New("sni_guard_core_missing: Nginx 守卫尚未安装完成")
+
+// ValidateInboundSNIGuard gates the Reality SNI guard. A draft may enable it as
+// soon as the Agent can install Nginx, so "install and enable" can save the
+// inbound while the install task runs; a publication (or a rollback) needs the
+// nginx core enabled on the node. There is no fallback to the direct target.
+func ValidateInboundSNIGuard(c *pb.Capabilities, nginxSupported bool, settings desiredstate.ProtocolSettings, publishing bool) error {
+	if settings.Reality == nil || !settings.Reality.SNIGuard {
+		return nil
+	}
+	if !nginxSupported {
+		return ErrSNIGuardCoreUnsupported
+	}
+	if publishing && node.SelectedCore(c, desiredstate.CoreNginx) == nil {
+		return ErrSNIGuardCoreMissing
+	}
+	return nil
+}

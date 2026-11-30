@@ -361,8 +361,9 @@ export function coreOptions(server: NodeView | undefined, protocol?: string): { 
   if (!server) return [];
   return nodeCores(server)
     // GOST carries forward inbounds only, so it is offered for a forward and
-    // never for a user protocol; the panel refuses the same combination.
-    .filter(core => core.name !== 'gost' || protocol === undefined || protocol === 'forward')
+    // never for a user protocol; the panel refuses the same combination. The
+    // Nginx guard owns no inbound at all.
+    .filter(core => core.name !== 'nginx' && (core.name !== 'gost' || protocol === undefined || protocol === 'forward'))
     .map(core => ({ name: core.name, label: core.label, version: core.version, primary: core.primary }));
 }
 export function defaultCore(server: NodeView | undefined): CoreName | '' {

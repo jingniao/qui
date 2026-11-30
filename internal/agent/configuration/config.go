@@ -81,8 +81,8 @@ func LoadAgent(path string) (config.Agent, error) {
 	c.TLS.ClientCA = resolve(c.TLS.ClientCA)
 	c.Updates.CA = resolve(c.Updates.CA)
 	if doc.Cores != nil {
-		if len(doc.Cores) > 3 {
-			return c, errors.New("cores permits at most three cores")
+		if len(doc.Cores) > 4 {
+			return c, errors.New("cores permits at most four cores")
 		}
 		seen := map[string]bool{}
 		for _, entry := range doc.Cores {

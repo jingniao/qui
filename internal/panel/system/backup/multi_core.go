@@ -16,7 +16,8 @@ func validateMultiCore(ctx context.Context, db *sql.DB) error {
 		fmt.Sprintf("SELECT count(*) FROM inbounds WHERE core NOT IN ('',%s)", cores),
 		fmt.Sprintf("SELECT count(*) FROM node_traffic_cursors WHERE credential_id<>'node' OR core NOT IN (%s) OR epoch NOT LIKE '%%.node' OR revision<1 OR typeof(upload_bytes)<>'integer' OR typeof(download_bytes)<>'integer' OR upload_bytes<0 OR download_bytes<0 OR upload_bytes>1125899906842624 OR download_bytes>1125899906842624", cores),
 		fmt.Sprintf("SELECT count(*) FROM core_traffic_samples WHERE core NOT IN (%s) OR typeof(upload_bytes)<>'integer' OR typeof(download_bytes)<>'integer' OR upload_bytes<0 OR download_bytes<0", cores),
-		fmt.Sprintf("SELECT count(*) FROM core_remove_tasks WHERE component NOT IN (%s) OR revision<1 OR status NOT IN ('queued','running','success','rejected','unconfirmed')", cores),
+		// The Nginx guard can be installed and removed but never owns an inbound or traffic.
+		fmt.Sprintf("SELECT count(*) FROM core_remove_tasks WHERE component NOT IN (%s,'nginx') OR revision<1 OR status NOT IN ('queued','running','success','rejected','unconfirmed')", cores),
 		"SELECT count(*) FROM core_remove_tasks r JOIN core_update_tasks u ON u.node_id=r.node_id AND u.component=r.component WHERE r.status IN ('queued','running') AND u.status IN ('queued','running')",
 	} {
 		var bad int
@@ -25,7 +26,7 @@ func validateMultiCore(ctx context.Context, db *sql.DB) error {
 		}
 	}
 	var bad int
-	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM nodes WHERE typeof(gost_core_supported)<>'integer' OR gost_core_supported NOT IN (0,1)").Scan(&bad); err != nil || bad != 0 {
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM nodes WHERE typeof(gost_core_supported)<>'integer' OR gost_core_supported NOT IN (0,1) OR typeof(nginx_core_supported)<>'integer' OR nginx_core_supported NOT IN (0,1)").Scan(&bad); err != nil || bad != 0 {
 		return ErrArchive
 	}
 	rows, err := db.QueryContext(ctx, "SELECT id,component,revision,status,code,result_json,created_at,updated_at FROM core_remove_tasks")

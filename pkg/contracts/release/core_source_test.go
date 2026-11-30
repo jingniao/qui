@@ -210,3 +210,50 @@ func TestCoreUpdateResultValidation(t *testing.T) {
 		t.Fatalf("failed_closed result refused: %v", err)
 	}
 }
+
+// TestQuiNginxAssetAccepted pins the qui-built Nginx guard: it exists only as a
+// qui release asset, tar.gz, for linux amd64 and arm64.
+func TestQuiNginxAssetAccepted(t *testing.T) {
+	base := "https://github.com/jingniao/qui/releases/download/v1.13.0/"
+	for _, asset := range []string{"nginx-1.28.0-qui.1-linux-amd64.tar.gz", "nginx-1.28.0-qui.1-linux-arm64.tar.gz"} {
+		if _, tag, err := CoreAssetURL("nginx", base+asset); err != nil || tag != "v1.13.0" {
+			t.Fatalf("qui nginx asset rejected: %s: %v", asset, err)
+		}
+	}
+	for _, value := range []string{
+		base + "nginx-1.28.0-linux-amd64.tar.gz",
+		base + "nginx-1.28.0-qui.1-linux-386.tar.gz",
+		base + "nginx-1.28.0-qui.1-linux-amd64.zip",
+		base + "sing-box-1.14.4-qui.1-linux-amd64.tar.gz",
+		"https://github.com/nginx/nginx/releases/download/release-1.28.0/nginx-1.28.0-qui.1-linux-amd64.tar.gz",
+	} {
+		if _, _, err := CoreAssetURL("nginx", value); err == nil {
+			t.Fatalf("nginx asset accepted: %s", value)
+		}
+	}
+	if _, _, err := CoreAssetURL("sing-box", base+"nginx-1.28.0-qui.1-linux-amd64.tar.gz"); err == nil {
+		t.Fatal("a qui nginx archive was accepted as sing-box")
+	}
+	if !CoreAssetMatches("nginx", "linux", "amd64", "nginx-1.28.0-qui.1-linux-amd64.tar.gz") ||
+		!CoreAssetMatches("nginx", "linux", "arm64", "nginx-1.28.0-qui.1-linux-arm64.tar.gz") ||
+		CoreAssetMatches("nginx", "linux", "arm64", "nginx-1.28.0-qui.1-linux-amd64.tar.gz") {
+		t.Fatal("nginx platform matching is not linux amd64/arm64")
+	}
+	if !StableCoreVersion(QuiNginxVersion) {
+		t.Fatalf("QuiNginxVersion %q is not a plain release version", QuiNginxVersion)
+	}
+}
+
+func TestCoreComponentNginx(t *testing.T) {
+	if !CoreComponent("nginx") || !Component("nginx") {
+		t.Fatal("nginx is not a managed core component")
+	}
+	request := CoreUpdateRequest{SchemaVersion: 2, ID: "upd_nginx", NodeID: "node", Revision: 3, Sequence: 1, Component: "nginx", Version: QuiNginxVersion,
+		URL: "https://github.com/jingniao/qui/releases/download/v1.13.0/nginx-" + QuiNginxVersion + "-qui.1-linux-amd64.tar.gz", SHA256: sampleDigest}
+	if err := request.Validate(); err != nil {
+		t.Fatalf("nginx update request refused: %v", err)
+	}
+	if CoreBinaryName("nginx", "linux") != "nginx" {
+		t.Fatal("nginx archive target is not the single nginx executable")
+	}
+}

@@ -50,7 +50,8 @@ usage() {
   --grpc-port N         面板 gRPC 端口（默认 18880）
   --grpc-host HOST      Agent 连接的 gRPC 地址（默认与 --panel 相同；必须是
                         面板证书覆盖、且不经终止 TLS 的反向代理／CDN 的地址）
-  --core xray|sing-box|gost  可重复，例如 --core xray --core sing-box（默认 xray）
+  --core xray|sing-box|gost|nginx  可重复，例如 --core xray --core nginx（默认 xray；
+                        nginx 是 Reality 防偷守卫，仅 amd64/arm64）
   --no-core             仅安装 Agent，不安装核心；与 --core 互斥
   --core-source qui|official  sing-box 来源（默认 qui，同版本发布）
   --replace-agent       在旧 Agent 所在机器停止代理，上传最后数据。面板确认后删除旧 Agent 本机数据并重新登记。
@@ -121,7 +122,7 @@ if $no_core && [[ ${#cores[@]} != 0 ]]; then fail '--no-core 与 --core 不能�
 if [[ ${#cores[@]} == 0 && $no_core == false ]]; then cores=(xray); fi
 seen=' '
 for core in "${cores[@]}"; do
-  [[ $core == xray || $core == sing-box || $core == gost ]] || fail 'Core must be xray, sing-box or gost.'
+  [[ $core == xray || $core == sing-box || $core == gost || $core == nginx ]] || fail 'Core must be xray, sing-box, gost or nginx.'
   [[ $seen != *" $core "* ]] || fail 'Duplicate --core.'
   seen+="$core "
 done
@@ -307,10 +308,18 @@ for core in "${cores[@]}"; do
       [[ $architecture == amd64 ]] || fail '本机架构不支持 GOST：只接受 amd64。'
       core_version=3.3.2
       core_digest='';;
+    nginx)
+      # The qui-built Reality SNI guard; install.sh reads its digest from the
+      # release SHA256SUMS.
+      core_version=1.30.8
+      core_digest='';;
   esac
   core_arguments+=(--core "$core" --core-version "$core_version")
   if [[ $core == sing-box && $core_source == qui && -n $bundle_file ]]; then
     core_arguments+=(--core-bundle "$(dirname -- "$bundle_file")/sing-box-$core_version-qui.1-linux-$architecture.tar.gz" --core-sums "$sums_file")
+  fi
+  if [[ $core == nginx && -n $bundle_file ]]; then
+    core_arguments+=(--core-bundle "$(dirname -- "$bundle_file")/nginx-$core_version-qui.1-linux-$architecture.tar.gz" --core-sums "$sums_file")
   fi
   if [[ -n $core_digest ]]; then core_arguments+=(--core-sha256 "$core_digest"); fi
 done
@@ -648,6 +657,7 @@ if [[ " ${cores[*]} " == *' xray '* || " ${cores[*]} " == *' sing-box '* ]]; the
 else
   printf '\n节点已安装并登记：面板 %s。\n' "$panel"
   if [[ " ${cores[*]} " == *' gost '* ]]; then printf '已安装 GOST，仅用于端口转发与隧道。\n'; fi
+  if [[ " ${cores[*]} " == *' nginx '* ]]; then printf '已安装 Nginx（Reality 防偷守卫），只在入站开启防偷流量后运行。\n'; fi
   printf '未安装用户内核，可在面板 内核管理 添加。\n'
 fi
 if [[ $web_upgrade != true ]]; then

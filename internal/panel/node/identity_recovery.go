@@ -105,7 +105,7 @@ func (r *Repository) IssueRecovery(ctx context.Context, nodeID, owner string, tt
 	var n Node
 	var caps, hb string
 	var fingerprint, addrsJSON, tags string
-	err = tx.QueryRowContext(ctx, "SELECT "+columns+",coalesce((SELECT fingerprint FROM node_identities WHERE node_id=nodes.id),'') FROM nodes WHERE id=?", nodeID).Scan(&n.ID, &n.Name, &n.Status, &n.Enabled, &n.Hostname, &n.OS, &n.AgentVersion, &n.PublicIP, &n.OutboundSourceIP, &n.OutboundInterface, &n.HostSourceIPv4, &n.HostSourceIPv6, &n.LastHeartbeat, &n.LastSequence, &caps, &hb, &n.CreatedAt, &n.AllowSubscription, &n.Maintenance, &n.DeletedAt, &n.PublicIPManual, &n.ConnectHost, &addrsJSON, &n.PublicIPSelected, &n.AgentUpdateSupported, &tags, &n.GostCoreSupported, &n.RelayCleanupPending, &n.RelayCleanupCode, &n.OfflineAfterSeconds, &n.AgentSystemUpdateSupported, &n.AgentSystemUpdateError, &n.AgentBootstrapVersion, &fingerprint)
+	err = tx.QueryRowContext(ctx, "SELECT "+columns+",coalesce((SELECT fingerprint FROM node_identities WHERE node_id=nodes.id),'') FROM nodes WHERE id=?", nodeID).Scan(&n.ID, &n.Name, &n.Status, &n.Enabled, &n.Hostname, &n.OS, &n.AgentVersion, &n.PublicIP, &n.OutboundSourceIP, &n.OutboundInterface, &n.HostSourceIPv4, &n.HostSourceIPv6, &n.LastHeartbeat, &n.LastSequence, &caps, &hb, &n.CreatedAt, &n.AllowSubscription, &n.Maintenance, &n.DeletedAt, &n.PublicIPManual, &n.ConnectHost, &addrsJSON, &n.PublicIPSelected, &n.AgentUpdateSupported, &tags, &n.GostCoreSupported, &n.NginxCoreSupported, &n.RelayCleanupPending, &n.RelayCleanupCode, &n.OfflineAfterSeconds, &n.AgentSystemUpdateSupported, &n.AgentSystemUpdateError, &n.AgentBootstrapVersion, &fingerprint)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Node{}, "", expires, ErrNotFound
 	}
@@ -231,7 +231,7 @@ func (r *Repository) consumeRecoveryTx(ctx context.Context, tx *sql.Tx, hash, no
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE nodes SET status='offline',heartbeat_json='{}',tcp_probe_supported=0,multi_core_supported=0,node_traffic_supported=0,gost_core_supported=0,core_restart_supported=0,hostname=?,operating_system=?,agent_version=? WHERE id=?", receipt.Hostname, receipt.OS, receipt.AgentVersion, nodeID); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE nodes SET status='offline',heartbeat_json='{}',tcp_probe_supported=0,multi_core_supported=0,node_traffic_supported=0,gost_core_supported=0,nginx_core_supported=0,core_restart_supported=0,hostname=?,operating_system=?,agent_version=? WHERE id=?", receipt.Hostname, receipt.OS, receipt.AgentVersion, nodeID); err != nil {
 		return err
 	}
 	runtime := 0

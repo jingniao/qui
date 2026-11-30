@@ -42,7 +42,7 @@ import type { CoreName, NodeView } from '../nodes/api';
 import { serverStatus } from '../nodes/components/serverListModel';
 export interface WireGuardPeer { public_key: string; endpoint?: string; allowed_ips: string[]; keep_alive?: number; credential_id?: string; }
 // Reality private keys stay on the server; this editor accepts only public data.
-export interface RealitySettings { public_key?: string; handshake_target: string; server_names: string[]; short_ids: string[]; }
+export interface RealitySettings { public_key?: string; handshake_target: string; server_names: string[]; short_ids: string[]; sni_guard?: boolean; }
 export interface XHTTPSettings { host?: string; path: string; mode: string; }
 // The TLS certificate sources an inbound can record (v1.4.7 section 3). `acme` is
 // reserved for the automatic issuance of section 4 and is never offered.

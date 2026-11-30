@@ -72,7 +72,7 @@ func validateMultiCapabilities(c *pb.Capabilities) error {
 	if err := validateSettingsContract(c.ServerSettingsContractVersion, c.ServerSettingsCombinations); err != nil {
 		return err
 	}
-	if len(c.Cores) > 3 || len(c.Cores) > 1 && !c.MultiCoreSupported {
+	if len(c.Cores) > 4 || len(c.Cores) > 1 && !c.MultiCoreSupported {
 		return errors.New("invalid multi-core capabilities")
 	}
 	seen := map[string]bool{}
@@ -106,7 +106,7 @@ func validateMultiCapabilities(c *pb.Capabilities) error {
 }
 
 func validateCoreStatuses(cores []*pb.CoreStatus) error {
-	if len(cores) > 3 {
+	if len(cores) > 4 {
 		return errors.New("too many core statuses")
 	}
 	seen := map[string]bool{}
@@ -125,6 +125,9 @@ func validateCoreStatuses(cores []*pb.CoreStatus) error {
 			return errors.New("invalid core start")
 		}
 		if err := validateTrafficSourceStatus(c.TrafficSourceStatus); err != nil {
+			return err
+		}
+		if err := validateGuardTargets(c.Name, c.GuardTargets); err != nil {
 			return err
 		}
 	}
@@ -174,4 +177,21 @@ func DeviceGateCoverage(core *pb.CoreCapability, protocol string) string {
 // exactly when the Owner most needs the node to stay connected.
 func validCoreError(code string) bool {
 	return code == "" || code == "core_unhealthy" || code == "accounting_interrupted" || code == "core_lifecycle_unconfirmed"
+}
+
+// validateGuardTargets bounds the Nginx guard's upstream probe report. Only the
+// nginx core status carries it.
+func validateGuardTargets(core string, targets []*pb.GuardTargetStatus) error {
+	if len(targets) == 0 {
+		return nil
+	}
+	if core != desiredstate.CoreNginx || len(targets) > 64 {
+		return errors.New("invalid guard targets")
+	}
+	for _, target := range targets {
+		if target == nil || len(target.ServerName) > 255 || len(target.Target) > 255 || len(target.LastError) > 256 || target.CheckedAt != nil && target.CheckedAt.CheckValid() != nil {
+			return errors.New("invalid guard target")
+		}
+	}
+	return nil
 }

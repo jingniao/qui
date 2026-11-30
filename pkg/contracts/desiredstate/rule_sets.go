@@ -105,7 +105,7 @@ func RequireNativeRuleSetSupport(state State, cores []CoreKeywordCapability) err
 			continue
 		}
 		for _, core := range cores {
-			if core.Name != CoreGost && !core.NativeRuleSetsSupported {
+			if CarriesUsers(core.Name) && !core.NativeRuleSetsSupported {
 				return ErrNativeRuleSetUnsupported
 			}
 		}

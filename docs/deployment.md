@@ -2,7 +2,7 @@
 
 当前发布状态见[项目说明书](project-spec.md#当前状态)，日常运维见[运维手册](operations.md)。升级顺序为**先面板，再逐台 Agent**；升级前备份数据库与身份目录，跨迁移降级面板必须使用匹配的升级前数据库。当前基线只接受从 **v1.7.5** 或更新版本升级与恢复（数据库须含迁移 `0158`，见[v1.7.6 发布说明](releases/release-notes-1.7.6.md)）；更低版本 Agent 在控制连接时被拒绝，须先在终端升级。
 
-核心来源显式参数为 `--core-source qui|official`：sing-box 默认 `qui`，使用同一 qui 发布内的静态构建（amd64/arm64、glibc/musl 共用各架构归档），仅在官方非 naive 标签基础上增加 `with_v2ray_api`，其逐用户流量计入额度；`official` 保留官方版本与 musl 专用归档及摘要。Xray 与 GOST（仅 linux/amd64，固定 3.3.2）保持官方来源。Linux/amd64 的 systemd 与 Alpine/OpenRC 已实机验证；arm64 不能沿用 amd64 结论。
+核心来源显式参数为 `--core-source qui|official`：sing-box 默认 `qui`，使用同一 qui 发布内的静态构建（amd64/arm64、glibc/musl 共用各架构归档），仅在官方非 naive 标签基础上增加 `with_v2ray_api`，其逐用户流量计入额度；`official` 保留官方版本与 musl 专用归档及摘要。Xray 与 GOST（仅 linux/amd64，固定 3.3.2）保持官方来源。Nginx（Reality 防偷守卫）只有 qui 来源，静态构建 amd64/arm64 由 `scripts/build-nginx.sh` 生成并进入同一发布的 `SHA256SUMS`（构建需 linux x86_64 与 qemu-aarch64 binfmt）。Linux/amd64 的 systemd 与 Alpine/OpenRC 已实机验证；arm64 不能沿用 amd64 结论。
 
 ## 1. 前置条件
 
@@ -20,7 +20,7 @@
 
 ### 多核心安装
 
-`install.sh --node` 与 `node-install.sh` 接受重复的 `--core`（允许 `xray`、`sing-box`、`gost`），不指定时新节点仅安装 Xray；重复同名核心、未知核心或非 linux/amd64 安装 GOST 会被拒绝。
+`install.sh --node` 与 `node-install.sh` 接受重复的 `--core`（允许 `xray`、`sing-box`、`gost`、`nginx`），不指定时新节点仅安装 Xray；重复同名核心、未知核心或非 linux/amd64 安装 GOST 会被拒绝。
 
 ```sh
 # 在已解包并校验的同版本发布目录中；先停止已有 Agent 服务
@@ -33,8 +33,8 @@ bash node-install.sh --version <version> --panel <panel-host> \
   --core xray --core sing-box
 ```
 
-- 默认固定版本：Xray `26.3.27`、qui sing-box `1.14.4-qui.1`、官方 sing-box `1.14.3`、GOST `3.3.2`（仅 linux/amd64，静态单一归档，glibc 与 musl 共用，不接受 `--core-url`/`--core-sha256` 覆盖）。
-- `--core-source qui|official` 仅影响 sing-box（默认 `qui`）。`--core-version`、`--core-url`、`--core-sha256` 作用于紧邻其前的 `--core`。离线安装 qui sing-box 使用 `--core-bundle FILE --core-sums FILE`（一键安装自动从 `--bundle` 同目录选取对应架构归档与 `--sums`）；Xray 与官方 sing-box 仍走上游下载路径。
+- 默认固定版本：Xray `26.3.27`、qui sing-box `1.14.4-qui.1`、官方 sing-box `1.14.3`、GOST `3.3.2`（仅 linux/amd64，静态单一归档，glibc 与 musl 共用，不接受 `--core-url`/`--core-sha256` 覆盖）、qui Nginx `1.30.8-qui.1`（amd64/arm64，摘要取同一发布 `SHA256SUMS`，不接受覆盖）。
+- `--core-source qui|official` 仅影响 sing-box（默认 `qui`）。`--core-version`、`--core-url`、`--core-sha256` 作用于紧邻其前的 `--core`。离线安装 qui sing-box 与 Nginx 使用 `--core-bundle FILE --core-sums FILE`（`--core-bundle` 可重复，按归档文件名匹配核心；一键安装自动从 `--bundle` 同目录选取对应架构归档与 `--sums`）；Xray 与官方 sing-box 仍走上游下载路径。
 - 核心安装在 `/usr/local/lib/proxy-agent/<core>`。首次安装或显式传入 `--core` 时规范化顶层配置，其余配置与状态保留：
 
 ```yaml
@@ -103,7 +103,7 @@ Usage: install.sh --panel|--node --binary FILE --sha256 DIGEST [options]
   --sha256 DIGEST        lowercase SHA256 of that executable
   --config FILE          config template for a first install
                          (default: the packaged examples/<component>.yaml)
-  --core xray|sing-box|gost  repeatable; default xray on a new node
+  --core xray|sing-box|gost|nginx  repeatable; default xray on a new node
   --core-source qui|official  sing-box source (default: qui)
   --qui-version VERSION same qui release as the Agent, required for qui source
   --core-bundle FILE --core-sums FILE  local qui core archive and SHA256SUMS

@@ -39,6 +39,8 @@ export interface NodeView extends NodeNetworkSettings {
   tags?: string[];
   // The Agent can install GOST (Hello.gost_core_supported).
   gostCoreSupported?: boolean;
+  // The Agent can install the Nginx Reality SNI guard (Hello.nginx_core_supported).
+  nginxCoreSupported?: boolean;
   enabled: boolean; allowSubscription: boolean; maintenance: boolean; hostname: string; os: string; agentVersion: string; publicIp: string;
   tuningAdviceCount?: number;
   // Where the public address came from: manual means the Owner typed it and the
@@ -84,7 +86,7 @@ export function installCommand(input: { version: string; host: string; httpPort:
   // ships one linux/amd64 archive, so the installer itself refuses that flag on
   // any other platform.
   const selected = [...new Set(input.cores ?? (input.core ? [input.core] : ["xray"]))];
-  if (selected.some(core => core !== 'xray' && core !== 'sing-box' && core !== 'gost')) throw new Error('运行内核只能选择 xray、sing-box 或 gost');
+  if (selected.some(core => core !== 'xray' && core !== 'sing-box' && core !== 'gost' && core !== 'nginx')) throw new Error('运行内核只能选择 xray、sing-box、gost 或 nginx');
   const coreFlags = selected.length ? selected.map(core => ` --core ${core}`).join("") : ' --no-core';
   // Both ports are always passed explicitly so the command never depends on
   // node-install.sh's own defaults (22550 / 18880): a panel that keeps a different
@@ -243,10 +245,12 @@ export interface NodeTuning {
   initial?:Record<string,string>;
 }
 
-export type CoreName = 'xray' | 'sing-box' | 'gost';
+export type CoreName = 'xray' | 'sing-box' | 'gost' | 'nginx';
 export interface ServerSettingsCombination { protocol: string; direction: string; security: string; transport: string; flow?: string; }
 export interface CoreCapability { inbound_egress_source_supported?: boolean; name:CoreName; version?:string; protocols?:{protocol:string;inbound?:boolean;outbound?:boolean;tcp?:boolean;udp?:boolean}[]; singbox_user_stats?:boolean; forward_inbound_supported?:boolean; device_gate_supported?:boolean; tls_certificate_files_supported?:boolean; healthy?:boolean; observation_contract_version?:number; gost_contract_version?:number; server_settings_contract_version?:number; server_settings_combinations?:ServerSettingsCombination[]; }
-export interface CoreStatus { name:CoreName; healthy:boolean; error?:string; started_at?:{seconds?:number;nanos?:number}; traffic_source_status?:TrafficSourceStatus; }
+export interface CoreStatus { name:CoreName; healthy:boolean; error?:string; started_at?:{seconds?:number;nanos?:number}; traffic_source_status?:TrafficSourceStatus; guard_targets?:GuardTargetStatus[]; }
+/** One Nginx SNI guard route as last probed: the Reality handshake target latency through the guard. */
+export interface GuardTargetStatus { server_name:string; target:string; latency_ms?:number; last_error?:string; consecutive_failures?:number; checked_at?:{seconds?:number;nanos?:number}; }
 export type SourceAddressKind = 'core_source' | 'host_source' | 'inbound_egress' | 'outbound_source';
 export interface SourceAddressIssue { kind: SourceAddressKind; owner_id?: string; address?: string; interface?: string; }
 /** Agent report of configured outbound sources missing on the host; absent from Agents without the check. */

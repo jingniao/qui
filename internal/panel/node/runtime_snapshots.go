@@ -65,6 +65,19 @@ type RuntimeHeartbeat struct {
 type RuntimeCoreHealth struct {
 	Name    string `json:"name"`
 	Healthy bool   `json:"healthy"`
+	// GuardTargets is the Nginx guard's latest upstream probe per whitelisted
+	// name: the Reality handshake target latency. Only the nginx entry has it.
+	GuardTargets []RuntimeGuardTarget `json:"guardTargets,omitempty"`
+}
+
+// RuntimeGuardTarget is one route of the Nginx SNI guard as last probed.
+type RuntimeGuardTarget struct {
+	ServerName          string `json:"serverName"`
+	Target              string `json:"target"`
+	LatencyMs           uint32 `json:"latencyMs"`
+	LastError           string `json:"lastError"`
+	ConsecutiveFailures uint32 `json:"consecutiveFailures"`
+	CheckedAt           string `json:"checkedAt"`
 }
 
 // RuntimeSnapshots serializes committed database reads with revision assignment
@@ -170,8 +183,8 @@ func runtimeMetrics(source runtimeSource) (RuntimeHeartbeat, error) {
 	}
 	for _, core := range heartbeat.Cores {
 		switch core.GetName() {
-		case "xray", "sing-box", "gost":
-			result.Cores = append(result.Cores, RuntimeCoreHealth{Name: core.Name, Healthy: core.Healthy})
+		case "xray", "sing-box", "gost", "nginx":
+			result.Cores = append(result.Cores, RuntimeCoreHealth{Name: core.Name, Healthy: core.Healthy, GuardTargets: runtimeGuardTargets(core.GuardTargets)})
 		}
 	}
 	if !source.multiCore && result.CoreHealthy != nil {
@@ -345,3 +358,15 @@ func (h *Handler) runtimeSnapshots(w http.ResponseWriter, r *http.Request) {
 
 // Changed queues volatile display evidence without waiting for SQL.
 func (s *RuntimeSnapshots) Changed(id string) { s.afterCommit(id) }
+
+func runtimeGuardTargets(targets []*pb.GuardTargetStatus) []RuntimeGuardTarget {
+	var result []RuntimeGuardTarget
+	for _, target := range targets {
+		item := RuntimeGuardTarget{ServerName: target.ServerName, Target: target.Target, LatencyMs: target.LatencyMs, LastError: target.LastError, ConsecutiveFailures: target.ConsecutiveFailures}
+		if target.CheckedAt != nil {
+			item.CheckedAt = target.CheckedAt.AsTime().UTC().Format(time.RFC3339)
+		}
+		result = append(result, item)
+	}
+	return result
+}

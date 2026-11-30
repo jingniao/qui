@@ -103,3 +103,22 @@ func TestRealityPresetsHTTPValidationAndPermissions(t *testing.T) {
 		t.Fatalf("conflict: %d %s", res.Code, res.Body.String())
 	}
 }
+
+// The guard switch travels with the preset: saved, read back and sent to the
+// Web as sniGuard.
+func TestRealityPresetSNIGuardRoundTrip(t *testing.T) {
+	f := newInstallHTTPFixture(t)
+	ctx := context.Background()
+	saved, err := f.repository.SaveRealityPresets(ctx, RealityPresetsInput{Items: []RealityPreset{{Name: "CDN", HandshakeTarget: "cdn.example.com:443", SNIGuard: true}, {Name: "直连", HandshakeTarget: "www.amd.com:443"}}}, "owner", "ip")
+	if err != nil || !saved.Items[0].SNIGuard || saved.Items[1].SNIGuard {
+		t.Fatalf("save: %+v %v", saved, err)
+	}
+	current, err := f.repository.ReadRealityPresets(ctx)
+	if err != nil || !current.Items[0].SNIGuard || current.Items[1].SNIGuard {
+		t.Fatalf("read: %+v %v", current, err)
+	}
+	encoded, err := json.Marshal(current.Items[0])
+	if err != nil || !strings.Contains(string(encoded), `"sniGuard":true`) {
+		t.Fatalf("json: %s %v", encoded, err)
+	}
+}

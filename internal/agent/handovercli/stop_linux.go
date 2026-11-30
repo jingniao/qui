@@ -71,7 +71,7 @@ func finish(ctx context.Context, path string, c config.Agent) (resultErr error) 
 		}
 	}
 	// Resolve every fixed directory, even for cores removed from inventory.
-	for _, name := range []string{"xray", "sing-box", "gost"} {
+	for _, name := range core.CoreNames() {
 		if err := core.StopRecordedCore(ctx, runtimeDirectory(s.config.DataDirectory, name), s.nodeID, name); err != nil {
 			resultErr = errors.Join(resultErr, fmt.Errorf("%s: %w", name, err))
 		}
@@ -94,7 +94,7 @@ func preserve(s *localState, receipt core.HandoverReceipt) error {
 	for _, item := range receipt.Cores {
 		expected[item.Run.Core] = item
 	}
-	for _, name := range []string{"xray", "sing-box", "gost"} {
+	for _, name := range core.CoreNames() {
 		directory := runtimeDirectory(s.config.DataDirectory, name)
 		run, _, err := core.LoadCoreRun(directory)
 		if err != nil {

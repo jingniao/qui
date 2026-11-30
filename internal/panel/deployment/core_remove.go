@@ -126,6 +126,9 @@ func (r *Repository) QueueRemoveCore(ctx context.Context, audit ReleaseAccess, n
 
 // coreInboundIDs checks both draft and published inbounds.
 func (r *Repository) coreInboundIDs(ctx context.Context, tx *sql.Tx, nodeID, component, primary string, current int64) ([]string, error) {
+	if component == desiredstate.CoreNginx {
+		return r.guardedInboundIDs(ctx, tx, nodeID, current)
+	}
 	used := map[string]bool{}
 	rows, err := tx.QueryContext(ctx, "SELECT id,core FROM inbounds WHERE node_id=?", nodeID)
 	if err != nil {
@@ -322,4 +325,56 @@ func (h *CoreUpdateHandler) removals(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpapi.JSON(w, 200, map[string]any{"items": items})
+}
+
+// guardedInboundIDs lists the Reality inbounds that need the Nginx guard, in the
+// draft and in the published revision, enabled or not: removing the guard under
+// a disabled guarded inbound would make re-enabling it fail at publication.
+func (r *Repository) guardedInboundIDs(ctx context.Context, tx *sql.Tx, nodeID string, current int64) ([]string, error) {
+	used := map[string]bool{}
+	rows, err := tx.QueryContext(ctx, "SELECT id,encrypted_settings FROM inbounds WHERE node_id=? AND protocol='vless'", nodeID)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id string
+		var sealed []byte
+		if err := rows.Scan(&id, &sealed); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		plaintext, err := r.Vault.Open(sealed)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		var settings desiredstate.ProtocolSettings
+		if err := json.Unmarshal(plaintext, &settings); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if settings.Reality != nil && settings.Reality.SNIGuard {
+			used[id] = true
+		}
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	state, err := r.stateInTransaction(ctx, tx, current)
+	if err != nil {
+		return nil, err
+	}
+	for _, in := range state.Inbounds {
+		if in.Settings.Reality != nil && in.Settings.Reality.SNIGuard {
+			used[in.ID] = true
+		}
+	}
+	ids := make([]string, 0, len(used))
+	for id := range used {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids, nil
 }

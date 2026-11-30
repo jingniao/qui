@@ -23,6 +23,7 @@
               <option value="">保留编辑器选择</option><option value="tcp">TCP</option><option value="vision">TCP（Vision）</option><option value="xhttp">xhttp</option>
             </select>
           </label>
+          <label class="block text-xs"><input v-model="item.sniGuard" type="checkbox" /> 防偷流量（SNI 守卫）：握手目标是开启了 CDN 的自有域名时勾选，填入入站后会开启守卫</label>
         </div>
         <div class="flex flex-wrap gap-3">
           <button v-if="items.length < 20" type="button" class="ios-btn-secondary" @click="add">添加预设</button>
@@ -65,7 +66,7 @@ async function load(refresh = false) {
   } catch (e) { error.value = (e as Error).message; }
   finally { loading.value = false; }
 }
-function add() { items.value.push({ id: '', name: '', handshakeTarget: '', serverNames: [], transport: '', flow: '' }); }
+function add() { items.value.push({ id: '', name: '', handshakeTarget: '', serverNames: [], transport: '', flow: '', sniGuard: false }); }
 function remove(index: number) {
   if (items.value[index]!.id === defaultId.value) defaultId.value = '';
   items.value.splice(index, 1);

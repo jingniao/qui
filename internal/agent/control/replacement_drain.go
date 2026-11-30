@@ -89,7 +89,7 @@ func DrainTelemetry(ctx context.Context, c config.Agent, token, version, tokenFi
 		return err
 	}
 	defer func() { resultErr = errors.Join(resultErr, owner.Close()) }()
-	for _, name := range []string{"", "xray", "sing-box", "gost"} {
+	for _, name := range append([]string{""}, core.CoreNames()...) {
 		marker, _, err := core.LoadCoreRun(filepath.Join(root, "runtime", name))
 		if err != nil {
 			return err

@@ -10,6 +10,8 @@ export interface RevisionChange {
 }
 export interface RevisionDiff {
   nodeId: string; baseRevision: number; revision: number; changes: RevisionChange[];
+  // The Nginx SNI guard whitelist this revision runs (name → handshake target); never the port or keys.
+  guardRoutes?: { serverName: string; target: string }[];
 }
 export interface NodePublication {
   revision: number;

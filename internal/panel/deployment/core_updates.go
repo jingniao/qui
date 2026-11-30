@@ -153,11 +153,11 @@ func (r *Repository) QueueCoreUpdate(ctx context.Context, audit ReleaseAccess, n
 	if err := coreComponentAvailable(ctx, tx, nodeID, input.Component); err != nil {
 		return CoreUpdateTask{}, err
 	}
-	var enabled, supported, multi, gost bool
+	var enabled, supported, multi, gost, nginx bool
 	var platform string
 	var caps []byte
 	var revision int64
-	err = tx.QueryRowContext(ctx, "SELECT n.enabled,n.operating_system,n.capabilities_json,coalesce(c.core_supported,0),s.revision,n.multi_core_supported,n.gost_core_supported FROM nodes n LEFT JOIN node_update_capabilities c ON c.node_id=n.id JOIN node_runtime_state s ON s.node_id=n.id WHERE n.id=?", nodeID).Scan(&enabled, &platform, &caps, &supported, &revision, &multi, &gost)
+	err = tx.QueryRowContext(ctx, "SELECT n.enabled,n.operating_system,n.capabilities_json,coalesce(c.core_supported,0),s.revision,n.multi_core_supported,n.gost_core_supported,n.nginx_core_supported FROM nodes n LEFT JOIN node_update_capabilities c ON c.node_id=n.id JOIN node_runtime_state s ON s.node_id=n.id WHERE n.id=?", nodeID).Scan(&enabled, &platform, &caps, &supported, &revision, &multi, &gost, &nginx)
 	if err != nil {
 		return CoreUpdateTask{}, err
 	}
@@ -168,6 +168,10 @@ func (r *Repository) QueueCoreUpdate(ctx context.Context, audit ReleaseAccess, n
 	// Agent that does not report it cannot receive GOST assignments at all. The
 	// platform half of the pin is checked by ValidateCoreUpdateTarget.
 	if input.Component == desiredstate.CoreGost && !gost {
+		return CoreUpdateTask{}, release.ErrPolicy
+	}
+	// The Nginx SNI guard likewise needs Hello.nginx_core_supported.
+	if input.Component == desiredstate.CoreNginx && !nginx {
 		return CoreUpdateTask{}, release.ErrPolicy
 	}
 	capabilities := &pb.Capabilities{}

@@ -186,6 +186,9 @@ func newServer(c config.Panel, database *sql.DB, files fs.FS, logger *slog.Logge
 		HeartbeatNotify: func(id string) {
 			eventBus.Publish("node_status", map[string]any{"nodeId": id, "inventoryChanged": false})
 		},
+		GuardTargetAlert: func(id, message string) {
+			eventBus.Publish("system.alert", map[string]string{"alert": "sni_guard_target", "nodeId": id, "message": message})
+		},
 		Logger: s.Logger, Deployment: deployments, DeploymentNotify: func(revision int64) { eventBus.Publish("deployment_status", map[string]int64{"revision": revision}) }}
 	nodeRepository.IdentityInvalidated = control.Disconnect
 	nodeRepository.RecoveryUpdates = deployments

@@ -116,6 +116,7 @@ mapfile -t pinned < <(printf '%s\n' "$(singbox_digest amd64 glibc)" "$(singbox_d
 check 'the four pinned archives have four distinct digests' "${#pinned[@]}" 4
 
 eval "$(extract "$install_sh" core_prefix)"
+eval "$(extract "$install_sh" qui_core)"
 eval "$(extract "$install_sh" core_archive_digest)"
 eval "$(extract "$install_sh" verify_core_archive)"
 core=sing-box

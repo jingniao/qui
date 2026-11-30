@@ -37,7 +37,7 @@ func (m *MultiRuntime) AddStartupRuntime(r Runtime) error {
 	}
 	r.ConfigureRuntime(m.hooks)
 	m.runtimes[r.Name()], m.startupOnly[r.Name()] = r, true
-	m.names = append(m.names, r.Name())
+	m.names = withCoreName(m.names, r.Name())
 	return nil
 }
 
@@ -227,6 +227,7 @@ func (m *MultiRuntime) RestoreStartup(ctx context.Context, state desiredstate.St
 	if err := m.ports.AdoptPrivatePorts(ports); err != nil {
 		return candidate, false, err
 	}
+	m.adoptGuardPortLocked(materials)
 	for _, name := range m.names {
 		if material, ok := materials[name]; ok {
 			if err := m.runtimes[name].(coordinatedHandover).RestoreHandoverInputs(material); err != nil {
@@ -337,4 +338,18 @@ func (m *MultiRuntime) ReleaseHandoverOwnership() error {
 		}
 	}
 	return err
+}
+
+// adoptGuardPortLocked keeps the running guard's listener: the user cores being
+// adopted already dial it, so a new port would break their handshakes.
+func (m *MultiRuntime) adoptGuardPortLocked(materials map[string]RuntimeMaterial) {
+	material, ok := materials[desiredstate.CoreNginx]
+	if !ok {
+		return
+	}
+	for _, port := range material.PrivatePorts {
+		if port.Purpose == GuardPortPurpose {
+			m.guardPort = port.Port
+		}
+	}
 }

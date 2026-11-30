@@ -339,6 +339,9 @@ func (s State) Validate() error {
 	if len(s.Inbounds) > 32 || len(s.Outbounds) > 64 || len(s.Credentials) > 256 || len(s.Policies) > 512 {
 		return errors.New("DesiredState resource limit exceeded")
 	}
+	if err := s.validateGuardRoutes(); err != nil {
+		return err
+	}
 	if s.Network != nil {
 		if err := s.Network.Validate(); err != nil {
 			return err

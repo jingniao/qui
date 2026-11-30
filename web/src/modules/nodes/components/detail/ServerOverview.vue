@@ -193,6 +193,10 @@
             </div>
           </div>
           <p v-else-if="nodeHasUserCore(node)" class="text-xs text-ios-secondary">旧版 Agent 尚未上报运行内核</p>
+          <div v-if="guardTargets.length" class="space-y-0.5">
+            <p class="text-xs font-semibold text-ios-label">Reality 握手目标延迟（经防偷守卫）</p>
+            <p v-for="item in guardTargets" :key="item.text" class="text-xs font-mono break-all" :class="item.failing ? 'text-ios-red' : 'text-ios-secondary'">{{ item.text }}</p>
+          </div>
           <div v-if="node.capabilities?.protocols?.length" class="flex flex-wrap gap-1.5">
             <ProtocolBadge
               v-for="p in node.capabilities.protocols"
@@ -244,7 +248,7 @@ import { hostMetrics, uptime } from '../../metrics';
 import { formatTime } from '../../../../app/auth';
 import { serverStatus, relativeHeartbeat, processingNotice } from '../serverListModel';
 import { revisionEventText } from './serverDetailModel';
-import { nodeCores, nodeHasUserCore, coreSummaryLabel } from '../../coreSummary';
+import { nodeCores, nodeHasUserCore, coreSummaryLabel, guardTargetLines } from '../../coreSummary';
 import type { NodeGroup } from '../../groupsApi';
 import StatusBadge from '../../../../components/StatusBadge.vue';
 import ProtocolBadge from '../../../../components/ProtocolBadge.vue';
@@ -328,6 +332,7 @@ const publicIpSourceText = computed(() => {
 // Per-core view (K3b): each reported core with its own version and health. A
 // legacy Agent reports one core; a missing health observation stays "—".
 const cores = computed(() => nodeCores(props.node));
+const guardTargets = computed(() => guardTargetLines(props.node));
 const customNetwork = computed(() => !!(props.node.outboundSourceIp || props.node.outboundInterface || props.node.hostSourceIpv4 || props.node.hostSourceIpv6));
 
 defineEmits<{ changed: []; tab: [value: string]; create: [] }>();

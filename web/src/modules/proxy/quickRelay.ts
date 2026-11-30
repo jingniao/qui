@@ -82,7 +82,7 @@ export function buildQuickRelayInput(form: QuickRelayForm, requestId: string): Q
 }
 
 export function quickRelayProtocolChoices(server: NodeView | undefined): { protocol: string; core: CoreName }[] {
-  return nodeCores(server).filter(core => core.name !== 'gost').flatMap(core => {
+  return nodeCores(server).filter(core => core.name !== 'gost' && core.name !== 'nginx').flatMap(core => {
     // Forward listeners are not user entries. All core availability and inbound
     // support checks belong to the same helper used by the inbound editor.
     const protocols = [...new Set(core.protocols.map(item => item.protocol).filter(protocol => protocol !== 'forward'))];

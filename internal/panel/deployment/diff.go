@@ -27,6 +27,9 @@ type RevisionDiff struct {
 	BaseRevision int64    `json:"baseRevision"`
 	Revision     int64    `json:"revision"`
 	Changes      []Change `json:"changes"`
+	// GuardRoutes is the Nginx SNI guard whitelist this revision runs (name to
+	// handshake target). The private port and the keys are never shown.
+	GuardRoutes []GuardRouteView `json:"guardRoutes"`
 }
 
 // Diff reads both immutable states and the optional running base in one read
@@ -34,7 +37,7 @@ type RevisionDiff struct {
 // nil base means the node's centrally confirmed running version; zero means
 // empty configuration and does not require an archived Revision 0 snapshot.
 func (r *Repository) Diff(ctx context.Context, revision int64, base *int64) (RevisionDiff, error) {
-	result := RevisionDiff{Revision: revision, Changes: []Change{}}
+	result := RevisionDiff{Revision: revision, Changes: []Change{}, GuardRoutes: []GuardRouteView{}}
 	if revision < 1 || base != nil && *base < 0 {
 		return result, errors.New("invalid comparison revision")
 	}
@@ -85,6 +88,9 @@ func (r *Repository) Diff(ctx context.Context, revision int64, base *int64) (Rev
 		}
 	}
 	result.Changes = compareStates(previous, next)
+	for _, route := range next.GuardRoutes() {
+		result.GuardRoutes = append(result.GuardRoutes, GuardRouteView{ServerName: route.ServerName, Target: route.Target})
+	}
 	return result, tx.Commit()
 }
 
@@ -286,4 +292,10 @@ func compareStates(previous, next desiredstate.State) []Change {
 		}
 	}
 	return result
+}
+
+// GuardRouteView is one Nginx SNI guard route as the publication preview shows it.
+type GuardRouteView struct {
+	ServerName string `json:"serverName"`
+	Target     string `json:"target"`
 }

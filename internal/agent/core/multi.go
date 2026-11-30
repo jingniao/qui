@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"proxycontrol/internal/agent/rulesets"
+	"strconv"
 	"sync"
 	"time"
 
@@ -33,6 +35,24 @@ type MultiRuntime struct {
 	handoverErr      error
 	handoverPrepared []string
 	startupOnly      map[string]bool
+	// guardPort is the private listener of the Reality SNI guard. It is allocated
+	// once and kept for the Agent's lifetime, or adopted from the running guard's
+	// handover material, so user cores and the guard always agree on it.
+	guardPort int
+}
+
+// ErrSNIGuardCoreMissing refuses a revision with guarded Reality inbounds on an
+// Agent without the nginx core. There is no fallback to dialing the handshake
+// target directly: that would silently turn the node back into a free relay.
+var ErrSNIGuardCoreMissing = errors.New("sni_guard_core_missing")
+
+// GuardPortPurpose marks the guard listener in a core's handover material.
+const GuardPortPurpose = "sni-guard"
+
+// GuardRuntime is the Reality SNI guard core. The MultiRuntime injects its
+// whitelist and port before Render, because the guard owns no inbound.
+type GuardRuntime interface {
+	SetGuard(routes []desiredstate.GuardRoute, port int)
 }
 
 var ErrNoUserCore = errors.New("no user core is enabled for an inbound without an explicit core")
@@ -46,7 +66,7 @@ func NewMultiRuntime(runtimes ...Runtime) (*MultiRuntime, error) {
 		if m.primary == "" && CarriesUsers(r.Name()) {
 			m.primary = r.Name()
 		}
-		m.names = append(m.names, r.Name())
+		m.names = withCoreName(m.names, r.Name())
 		m.runtimes[r.Name()] = r
 		if a, ok := r.(interface{ SetPortAllocator(*PortAllocator) }); ok {
 			a.SetPortAllocator(m.ports)
@@ -206,10 +226,23 @@ func (m *MultiRuntime) render(ctx context.Context, s desiredstate.State) (Render
 	if err := m.ports.ReserveInbounds(ports); err != nil {
 		return RenderedConfig{}, err
 	}
+	routes := s.GuardRoutes()
+	if len(routes) > 0 {
+		guarded, err := m.guardStateLocked(s, routes)
+		if err != nil {
+			return RenderedConfig{}, err
+		}
+		if initialize {
+			m.expected[desiredstate.CoreNginx] = true
+		}
+		// The user cores render the guarded inbounds with the guard as their
+		// handshake target; nothing else in the state changes.
+		s = guarded
+	}
 	r := RenderedConfig{NodeID: s.NodeID, Revision: s.Revision, Cores: map[string]RenderedConfig{}}
 	for _, name := range m.names {
 		part := s.ForCore(name, m.primary)
-		active := false
+		active := name == desiredstate.CoreNginx && len(routes) > 0
 		for _, in := range part.Inbounds {
 			active = active || in.Enabled
 		}
@@ -250,6 +283,26 @@ func (m *MultiRuntime) render(ctx context.Context, s desiredstate.State) (Render
 	return r, err
 }
 
+// guardStateLocked prepares the guard for one render and returns the state the
+// user cores render: guarded inbounds dial the guard listener instead of their
+// handshake target. A missing or startup-only guard is an error, never a reason
+// to keep the direct target.
+func (m *MultiRuntime) guardStateLocked(s desiredstate.State, routes []desiredstate.GuardRoute) (desiredstate.State, error) {
+	guard, ok := m.runtimes[desiredstate.CoreNginx].(GuardRuntime)
+	if !ok || m.startupOnly[desiredstate.CoreNginx] {
+		return s, ErrSNIGuardCoreMissing
+	}
+	if m.guardPort == 0 {
+		port, err := m.ports.Allocate()
+		if err != nil {
+			return s, err
+		}
+		m.guardPort = port
+	}
+	guard.SetGuard(routes, m.guardPort)
+	return s.WithGuardTarget(net.JoinHostPort("127.0.0.1", strconv.Itoa(m.guardPort))), nil
+}
+
 func (m *MultiRuntime) Validate(ctx context.Context, c RenderedConfig) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -285,7 +338,7 @@ func (m *MultiRuntime) Apply(ctx context.Context, c RenderedConfig) (ApplyResult
 		return r, err
 	}
 	switched := []string{}
-	for _, name := range m.names {
+	for _, name := range m.applyOrder(c) {
 		next, active := c.Cores[name]
 		var err error
 		if active {
@@ -415,6 +468,12 @@ func (m *MultiRuntime) coreHealthsLocked(ctx context.Context) []CoreHealth {
 		}); ok {
 			status.TrafficSourceStatus = source.TrafficSourceStatus()
 		}
+		// The guard's upstream probes are reported, never folded into its health.
+		if source, ok := r.(interface {
+			GuardTargets() []*pb.GuardTargetStatus
+		}); ok && m.expected[name] {
+			status.GuardTargets = source.GuardTargets()
+		}
 		items = append(items, CoreHealth{Status: status, Err: reason})
 	}
 	return items
@@ -462,8 +521,19 @@ func (m *MultiRuntime) RestoreCore(ctx context.Context, name string, state desir
 	if err := m.ports.ReserveInbounds(ports); err != nil {
 		return err
 	}
+	// The guard derives its configuration from the guarded inbounds and the
+	// user cores dial it, exactly as in a full render: a restore must neither
+	// stop the guard nor send a guarded inbound back to its direct target.
+	routes := state.GuardRoutes()
+	if len(routes) > 0 {
+		guarded, err := m.guardStateLocked(state, routes)
+		if err != nil {
+			return err
+		}
+		state = guarded
+	}
 	subset := state.ForCore(name, m.primary)
-	active := false
+	active := name == desiredstate.CoreNginx && len(routes) > 0
 	for _, in := range subset.Inbounds {
 		active = active || in.Enabled
 	}
@@ -574,4 +644,34 @@ func (m *MultiRuntime) CoreActive(name string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.expected[name]
+}
+
+// withCoreName appends a core to the switch order. The Nginx guard always goes
+// first, whatever the configured or installation order: it must be listening
+// before the user cores that point at it switch, and it rolls back after them.
+func withCoreName(names []string, name string) []string {
+	if name == desiredstate.CoreNginx {
+		return append([]string{name}, names...)
+	}
+	return append(names, name)
+}
+
+// applyOrder is the switch order of one revision: the configured order, except
+// that a guard this revision no longer runs stops last, after the user cores
+// have left it. Other inactive cores keep their place, so a port moving between
+// two user cores is released before it is bound again.
+func (m *MultiRuntime) applyOrder(c RenderedConfig) []string {
+	order := make([]string, 0, len(m.names))
+	guardStops := false
+	for _, name := range m.names {
+		if _, active := c.Cores[name]; name == desiredstate.CoreNginx && !active {
+			guardStops = true
+			continue
+		}
+		order = append(order, name)
+	}
+	if guardStops {
+		order = append(order, desiredstate.CoreNginx)
+	}
+	return order
 }

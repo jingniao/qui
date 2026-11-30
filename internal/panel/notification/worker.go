@@ -204,6 +204,8 @@ func (w *Worker) Alert(ctx context.Context, data any) {
 		title = "用户访问状态变化"
 	case "device_limit":
 		title = "设备上限触发"
+	case "sni_guard_target":
+		title = "Reality 握手目标异常"
 	}
 
 	notif := Notification{

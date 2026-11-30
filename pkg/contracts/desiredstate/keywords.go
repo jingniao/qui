@@ -30,7 +30,7 @@ func RequireKeywordSupport(state State, cores []CoreKeywordCapability) error {
 	}
 
 	for _, core := range cores {
-		if core.Name == CoreGost {
+		if !CarriesUsers(core.Name) {
 			continue
 		}
 		if !core.DomainKeywordSupported {

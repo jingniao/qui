@@ -31,7 +31,7 @@ export interface NodeCore {
 }
 
 export function isCoreName(value: unknown): value is CoreName {
-  return value === 'xray' || value === 'sing-box' || value === 'gost';
+  return value === 'xray' || value === 'sing-box' || value === 'gost' || value === 'nginx';
 }
 
 // Older Agents keep their existing behaviour when the capability is absent.
@@ -44,6 +44,7 @@ export function coreLabel(name: CoreName | string | undefined): string {
   if (name === 'xray') return 'Xray';
   if (name === 'sing-box') return 'sing-box';
   if (name === 'gost') return 'GOST';
+  if (name === 'nginx') return 'Nginx（Reality 防偷守卫）';
   return name || '—';
 }
 
@@ -129,4 +130,15 @@ export function unhealthyCores(node?: NodeView | null): NodeCore[] {
 
 export function unhealthyCoreLabel(node?: NodeView | null): string {
   return unhealthyCores(node).map(core => core.label).join('、');
+}
+
+// One line per Nginx SNI guard route: "域名 → 目标：xx ms", or the last error
+// while the handshake target keeps failing. Empty when no guard runs.
+export function guardTargetLines(node?: NodeView | null): { text: string; failing: boolean }[] {
+  const nginx = (node?.heartbeat?.cores || []).find(core => core && core.name === 'nginx');
+  return (nginx?.guard_targets || []).map(target => {
+    const route = `${target.server_name} → ${target.target}`;
+    if (target.consecutive_failures) return { text: `${route}：连续 ${target.consecutive_failures} 次失败（${target.last_error || '未知错误'}）`, failing: true };
+    return { text: `${route}：${target.latency_ms ?? 0} ms`, failing: false };
+  });
 }

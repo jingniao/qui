@@ -48,8 +48,9 @@
       <template v-if="f.protocol === 'vless' && s.security === 'reality' && s.reality">
         <label class="block">Reality 握手目标
           <input v-model="s.reality.handshake_target" placeholder="例如 www.amd.com:443" class="form-input-base mt-2 font-mono" />
-          <span class="block text-xs mt-1">填一个支持 TLS 1.3 与 HTTP/2 的境外常见 HTTPS 站点（不要用自己的域名，越靠近节点越好）；节点只把未通过认证的握手交给它。必须自行指定，不会自动选择。部分站点只适用于 sing-box，Xray 连接会失败；不确定时从常用目标中选择。</span>
+          <span class="block text-xs mt-1">填一个支持 TLS 1.3 与 HTTP/2 的境外常见 HTTPS 站点（越靠近节点越好；用自己开了 CDN 的域名时请开启下方「防偷流量」）；节点只把未通过认证的握手交给它。必须自行指定，不会自动选择。部分站点只适用于 sing-box，Xray 连接会失败；不确定时从常用目标中选择。</span>
         </label>
+        <SniGuardToggle ref="guardToggle" :model-value="s.reality.sni_guard === true" :server="server" @update:model-value="value => { if (s.reality) s.reality.sni_guard = value; }" />
         <label class="block">Reality 预设（可选）
           <select :value="''" class="form-input-base mt-2 font-mono" @change="pickPreset"><option value="">选择预设填入参数</option><option v-for="preset in presetChoices" :key="preset.value" :value="preset.value">{{ preset.label }}</option></select>
         </label>
@@ -233,8 +234,9 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { useRealityPresets } from '../../../system/realityPresets';
+import SniGuardToggle from './SniGuardToggle.vue';
 import { applyRealityPreset, defaultRealityPreset, realityPresetChoices } from '../../../system/realityPresetModel';
 import type { NodeView } from '../../../nodes/api';
 import { certificateMatches as findCertificateMatches, type CertificateMatches, type TLSSource } from '../../api';
@@ -246,10 +248,13 @@ const props = defineProps<{ state: EditorState; gost?: boolean; server?: NodeVie
 const f = computed(() => props.state.form), s = computed(() => props.state.form.settings);
 const { presets, ready: presetsReady } = useRealityPresets();
 const presetChoices = computed(() => realityPresetChoices(presets.value));
+const guardToggle = ref<InstanceType<typeof SniGuardToggle> | null>(null);
 watch(() => [presetsReady.value, s.value.security, f.value.protocol], () => {
   const preset = defaultRealityPreset(presets.value);
   if (!props.state.original && f.value.protocol === 'vless' && s.value.security === 'reality' && s.value.reality && !s.value.reality.handshake_target && preset) {
     f.value.settings = applyRealityPreset(s.value, preset, props.server, f.value.core || '');
+    // A default preset with the guard on asks for the Nginx install once the switch is shown.
+    if (f.value.settings.reality?.sni_guard) void nextTick(() => guardToggle.value?.request(true));
   }
 }, { immediate: true });
 // The TLS block is shown for both the TLS-only protocols and an explicit TLS
@@ -399,8 +404,10 @@ function pickPreset(event: Event) {
   const select = event.target as HTMLSelectElement;
   const reality = s.value.reality;
   const preset = presets.value?.items.find(item => item.id === select.value);
-  if (reality && preset) f.value.settings = applyRealityPreset(s.value, preset, props.server, f.value.core || '');
-  else if (reality && select.value) reality.handshake_target = select.value;
+  if (reality && preset) {
+    f.value.settings = applyRealityPreset(s.value, preset, props.server, f.value.core || '');
+    if (f.value.settings.reality?.sni_guard) guardToggle.value?.request(true);
+  } else if (reality && select.value) reality.handshake_target = select.value;
   select.value = '';
 }
 function addShortId() { if (s.value.reality && shortIdCount.value < 16) s.value.reality.short_ids = appendShortId(s.value.reality.short_ids); }

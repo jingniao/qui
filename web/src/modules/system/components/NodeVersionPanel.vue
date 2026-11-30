@@ -682,6 +682,17 @@
                   </div>
                   <p class="text-xs text-ios-secondary leading-snug">只做端口转发与隧道 · 仅 linux/amd64</p>
                 </button>
+
+                <button v-if="addCoreOptions.includes('nginx')" type="button" @click="selectAddCoreComp('nginx')"
+                  class="p-3 rounded-xl border text-left transition-all space-y-1.5 relative"
+                  :class="addCoreForm.component === 'nginx' ? 'border-ios-blue bg-blue-50/60 ring-2 ring-ios-blue/20' : 'border-black/[0.08] hover:border-black/20 bg-white'"
+                >
+                  <div class="flex items-center justify-between">
+                    <span class="font-bold text-sm text-ios-label">Nginx（Reality 防偷守卫）</span>
+                    <span class="text-xs px-1.5 py-0.2 rounded font-semibold bg-emerald-100 text-emerald-700">qui 构建</span>
+                  </div>
+                  <p class="text-xs text-ios-secondary leading-snug">只在 Reality 入站开启防偷流量后运行 · linux/amd64、arm64</p>
+                </button>
               </div>
             </div>
 
@@ -1122,7 +1133,7 @@ export interface InstalledCoreInfo {
 // ========================================================
 // MULTI-CORE INSTALLED STATE MANAGEMENT
 // ========================================================
-const CORE_ORDER: CoreName[] = ['xray', 'sing-box', 'gost'];
+const CORE_ORDER: CoreName[] = ['xray', 'sing-box', 'gost', 'nginx'];
 // The list comes from the backend's per-core data (capabilities.cores with the
 // heartbeat's per-core health). An old Agent reports no core list and is shown as
 // exactly one core built from its scalar capability fields.
@@ -1239,7 +1250,8 @@ function isCoreInstalled(comp: CoreName): boolean {
 // GOST is offered only where the Agent can install it: it reported
 // gost_core_supported and runs on linux/amd64 (multi-core is checked by the form).
 const addCoreOptions = computed(() => CORE_ORDER.filter(name => !isCoreInstalled(name)
-  && (name !== 'gost' || Boolean(coreManagementTargetNode.value?.gostCoreSupported && detectArch(coreManagementTargetNode.value) === 'amd64'))));
+  && (name !== 'gost' || Boolean(coreManagementTargetNode.value?.gostCoreSupported && detectArch(coreManagementTargetNode.value) === 'amd64'))
+  && (name !== 'nginx' || Boolean(coreManagementTargetNode.value?.nginxCoreSupported && detectArch(coreManagementTargetNode.value)))));
 
 function coreTasksOf(nodeId: string, component: string): CoreUpdateTask[] {
   return coreTasks.value.filter(task => task.nodeId === nodeId && task.component === component)
@@ -1334,12 +1346,14 @@ async function loadCoreFacts(node: NodeView) {
     const removals = await Promise.all([
       coreUpdatesAPI.removals(node.id, 'xray').catch(() => ({ items: [] as CoreRemoveTask[] })),
       coreUpdatesAPI.removals(node.id, 'sing-box').catch(() => ({ items: [] as CoreRemoveTask[] })),
-      coreUpdatesAPI.removals(node.id, 'gost').catch(() => ({ items: [] as CoreRemoveTask[] }))
+      coreUpdatesAPI.removals(node.id, 'gost').catch(() => ({ items: [] as CoreRemoveTask[] })),
+      coreUpdatesAPI.removals(node.id, 'nginx').catch(() => ({ items: [] as CoreRemoveTask[] }))
     ]);
     coreRemovals.value = {
       [node.id + ':xray']: removals[0].items,
       [node.id + ':sing-box']: removals[1].items,
-      [node.id + ':gost']: removals[2].items
+      [node.id + ':gost']: removals[2].items,
+      [node.id + ':nginx']: removals[3].items
     };
   } catch (e) {
     showToast('内核任务与入站信息读取失败：' + (e as Error).message, 'error');
@@ -1348,6 +1362,9 @@ async function loadCoreFacts(node: NodeView) {
   }
 }
 
+// Xray and sing-box carry users; GOST and the Nginx guard never do.
+function userCoreComponent(component: CoreName): boolean { return component === 'xray' || component === 'sing-box'; }
+
 // ========================================================
 // REMOVE CORE (删除内核): Owner + CSRF + confirmNodeId on the real API
 // ========================================================
@@ -1355,7 +1372,7 @@ function canRemoveCore(core: InstalledCoreInfo): boolean {
   const node = coreManagementTargetNode.value;
   if (node?.capabilities?.core_optional_supported) return true;
   // Legacy Agents must keep at least one user core, even when GOST is installed.
-  return core.component === 'gost' || manageInstalledCores.value.filter(item => item.component !== 'gost').length > 1;
+  return !userCoreComponent(core.component) || manageInstalledCores.value.filter(item => userCoreComponent(item.component)).length > 1;
 }
 const removeConflictGroups = ref<CoreRemovalBlockerGroup[]>([]);
 const removeConflictNamesError = ref('');
@@ -1367,7 +1384,7 @@ const removeConflictInbounds = ref<{ id: string; name: string }[]>([]);
 const removeConfirmMessage = computed(() => {
   const node = coreManagementTargetNode.value, core = removeTargetCore.value;
   if (!node || !core) return '';
-  const lastUserCore = core.component !== 'gost' && manageInstalledCores.value.filter(item => item.component !== 'gost').length === 1;
+  const lastUserCore = userCoreComponent(core.component) && manageInstalledCores.value.filter(item => userCoreComponent(item.component)).length === 1;
   return `${lastUserCore ? '移除后这台机器不再承载用户，只能做 GOST 转发或不运行内核。' : ''}确认从「${node.name}」移除 ${core.name} 内核？Agent 将停止该内核并移除安装器管理的运行文件；移除后无法回滚到使用该内核的历史配置版本。`;
 });
 function requestRemoveCore(core: InstalledCoreInfo) {

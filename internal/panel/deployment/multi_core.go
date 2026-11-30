@@ -13,7 +13,8 @@ import (
 
 func validateStateCoresTx(ctx context.Context, tx *sql.Tx, state desiredstate.State) error {
 	var raw []byte
-	if err := tx.QueryRowContext(ctx, "SELECT capabilities_json FROM nodes WHERE id=?", state.NodeID).Scan(&raw); err != nil {
+	var nginxSupported bool
+	if err := tx.QueryRowContext(ctx, "SELECT capabilities_json,nginx_core_supported FROM nodes WHERE id=?", state.NodeID).Scan(&raw, &nginxSupported); err != nil {
 		return err
 	}
 	c := &pb.Capabilities{}
@@ -50,6 +51,15 @@ func validateStateCoresTx(ctx context.Context, tx *sql.Tx, state desiredstate.St
 		// configuration with the fields dropped.
 		err := proxy.ValidateInboundServerSettings(c, in.Core, in.Protocol, in.Settings)
 		if err != nil {
+			var name string
+			if lookupErr := tx.QueryRowContext(ctx, "SELECT coalesce((SELECT name FROM inbounds WHERE id=?),?)", in.ID, in.ID).Scan(&name); lookupErr != nil {
+				return lookupErr
+			}
+			return fmt.Errorf("入站「%s」（%s）：%w", name, in.ID, err)
+		}
+		// A guarded Reality inbound is published, or rolled back to, only onto a
+		// node that runs the Nginx guard.
+		if err := proxy.ValidateInboundSNIGuard(c, nginxSupported, in.Settings, true); err != nil {
 			var name string
 			if lookupErr := tx.QueryRowContext(ctx, "SELECT coalesce((SELECT name FROM inbounds WHERE id=?),?)", in.ID, in.ID).Scan(&name); lookupErr != nil {
 				return lookupErr

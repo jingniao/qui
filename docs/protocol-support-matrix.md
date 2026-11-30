@@ -58,6 +58,8 @@ API 保留以下兼容状态字符串，表示源码能力，不单独等同运�
 
 Reality 的 X25519 私钥只进入加密设置/修订与安全 Agent 配置，普通查询、预览与差异隐藏。普通编辑保持密钥，明确轮换先保存草稿，成功发布后客户端更新订阅；历史修订与回滚保持对应密钥。公开模型只映射成功修订的公钥、Short ID、具体 SNI 与客户端指纹；证书指纹是另一字段。内部代理中转创建继续使用 TCP/TLS。
 
+**防偷流量（SNI 守卫）**：Reality 入站可开启 `sni_guard`，Xray 与 sing-box 都支持。开启后核心的握手目标改为本机 Nginx 守卫（回环私有端口），守卫只把该入站 `server_names` 内的 SNI 原样透传给握手目标，其余 SNI 回 TLS alert，防止节点被当作 CDN 中转。适用于握手目标是开启了 CDN 的自有域名（已验证 Cloudflare 与 CloudFront 拒绝跨站 SNI/Host 不一致；平台共享域名 `cloudfront.net`、`workers.dev`、`pages.dev` 被拒绝）。客户端与订阅不变。需节点安装 Nginx 核心（第 4.4 节）。
+
 ### 出站客户端字段与导入节点出口（v1.6.0）
 
 出站可带 ALPN、uTLS 客户端指纹、WebSocket Host、Reality 客户端半边与 xhttp，用于服务器方案以导入节点为最后一跳出口（说明书第 13.2 节）。这些字段只在核心上报对应 `direction=outbound` 组合时可用：

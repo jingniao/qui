@@ -31,6 +31,9 @@ type RealityPreset struct {
 	ServerNames     []string `json:"serverNames"`
 	Transport       string   `json:"transport"`
 	Flow            string   `json:"flow"`
+	// SNIGuard is copied into the inbound with the rest of the preset: the
+	// handshake goes through the node's Nginx SNI guard.
+	SNIGuard bool `json:"sniGuard"`
 }
 
 type RealityPresets struct {

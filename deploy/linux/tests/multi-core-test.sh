@@ -108,6 +108,8 @@ if installer_args --core xray --core xray >/dev/null 2>&1; then exit 1; fi
 printf 'ok - duplicate CLI refused\n'; passes=$((passes+1))
 check 'GOST-only CLI accepted' test "$(installer_args --node --core gost)" = 'gost||'
 check 'GOST sorted last' test "$(installer_args --node --core gost --core xray)" = 'xray gost||'
+check 'Nginx sorted after the user cores and GOST' test "$(installer_args --node --core nginx --core gost --core sing-box)" = 'sing-box gost nginx||'
+check 'Nginx-only CLI accepted' test "$(installer_args --node --core nginx)" = 'nginx||'
 check 'empty core CLI accepted' test "$(installer_args --node --no-core)" = '||'
 if installer_args --node --no-core --core xray >/dev/null 2>&1; then fail 'mixed core flags accepted'; fi
 if installer_args --node --core gost --no-core >/dev/null 2>&1; then fail 'reverse mixed core flags accepted'; fi

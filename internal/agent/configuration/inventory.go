@@ -54,7 +54,7 @@ func ReadInventory(directory, nodeID string) (Inventory, error) {
 	if err = json.Unmarshal(data, &i); err != nil {
 		return i, err
 	}
-	if (nodeID != "" && i.NodeID != nodeID) || i.Entries == nil || len(i.Entries) > 3 {
+	if (nodeID != "" && i.NodeID != nodeID) || i.Entries == nil || len(i.Entries) > 4 {
 		return i, errors.New("invalid core inventory identity")
 	}
 	for name, e := range i.Entries {

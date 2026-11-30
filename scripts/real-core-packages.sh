@@ -25,7 +25,7 @@ cd -- "$root"
 # Every variable the real-core tests use to find a core binary or its data.
 # scripts/ci-real-core-test.sh fails the step when one of these skips, so the two
 # files must stay in agreement.
-pattern='XRAY_BINARY|SINGBOX_BINARY|MIHOMO_BINARY|MIHOMO_HOME|GOST_BINARY'
+pattern='XRAY_BINARY|SINGBOX_BINARY|MIHOMO_BINARY|MIHOMO_HOME|GOST_BINARY|NGINX_BINARY'
 
 count=0
 while read -r directory; do

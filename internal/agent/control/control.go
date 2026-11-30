@@ -27,6 +27,7 @@ import (
 	"proxycontrol/internal/agent/configuration"
 	"proxycontrol/internal/agent/core"
 	"proxycontrol/internal/agent/core/gost"
+	"proxycontrol/internal/agent/core/nginx"
 	"proxycontrol/internal/agent/identity"
 	"proxycontrol/internal/agent/lifecycle"
 	"proxycontrol/internal/agent/reconcile"
@@ -346,7 +347,11 @@ func run(ctx context.Context, c config.Agent, logger *slog.Logger, startup *Star
 			if entry.Name == c.CoreName {
 				entry.Path = c.CorePath
 			}
-			runtimes = append(runtimes, coreRuntime(state.NodeID, directory, entry.Name, entry.Path))
+			runtime, err := coreRuntime(state.NodeID, directory, entry.Name, entry.Path)
+			if err != nil {
+				return err
+			}
+			runtimes = append(runtimes, runtime)
 		}
 		adapter, err = core.NewMultiRuntime(runtimes...)
 		if err != nil {
@@ -357,7 +362,11 @@ func run(ctx context.Context, c config.Agent, logger *slog.Logger, startup *Star
 			for _, name := range core.CoreNames() {
 				material, retained := startupTransfer.materials[name]
 				if retained && multi.Component(name) == nil {
-					if err := multi.AddStartupRuntime(coreRuntime(state.NodeID, filepath.Join(c.DataDirectory, "runtime", name), name, material.ExecutablePath)); err != nil {
+					runtime, err := coreRuntime(state.NodeID, filepath.Join(c.DataDirectory, "runtime", name), name, material.ExecutablePath)
+					if err != nil {
+						return err
+					}
+					if err := multi.AddStartupRuntime(runtime); err != nil {
 						return err
 					}
 				}
@@ -721,7 +730,7 @@ func session(ctx context.Context, client pb.AgentControlClient, state *identity.
 	}
 	systemClient := systemupdate.New(filepath.Dir(state.Directory), state.NodeID)
 	systemProbe := systemClient.Probe(ctx, manager.Current())
-	if err := stream.Send(&pb.AgentMessage{NodeId: state.NodeID, MessageId: messageID, Timestamp: timestamppb.Now(), Payload: &pb.AgentMessage_Hello{Hello: &pb.Hello{TrafficRetirementSupported: retirementCapable, TrafficQueueId: deliveryState.QueueID, TrafficConfirmedSeq: uint64(deliveryState.Confirmed), TrafficIssuedSeq: uint64(deliveryState.Issued), NodeTrafficSupported: true, MultiCoreSupported: detected.GetMultiCoreSupported(), GostCoreSupported: gost.Supported(), LastAckedSequence: state.LastAcked, AgentVersion: version, TcpProbeSupported: true, HealthCheckSupported: true, CoreRestartSupported: true, DeviceGateSupported: deviceGates, BudgetRetirementSupported: false, CoreUpdateSupported: updates != nil, AgentUpdateSupported: agents != nil, AgentSystemUpdateSupported: systemProbe.Supported, AgentSystemUpdateError: systemProbe.Reason, AgentBootstrapVersion: systemProbe.BootstrapVersion, AgentRecoverySupported: agents != nil && agents.recovery}}}); err != nil {
+	if err := stream.Send(&pb.AgentMessage{NodeId: state.NodeID, MessageId: messageID, Timestamp: timestamppb.Now(), Payload: &pb.AgentMessage_Hello{Hello: &pb.Hello{TrafficRetirementSupported: retirementCapable, TrafficQueueId: deliveryState.QueueID, TrafficConfirmedSeq: uint64(deliveryState.Confirmed), TrafficIssuedSeq: uint64(deliveryState.Issued), NodeTrafficSupported: true, MultiCoreSupported: detected.GetMultiCoreSupported(), GostCoreSupported: gost.Supported(), NginxCoreSupported: nginx.Supported(), LastAckedSequence: state.LastAcked, AgentVersion: version, TcpProbeSupported: true, HealthCheckSupported: true, CoreRestartSupported: true, DeviceGateSupported: deviceGates, BudgetRetirementSupported: false, CoreUpdateSupported: updates != nil, AgentUpdateSupported: agents != nil, AgentSystemUpdateSupported: systemProbe.Supported, AgentSystemUpdateError: systemProbe.Reason, AgentBootstrapVersion: systemProbe.BootstrapVersion, AgentRecoverySupported: agents != nil && agents.recovery}}}); err != nil {
 		return err
 	}
 	welcome, err := receive()

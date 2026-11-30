@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -11,24 +12,32 @@ import (
 	"proxycontrol/internal/agent/configuration"
 	"proxycontrol/internal/agent/core"
 	"proxycontrol/internal/agent/core/gost"
+	"proxycontrol/internal/agent/core/nginx"
 	"proxycontrol/internal/agent/core/singbox"
 	"proxycontrol/internal/agent/core/xray"
 	"proxycontrol/internal/agent/storage"
 	"proxycontrol/internal/agent/updater"
 	pb "proxycontrol/pkg/contracts/agentpb"
 	"proxycontrol/pkg/contracts/agentstorage"
+	"proxycontrol/pkg/contracts/desiredstate"
 	"proxycontrol/pkg/contracts/release"
 	"strings"
 )
 
-func coreRuntime(nodeID, directory, name, path string) core.Runtime {
+// coreRuntime builds the adapter of one core kind. An unknown name is an error:
+// it must never fall through to another core.
+func coreRuntime(nodeID, directory, name, path string) (core.Runtime, error) {
 	switch name {
-	case "sing-box":
-		return &singbox.Adapter{NodeID: nodeID, Directory: directory, Path: path}
-	case "gost":
-		return &gost.Adapter{NodeID: nodeID, Directory: directory, Path: path}
+	case desiredstate.CoreXray:
+		return &xray.Adapter{NodeID: nodeID, Directory: directory, Path: path}, nil
+	case desiredstate.CoreSingBox:
+		return &singbox.Adapter{NodeID: nodeID, Directory: directory, Path: path}, nil
+	case desiredstate.CoreGost:
+		return &gost.Adapter{NodeID: nodeID, Directory: directory, Path: path}, nil
+	case desiredstate.CoreNginx:
+		return &nginx.Adapter{NodeID: nodeID, Directory: directory, Path: path}, nil
 	default:
-		return &xray.Adapter{NodeID: nodeID, Directory: directory, Path: path}
+		return nil, fmt.Errorf("unknown core %q", name)
 	}
 }
 
@@ -50,7 +59,10 @@ func (w *coreUpdates) addCore(ctx context.Context, request release.CoreUpdateReq
 		return w.finish(request, "rejected", "archive_invalid", updater.Installation{})
 	}
 	image.Sequence = request.Sequence
-	runtime := w.makeRuntime(w.nodeID, filepath.Join(w.cfg.DataDirectory, "runtime", request.Component), request.Component, extracted)
+	runtime, err := w.makeRuntime(w.nodeID, filepath.Join(w.cfg.DataDirectory, "runtime", request.Component), request.Component, extracted)
+	if err != nil {
+		return w.finish(request, "rejected", "preflight_failed", updater.Installation{})
+	}
 	binary, ok := runtime.(core.BinaryRuntime)
 	if !ok {
 		return w.finish(request, "rejected", "preflight_failed", updater.Installation{})
@@ -378,10 +390,13 @@ func (w *coreUpdates) discardUnpublishedCore(name string) {
 // Their runtime directory is deleted only after that confirmation, because the
 // marker and the accounting key inside it are the exit evidence.
 // Uncommitted additions are idle and only leave unreachable staged images.
-func recoverCoreInventory(directory, nodeID string, inventory configuration.Inventory, cores []configuration.Core, makeRuntime func(string, string, string, string) core.Runtime) error {
+func recoverCoreInventory(directory, nodeID string, inventory configuration.Inventory, cores []configuration.Core, makeRuntime func(string, string, string, string) (core.Runtime, error)) error {
 	for name, entry := range inventory.Entries {
 		if entry.Disabled {
-			stopped := makeRuntime(nodeID, filepath.Join(directory, "runtime", name), name, entry.Path)
+			stopped, err := makeRuntime(nodeID, filepath.Join(directory, "runtime", name), name, entry.Path)
+			if err != nil {
+				return err
+			}
 			if err := stopped.Close(); err != nil {
 				return err
 			}

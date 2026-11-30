@@ -21,13 +21,15 @@ Usage: install.sh --panel|--node --binary FILE --sha256 DIGEST [options]
   --sha256 DIGEST        lowercase SHA256 of that executable
   --config FILE          config template for a first install
                          (default: the packaged examples/<component>.yaml)
-  --core xray|sing-box|gost   repeatable; default xray on a new node (gost is
-                         amd64-only and always the official pinned release)
+  --core xray|sing-box|gost|nginx  repeatable; default xray on a new node (gost is
+                         amd64-only and always the official pinned release;
+                         nginx is the qui-built Reality SNI guard, amd64/arm64)
   --no-core             skip core installation on a new node; exclusive with --core
                          upgrades retain the recorded cores
   --core-source qui|official  sing-box source (default: qui; Xray stays official)
   --qui-version VERSION same qui release as the Agent (required for qui source)
-  --core-bundle FILE --core-sums FILE  local qui core archive and SHA256SUMS
+  --core-bundle FILE --core-sums FILE  local qui core archive(s) and SHA256SUMS;
+                         --core-bundle repeats, one archive per qui core
   --core-version VERSION version for the preceding --core (pinned default)
   --core-url URL         asset URL for the preceding --core
                          (default: the official GitHub release asset)
@@ -57,7 +59,7 @@ if [[ ! -f $service_library ]]; then service_library=/usr/local/lib/proxycontrol
 mode=''; binary=''; digest=''; config=''; core=''; core_version=''; core_digest=''; core_url=''; reinstall=false
 cores=(); declare -A core_versions=() core_digests=() core_urls=()
 no_core=false
-core_source=qui; qui_version=''; core_bundle=''; core_sums=''
+core_source=qui; qui_version=''; core_bundles=(); core_sums=''
 replacement_token=''; replacement_manifest=''
 
 qui_release_version() {
@@ -82,7 +84,7 @@ while (($#)); do
       case $1 in
         --binary) binary=$2;; --sha256) digest=${2,,};; --config) config=$2;;
         --core)
-          [[ $2 == xray || $2 == sing-box || $2 == gost ]] || fail 'Core must be xray, sing-box or gost.'
+          [[ $2 == xray || $2 == sing-box || $2 == gost || $2 == nginx ]] || fail 'Core must be xray, sing-box, gost or nginx.'
           [[ " ${cores[*]} " != *" $2 "* ]] || fail 'Duplicate --core.'
           core=$2; cores+=("$core");;
         --core-version) [[ -n $core ]] || fail 'Put --core before its options.'; core_versions[$core]=$2;;
@@ -90,7 +92,7 @@ while (($#)); do
         --core-url) [[ -n $core ]] || fail 'Put --core before its options.'; core_urls[$core]=$2;;
         --core-source) core_source=$2;; --qui-version) qui_version=$2;;
         --replacement-token-file) replacement_token=$2;; --replacement-manifest) replacement_manifest=$2;;
-        --core-bundle) core_bundle=$2;; --core-sums) core_sums=$2;;
+        --core-bundle) core_bundles+=("$2");; --core-sums) core_sums=$2;;
       esac
       shift 2;;
     --reinstall) reinstall=true; shift;;
@@ -99,12 +101,14 @@ while (($#)); do
   esac
 done
 if $no_core && [[ ${#cores[@]} != 0 ]]; then fail '--no-core and --core are mutually exclusive.'; fi
-# GOST never leads when a user core is selected, so the recorded order keeps
-# the layout older Agents accept (a user core first).
-if [[ " ${cores[*]} " == *' gost '* && ${#cores[@]} -gt 1 ]]; then
+# GOST and Nginx never lead when a user core is selected, so the recorded order
+# keeps the layout older Agents accept (a user core first). The Agent runs the
+# Nginx guard first whatever this order is.
+if ((${#cores[@]} > 1)); then
   ordered=()
-  for core in "${cores[@]}"; do [[ $core == gost ]] || ordered+=("$core"); done
-  cores=("${ordered[@]}" gost)
+  for core in "${cores[@]}"; do [[ $core == gost || $core == nginx ]] || ordered+=("$core"); done
+  for core in gost nginx; do [[ " ${cores[*]} " != *" $core "* ]] || ordered+=("$core"); done
+  cores=("${ordered[@]}")
 fi
 [[ -n $mode ]] || { usage >&2; exit 2; }
 component=panel
@@ -262,6 +266,21 @@ singbox_digest() {
 gost_version=3.3.2
 gost_asset=gost_3.3.2_linux_amd64.tar.gz
 gost_digest=162feb43b1c284dbea599cdfe898169931af875233060dedc19432c7a9d18274
+# The qui-built Nginx SNI guard (scripts/build-nginx.sh, release.QuiNginxVersion).
+# Its archive digest comes from the SHA256SUMS of the same qui release.
+nginx_version=1.30.8
+# qui_core reports a core whose archive is part of our own release.
+qui_core() {
+  [[ $1 == nginx || $1 == sing-box && $core_source == qui ]]
+}
+# local_core_bundle prints the --core-bundle file named exactly like the asset.
+local_core_bundle() {
+  local bundle
+  for bundle in "${core_bundles[@]}"; do
+    if [[ ${bundle##*/} == "$1" ]]; then printf '%s' "$bundle"; return; fi
+  done
+  fail "No --core-bundle named $1."
+}
 select_core() {
   core=$1
   core_version=${core_versions[$core]:-}
@@ -272,6 +291,10 @@ select_core() {
     [[ $core_version == "$gost_version" ]] || fail 'This installer pins the official GOST release.'
     [[ -z $core_digest || $core_digest == "$gost_digest" ]] || fail 'The GOST archive digest is pinned by this installer.'
     [[ -z $core_url ]] || fail 'The GOST release URL is pinned by this installer.'
+  elif [[ $core == nginx ]]; then
+    core_version=${core_version:-$nginx_version}
+    [[ $core_version == "$nginx_version" ]] || fail "This installer pins qui nginx $nginx_version-qui.1."
+    [[ -z $core_url && -z $core_digest ]] || fail 'The qui source requires release SHA256SUMS, not --core-url/--core-sha256.'
   elif [[ $core == xray ]]; then core_version=${core_version:-26.3.27}
   elif [[ $core_source == qui ]]; then core_version=${core_version:-1.14.4}
   else
@@ -287,15 +310,16 @@ if [[ $component == agent && ${#cores[@]} == 0 && $no_core == false && ! -e $rec
 if [[ $component != agent && ( ${#cores[@]} != 0 || $no_core == true ) ]]; then fail '--core and --no-core require --node.'; fi
 for core in "${cores[@]}"; do
   select_core "$core"
-  if [[ $core == sing-box && $core_source == qui ]]; then
+  if qui_core "$core"; then
     qui_version=$(qui_release_version)
     [[ -z $core_url && -z $core_digest ]] || fail 'The qui source requires release SHA256SUMS, not --core-url/--core-sha256.'
-    [[ $core_version == 1.14.4 ]] || fail 'This installer pins qui sing-box 1.14.4-qui.1.'
-    [[ -z $core_bundle && -z $core_sums || -f $core_bundle && ! -L $core_bundle && -f $core_sums && ! -L $core_sums ]] || fail 'Provide both local core files.'
+    [[ $core != sing-box || $core_version == 1.14.4 ]] || fail 'This installer pins qui sing-box 1.14.4-qui.1.'
   fi
   [[ $core_version =~ ^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$ ]] || fail 'Invalid core version.'
   if [[ -n $core_digest && ! $core_digest =~ ^[0-9a-f]{64}$ ]]; then fail 'Core archive SHA256 must be lowercase hexadecimal.'; fi
 done
+[[ ${#core_bundles[@]} == 0 && -z $core_sums || ${#core_bundles[@]} -gt 0 && -f $core_sums && ! -L $core_sums ]] || fail 'Provide both local core files.'
+for bundle in "${core_bundles[@]}"; do [[ -f $bundle && ! -L $bundle ]] || fail 'Provide both local core files.'; done
 [[ -z $config || -f $config && ! -L $config ]] || fail 'Config template must be a regular local file.'
 
 # Refuse symlinked system destinations rather than traversing them as root.
@@ -444,6 +468,10 @@ core_asset() {
     printf 'sing-box-%s-qui.1-linux-%s.tar.gz' "$core_version" "$architecture"
     return
   fi
+  if [[ $1 == nginx ]]; then
+    printf 'nginx-%s-qui.1-linux-%s.tar.gz' "$core_version" "$architecture"
+    return
+  fi
   case $architecture:$1 in
     amd64:xray) printf 'Xray-linux-64.zip';;
     arm64:xray) printf 'Xray-linux-arm64-v8a.zip';;
@@ -456,7 +484,7 @@ core_asset() {
   esac
 }
 core_prefix() {
-  if [[ $1 == sing-box && ${core_source:-qui} == qui ]]; then
+  if [[ $1 == nginx || $1 == sing-box && ${core_source:-qui} == qui ]]; then
     printf 'https://github.com/jingniao/qui/releases/download/'
     return
   fi
@@ -497,7 +525,7 @@ core_archive_digest() {
     printf '%s' "$gost_digest"
     return
   fi
-  if [[ $core == sing-box && $core_source == qui ]]; then
+  if qui_core "$core"; then
     digest_file=$stage/SHA256SUMS
     if [[ -n $core_sums ]]; then cp -- "$core_sums" "$digest_file"
     else download "$(core_prefix "$core")v$qui_version/SHA256SUMS" "$digest_file"; fi
@@ -570,7 +598,7 @@ cleanup() {
     printf 'Installation stopped after it had begun replacing files: the installed program and service files may be a mix of the old and the new version. Re-running the same install.sh completes the upgrade, and qui-update restores the previous version by itself.\n' >&2
   fi
   [[ $stage == "$registry"/staging.* ]] || return 1
-  rm -f -- "$stage/program" "$stage/unit" "$stage/qui" "$stage/qui-update" "$stage/config" "$stage/config.new" "$stage/core" "$stage/core-xray" "$stage/core-sing-box" "$stage/core-gost" "$stage/SHA256SUMS" "$stage/archive" "$stage/asset.dgst" "$stage/installed-manifest" "$stage/host-network-service" "$stage/host-network-path" "$stage/tuning-service" "$stage/tuning-path" "$stage/tuning-probe" "$stage/tuning-probe-reset" "$stage/tuning-probe-digests" "$stage/service-library" "$stage/update-recovery" "$stage/update-recovery-service" "$stage/agent-state-reset" "$stage/agent-state-reset-service" "$stage/panel-update-request" "$stage/panel-update-service" "$stage/panel-update-path" "$stage/machine-id" "$stage/panel-database"
+  rm -f -- "$stage/program" "$stage/unit" "$stage/qui" "$stage/qui-update" "$stage/config" "$stage/config.new" "$stage/core" "$stage/core-xray" "$stage/core-sing-box" "$stage/core-gost" "$stage/core-nginx" "$stage/SHA256SUMS" "$stage/archive" "$stage/asset.dgst" "$stage/installed-manifest" "$stage/host-network-service" "$stage/host-network-path" "$stage/tuning-service" "$stage/tuning-path" "$stage/tuning-probe" "$stage/tuning-probe-reset" "$stage/tuning-probe-digests" "$stage/service-library" "$stage/update-recovery" "$stage/update-recovery-service" "$stage/agent-state-reset" "$stage/agent-state-reset-service" "$stage/panel-update-request" "$stage/panel-update-service" "$stage/panel-update-path" "$stage/machine-id" "$stage/panel-database"
   if [[ -d $stage/extract ]]; then rm -rf -- "$stage/extract"; fi
   rmdir -- "$stage"
 }
@@ -696,13 +724,13 @@ for core in "${cores[@]}"; do
   asset=$(core_asset "$core")
   url=$core_url
   release_version=$core_version
-  if [[ $core == sing-box && $core_source == qui ]]; then release_version=$qui_version; fi
+  if qui_core "$core"; then release_version=$qui_version; fi
   if [[ -z $url ]]; then url=$(core_prefix "$core")v$release_version/$asset; fi
   prefix=$(core_prefix "$core")
   remainder=${url#"$prefix"}
   [[ $url == "$prefix"* && $remainder == */"$asset" && ${remainder%"/$asset"} != */* && -n ${remainder%"/$asset"} ]] || fail "Core URL must be an official $core release asset."
   expected=$(core_archive_digest "$asset")
-  if [[ -n $core_bundle && $core == sing-box && $core_source == qui ]]; then cp -- "$core_bundle" "$stage/archive"
+  if ((${#core_bundles[@]})) && qui_core "$core"; then cp -- "$(local_core_bundle "$asset")" "$stage/archive"
   else download "$url" "$stage/archive"; fi
   verify_core_archive "$stage/archive" "$expected"
   mkdir -- "$stage/extract"
@@ -729,6 +757,11 @@ for core in "${cores[@]}"; do
     # report the pinned version is not installed.
     gost_banner=$("$stage/core-$core" -V 2>/dev/null | head -n 1) || fail 'The GOST executable did not report its version.'
     [[ $gost_banner == "gost $gost_version ("* ]] || fail 'The GOST executable does not report the pinned version.'
+  fi
+  if [[ $core == nginx ]]; then
+    # `nginx -V` prints its version and configure arguments on stderr.
+    nginx_banner=$("$stage/core-$core" -V 2>&1 | head -n 1) || fail 'The nginx executable did not report its version.'
+    [[ $nginx_banner == "nginx version: nginx/$nginx_version" ]] || fail 'The nginx executable does not report the pinned version.'
   fi
   if [[ " ${record_cores[*]} " == *" $core "* ]]; then
     for i in "${!record_cores[@]}"; do

@@ -224,7 +224,7 @@ func (s *Service) nodeNative(ctx context.Context, nodeID string) bool {
 	}
 	found := false
 	for _, core := range caps {
-		if core.Name == desiredstate.CoreGost {
+		if !desiredstate.CarriesUsers(core.Name) {
 			continue
 		}
 		if !core.NativeRuleSetsSupported {

@@ -61,6 +61,10 @@ type RealityServerSettings struct {
 	HandshakeTarget string   `json:"handshake_target"`
 	ServerNames     []string `json:"server_names,omitempty"`
 	ShortIDs        []string `json:"short_ids,omitempty"`
+	// SNIGuard routes the handshake through the node's Nginx guard core, which
+	// passes only these ServerNames on to HandshakeTarget and rejects every
+	// other SNI, so the node cannot be used as a relay to a CDN target.
+	SNIGuard bool `json:"sni_guard,omitempty"`
 }
 
 // HasServerSettings reports whether one settings block carries the server
@@ -117,6 +121,11 @@ func (r *RealityServerSettings) validate() error {
 	}
 	if err := r.ValidateHandshake(); err != nil {
 		return err
+	}
+	if r.SNIGuard {
+		if err := r.validateGuardDomains(); err != nil {
+			return err
+		}
 	}
 	if len(r.ShortIDs) == 0 || len(r.ShortIDs) > MaxRealityShortIDs {
 		return errors.New("reality requires between one and sixteen short ids")

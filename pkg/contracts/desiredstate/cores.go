@@ -136,13 +136,14 @@ func (s State) ForCore(name, primary string) State {
 // is the single list every layer asks: the Agent's loader and inventory, the
 // component holds, the DesiredState validation and the configuration check.
 func KnownCore(name string) bool {
-	return name == CoreXray || name == CoreSingBox || name == CoreGost
+	return name == CoreXray || name == CoreSingBox || name == CoreGost || name == CoreNginx
 }
 
 // CarriesUsers reports whether a core kind serves user access. GOST only
-// terminates forward inbounds and relays, so a node always keeps Xray or sing-box
-// as its first (primary) core and that core can never be the last one removed.
-func CarriesUsers(name string) bool { return name != CoreGost }
+// terminates forward inbounds and relays and Nginx only guards Reality
+// handshakes, so a node always keeps Xray or sing-box as its first (primary)
+// core and that core can never be the last one removed.
+func CarriesUsers(name string) bool { return name != CoreGost && name != CoreNginx }
 
 func coreTarget(id string) string {
 	return strings.TrimPrefix(strings.TrimPrefix(id, "group:"), "chain:")

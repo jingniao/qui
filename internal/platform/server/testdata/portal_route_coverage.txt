@@ -101,6 +101,7 @@ GET /api/v1/operations
 GET /api/v1/outbound-groups
 GET /api/v1/outbounds
 GET /api/v1/policies
+GET /api/v1/policies/publications
 GET /api/v1/policies/{id}
 GET /api/v1/portal/auth/session
 GET /api/v1/portal/devices-online

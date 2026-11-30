@@ -26,6 +26,7 @@ func (h *Handler) Register(mux *http.ServeMux, reads *Handler) {
 	mux.Handle("GET /api/v1/task-records", h.Auth.Require(http.HandlerFunc(reads.taskHistory), true))
 	mux.Handle("GET /api/v1/nodes/inbound-states", h.Auth.Require(http.HandlerFunc(reads.inboundStatesBatch), false))
 	mux.Handle("GET /api/v1/nodes/publish-preview", h.Auth.Require(http.HandlerFunc(reads.previewNodePublish), true))
+	mux.Handle("GET /api/v1/policies/publications", h.Auth.Require(http.HandlerFunc(reads.policyPublications), true))
 	mux.Handle("GET /api/v1/runtime-topology", h.Auth.Require(http.HandlerFunc(h.publishedTopology), true))
 	mux.Handle("POST /api/v1/nodes/{id}/restart-core", h.Auth.Require(http.HandlerFunc(h.restartNode), true))
 	mux.Handle("GET /api/v1/nodes/{id}/restart-core", h.Auth.Require(http.HandlerFunc(h.restartTasks), true))

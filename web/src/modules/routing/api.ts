@@ -48,6 +48,14 @@ export interface PolicyRecord extends PolicyInput {
   updatedAt: string;
 }
 
+export interface PolicyPublication {
+  policyId: string;
+  status: 'pending' | 'publishing' | 'published' | 'disabled' | 'failed';
+  confirmed: number;
+  total: number;
+  failures?: { nodeName: string; revision: number; code: string; rollback?: boolean }[];
+}
+
 export interface ExternalSource {
   id: string;
   url: string;
@@ -117,6 +125,8 @@ export const policyAPI = {
   list: (page = 1, keyword = '', pageSize = 20) =>
     request<Page<PolicyRecord>>(`/policies?page=${page}&pageSize=${pageSize}&keyword=${encodeURIComponent(keyword)}`),
   get: (id: string) => request<PolicyRecord>(`/policies/${id}`),
+  publications: (ids: string[]) =>
+    request<{ items: PolicyPublication[] }>(`/policies/publications?policyIds=${encodeURIComponent(ids.join(','))}`),
   save: (id: string | null, value: PolicyInput) =>
     request<PolicyRecord>(id ? `/policies/${id}` : '/policies', id ? 'PUT' : 'POST', value),
   delete: (id: string) => request(`/policies/${id}`, 'DELETE'),

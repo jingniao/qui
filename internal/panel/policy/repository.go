@@ -153,7 +153,7 @@ func (r *Repository) List(ctx context.Context, keyword string, page, size int) (
 	}
 	return records, count, rows.Err()
 }
-func (r *Repository) Rules(ctx context.Context) ([]desiredstate.Policy, error) {
+func (r *Repository) Rules(ctx context.Context, publicationIDs map[string]bool) ([]desiredstate.Policy, error) {
 	records, count, err := r.List(ctx, "", 1, 512)
 	if err != nil {
 		return nil, err
@@ -163,7 +163,7 @@ func (r *Repository) Rules(ctx context.Context) ([]desiredstate.Policy, error) {
 	}
 	rules := []desiredstate.Policy{}
 	for _, record := range records {
-		if record.Enabled {
+		if (publicationIDs == nil && record.Enabled) || publicationIDs[record.ID] {
 			rules = append(rules, record.Policy)
 		}
 	}

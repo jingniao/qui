@@ -187,6 +187,43 @@ func (s *Service) expandServerEgress(ctx context.Context, source node.Node, stat
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	return s.expandServerEgressPolicies(ctx, state, func(target node.Node, network string) (string, error) {
+		return s.addServerEgressOutbound(ctx, source, target, state, network)
+	})
+}
+
+// PolicyPublicationDraft resolves the same rules and server egress targets as
+// publication, without requiring relay ports or credentials to exist yet.
+func (s *Service) PolicyPublicationDraft(ctx context.Context, nodeID string, ids map[string]bool) (desiredstate.State, error) {
+	reader, ok := s.Policies.(interface {
+		ForNodePublication(context.Context, string, map[string]bool) ([]desiredstate.Policy, error)
+	})
+	if !ok {
+		return desiredstate.State{}, errors.New("policy publication drafts unavailable")
+	}
+	rules, err := reader.ForNodePublication(ctx, nodeID, ids)
+	if err != nil {
+		return desiredstate.State{}, err
+	}
+	state := desiredstate.State{Policies: rules}
+	err = s.expandServerEgressPolicies(ctx, &state, func(target node.Node, _ string) (string, error) {
+		return serverEgressOutboundID(nodeID, target.ID), nil
+	})
+	return state, err
+}
+
+func ServerEgressPolicyGroupID(policyID string) string {
+	return "_server_egress_group_" + policyID
+}
+
+func serverEgressOutboundID(sourceID, targetID string) string {
+	if sourceID == targetID {
+		return hostEgressOutbound
+	}
+	return serverEgressOutboundPrefix + targetID
+}
+
+func (s *Service) expandServerEgressPolicies(ctx context.Context, state *desiredstate.State, outbound func(node.Node, string) (string, error)) error {
 	for i := range state.Policies {
 		rule := &state.Policies[i]
 		if !serverEgressAction(rule.Action.Type) {
@@ -206,7 +243,7 @@ func (s *Service) expandServerEgress(ctx context.Context, source node.Node, stat
 		}
 		members := make([]desiredstate.GroupMember, 0, len(targets))
 		for _, target := range targets {
-			outboundID, err := s.addServerEgressOutbound(ctx, source, target, state, rule.Match.Network)
+			outboundID, err := outbound(target, rule.Match.Network)
 			if err != nil {
 				return fmt.Errorf("策略 %s 的目标 %s：%w", rule.Name, target.Name, err)
 			}
@@ -215,7 +252,7 @@ func (s *Service) expandServerEgress(ctx context.Context, source node.Node, stat
 		if rule.Action.Type == "ServerEgress" {
 			rule.Action = desiredstate.Action{Type: "Outbound", TargetID: members[0].OutboundID, Failover: "Block"}
 		} else {
-			groupID := "_server_egress_group_" + rule.ID
+			groupID := ServerEgressPolicyGroupID(rule.ID)
 			state.OutboundGroups = append(state.OutboundGroups, desiredstate.OutboundGroup{
 				ID: groupID, Strategy: "primary", Members: members, Failover: "Block",
 				ProbeURL: "https://www.gstatic.com/generate_204", ProbeInterval: 30,
@@ -227,9 +264,10 @@ func (s *Service) expandServerEgress(ctx context.Context, source node.Node, stat
 }
 
 func (s *Service) addServerEgressOutbound(ctx context.Context, source, target node.Node, state *desiredstate.State, network string) (string, error) {
+	outboundID := serverEgressOutboundID(source.ID, target.ID)
 	if source.ID == target.ID {
 		enableHostEgress(state)
-		return hostEgressOutbound, nil
+		return outboundID, nil
 	}
 	targetTCP, targetUDP := serverEgressTransport(node.SelectedCore(target.Capabilities, ""), true)
 	sourceTCP, sourceUDP := true, true
@@ -248,7 +286,6 @@ func (s *Service) addServerEgressOutbound(ctx context.Context, source, target no
 	if network != "udp" && !tcp || network != "tcp" && !udp {
 		return "", errors.New("服务器间中继不支持策略要求的 TCP/UDP")
 	}
-	outboundID := serverEgressOutboundPrefix + target.ID
 	if slices.ContainsFunc(state.Outbounds, func(out desiredstate.Outbound) bool { return out.ID == outboundID }) {
 		return outboundID, nil
 	}

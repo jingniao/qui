@@ -54,6 +54,7 @@
 
     <!-- Table States -->
     <ErrorState v-if="error" :message="error" @retry="load" />
+    <ErrorState v-if="publicationError" :message="publicationError" @retry="refreshPublications" />
     <LoadingSkeleton v-if="loading && !display.ready" />
     <EmptyState
       v-else-if="display.ready && !rules.length"
@@ -68,7 +69,7 @@
         <th>生效范围 (Scope)</th>
         <th>匹配条件 / 规则集</th>
         <th>服务器动作 (Action)</th>
-        <th>发布与运行状态</th>
+        <th>发布状态</th>
         <th class="text-right pr-6">操作</th>
       </template>
       <template #body>
@@ -117,14 +118,38 @@
 
           <!-- 5. Publishing Status -->
           <td class="text-xs">
-            <div class="flex flex-col gap-1">
-              <div class="flex items-center gap-1.5">
-                <StatusBadge :status="rule.enabled ? 'active' : 'disabled'" />
-              </div>
-              <span class="text-xs text-neutral-400 font-sans">
-                保存后需发布生效
+            <div v-if="publications[rule.id]" class="flex flex-col items-start gap-1">
+              <span
+                class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium"
+                :class="publicationLabels[publications[rule.id].status].style"
+              >
+                <span class="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true"></span>
+                {{ publicationLabels[publications[rule.id].status].text }}
               </span>
+              <div v-if="publications[rule.id].status === 'publishing'" class="mt-0.5 flex flex-col gap-1">
+                <progress
+                  class="h-1.5 w-24 accent-ios-blue"
+                  :aria-label="`${rule.name}发布进度`"
+                  :value="publications[rule.id].confirmed"
+                  :max="publications[rule.id].total"
+                />
+                <span class="tabular-nums text-ios-secondary">
+                  入口已确认 {{ publications[rule.id].confirmed }} / {{ publications[rule.id].total }} 台
+                </span>
+              </div>
+              <ul v-if="publications[rule.id].failures?.length" class="max-w-56 space-y-1 break-words text-ios-red">
+                <li
+                  v-for="failure in publications[rule.id].failures"
+                  :key="`${failure.revision}:${failure.rollback}`"
+                >
+                  {{ failure.nodeName }} ·
+                  <span v-if="failure.rollback && failure.code !== 'rollback_failed'">回滚失败 · </span>
+                  {{ failure.code ? revisionResult(failure.code) : '节点未返回具体错误' }}
+                  <span class="text-ios-tertiary"> #{{ failure.revision }}</span>
+                </li>
+              </ul>
             </div>
+            <span v-else class="text-ios-tertiary" aria-label="发布状态未读取">—</span>
           </td>
 
           <!-- 6. Actions -->
@@ -218,7 +243,7 @@ import { readTogether } from '../../../app/readTogether';
 import { APIError } from '../../../app/apiClient';
 import { retainedQuery, removePageItem } from '../../../app/retainedQuery';
 import { reactive, ref, onMounted, onUnmounted } from 'vue';
-import { policyAPI, serverEgressGroupAPI, input, actionNames, type PolicyRecord, type ServerEgressGroup, type ServiceSet } from '../api';
+import { policyAPI, serverEgressGroupAPI, input, actionNames, type PolicyPublication, type PolicyRecord, type ServerEgressGroup, type ServiceSet } from '../api';
 import { proxyAPI, type Outbound, type OutboundGroup, type ProxyChain, choices } from '../../proxy/api';
 import { nodeAPI, type NodeView } from '../../nodes/api';
 import { deploymentAPI, type NodePublication, type NodePublishCandidate, type NodePublishPreviewFailure } from '../../system/deploymentApi';
@@ -229,7 +254,6 @@ import { isOwner } from '../../../app/auth';
 import PageHeader from '../../../components/PageHeader.vue';
 import DataTable from '../../../components/DataTable.vue';
 import Pagination from '../../../components/Pagination.vue';
-import StatusBadge from '../../../components/StatusBadge.vue';
 import ConfirmDialog from '../../../components/ConfirmDialog.vue';
 import AppDialog from '../../../components/AppDialog.vue';
 import ServerEgressGroupDialog from '../components/ServerEgressGroupDialog.vue';
@@ -263,6 +287,15 @@ const loading = ref(false);
 const target = ref<PolicyRecord | null>(null);
 const operation = ref('');
 const confirmVisible = ref(false);
+const publications = ref<Record<string, PolicyPublication>>({});
+const publicationError = ref('');
+const publicationLabels = {
+  pending: { text: '待发布', style: 'bg-orange-50 text-orange-700' },
+  publishing: { text: '发布中', style: 'bg-blue-50 text-ios-blue' },
+  published: { text: '已发布', style: 'bg-emerald-50 text-emerald-700' },
+  disabled: { text: '未启用', style: 'bg-neutral-100 text-neutral-600' },
+  failed: { text: '发布失败', style: 'bg-red-50 text-ios-red' }
+};
 
 function targetName(type: string, id: string) {
   if (type === 'ServerEgress') return servers.value.find(server => server.id === id)?.name || id;
@@ -368,6 +401,7 @@ async function load() {
     servers.value = serverChoices;
     egressGroups.value = egress;
     error.value = '';
+    void refreshPublications();
   } catch (e) {
     if (current === generation) { display.reject(e); error.value = (e as Error).message; }
   } finally {
@@ -468,6 +502,33 @@ const publishNodes = ref<PublishChoice[]>([]);
 const publishUnavailable = ref<NodePublishPreviewFailure[]>([]);
 const publishResults = ref<PublishResult[]>([]);
 let mounted = true;
+let publicationGeneration = 0;
+let publicationTimer: ReturnType<typeof setTimeout> | undefined;
+
+async function refreshPublications() {
+  clearTimeout(publicationTimer);
+  const current = ++publicationGeneration;
+  const ids = rules.value.map(rule => rule.id);
+  if (!ids.length) {
+    publications.value = {};
+    publicationError.value = '';
+    return;
+  }
+  try {
+    const { items } = await policyAPI.publications(ids);
+    if (!mounted || current !== publicationGeneration) return;
+    publications.value = Object.fromEntries(items.map(item => [item.policyId, item]));
+    publicationError.value = '';
+  } catch (e) {
+    if (!mounted || current !== publicationGeneration) return;
+    publicationError.value = `读取节点策略发布状态失败：${(e as Error).message}`;
+  } finally {
+    if (mounted && current === publicationGeneration &&
+        (publishLoading.value || Object.values(publications.value).some(item => item.status === 'publishing'))) {
+      publicationTimer = setTimeout(refreshPublications, 3000);
+    }
+  }
+}
 
 async function openPublish() {
   publishVisible.value = true;
@@ -551,6 +612,7 @@ async function runPublish() {
         }
         publication = result;
         feedback.message = `配置 #${publication.revision} 已提交，等待服务器确认`;
+        void refreshPublications();
         // A submitted batch can reserve the next selected server as a target.
         // Continue only after a terminal outcome that releases its reservations.
         if (selected.length > 1) {
@@ -586,9 +648,19 @@ async function runPublish() {
     }
   } finally {
     publishLoading.value = false;
+    if (mounted) void refreshPublications();
   }
 }
 
-onMounted(load);
-onUnmounted(() => { mounted = false; });
+onMounted(() => {
+  window.addEventListener('proxy-deployment-status', refreshPublications);
+  window.addEventListener('proxy-node-runtime-open', refreshPublications);
+  void load();
+});
+onUnmounted(() => {
+  mounted = false;
+  clearTimeout(publicationTimer);
+  window.removeEventListener('proxy-deployment-status', refreshPublications);
+  window.removeEventListener('proxy-node-runtime-open', refreshPublications);
+});
 </script>

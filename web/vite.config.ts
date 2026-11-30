@@ -7,6 +7,15 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 let embedOutputDirectory = path.resolve(__dirname, 'dist')
 export default defineConfig({
   plugins: [vue(), {
+    name: 'local-admin-login',
+    apply: 'serve',
+    transformIndexHtml(_html, { originalUrl, path }) {
+      const pathname = new URL(originalUrl ?? path, 'http://localhost').pathname
+      if (pathname === '/login' || pathname === '/login/') {
+        return [{ tag: 'meta', attrs: { name: 'qui-entry', content: 'admin' }, injectTo: 'head' }]
+      }
+    }
+  }, {
     name: 'keep-embed-directory',
     configResolved(config) {
       embedOutputDirectory = path.resolve(config.root, config.build.outDir)

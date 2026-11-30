@@ -290,6 +290,16 @@ func (s *Service) resolve(ctx context.Context, rule desiredstate.Policy, native 
 	return rule, err
 }
 func (s *Service) ForNode(ctx context.Context, nodeID string) ([]desiredstate.Policy, error) {
+	return s.forNode(ctx, nodeID, nil)
+}
+
+// ForNodePublication includes disabled drafts in the requested scope so the
+// status can count acknowledgements while a policy is being removed.
+func (s *Service) ForNodePublication(ctx context.Context, nodeID string, ids map[string]bool) ([]desiredstate.Policy, error) {
+	return s.forNode(ctx, nodeID, ids)
+}
+
+func (s *Service) forNode(ctx context.Context, nodeID string, publicationIDs map[string]bool) ([]desiredstate.Policy, error) {
 	if n, err := s.Nodes.Get(ctx, nodeID); err != nil {
 		return nil, err
 	} else if node.CoreOptional(n.Capabilities) {
@@ -300,7 +310,7 @@ func (s *Service) ForNode(ctx context.Context, nodeID string) ([]desiredstate.Po
 	if err != nil {
 		return nil, err
 	}
-	rules, err := s.Repository.Rules(ctx)
+	rules, err := s.Repository.Rules(ctx, publicationIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -323,7 +333,11 @@ func (s *Service) ForNode(ctx context.Context, nodeID string) ([]desiredstate.Po
 		}
 		rule.Scope.NodeIDs = []string{nodeID}
 		rule.Scope.GroupIDs = nil
-		if rule.Enabled && rule.Action.Type != "Direct" && rule.Action.Type != "Block" && !isServerEgress(rule.Action.Type) {
+		if !rule.Enabled {
+			filtered = append(filtered, rule)
+			continue
+		}
+		if rule.Action.Type != "Direct" && rule.Action.Type != "Block" && !isServerEgress(rule.Action.Type) {
 			owner, err := s.validateTarget(ctx, rule.Action.Type, rule.Action.TargetID, rule.Match.Network)
 			if err != nil || owner != nodeID {
 				return nil, errors.New("policy target unavailable or transport capability changed; update the policy before publication")

@@ -2,7 +2,9 @@
 
 本页按倒序保留 v1.7.5 起的版本摘要；更早记录全文见[历史归档](archive/changelog-before-1.7.5.md)。各版门禁、失败及附件核验见对应发布说明，带日期的阶段结论按当时状态读取。当前规则见[项目说明书](project-spec.md)，验收边界见[实施决定](implementation-decisions.md)，生产运行状态见[运维手册](operations.md#当前生产环境)。
 
-**未发布（v1.13.0 候选，2026-11-29 实现，未提交）** Reality 入站新增「防偷流量（SNI 守卫）」：握手目标可用开启 CDN 的自有域名，节点经 qui 自建静态 Nginx（新核心 `nginx`，amd64/arm64）按 SNI 白名单透传握手，其余 SNI 回 TLS alert；守卫只听回环私有端口，上游延迟每分钟探测并告警。新增迁移 0168（`nodes.nginx_core_supported`，核心任务表允许 nginx）、`Hello.nginx_core_supported`（22）与 `CoreStatus.guard_targets`（6）。Nginx 1.30.8 / OpenSSL 3.5.9 静态构建与守卫真实核心测试已在本地 Linux 测试机通过；t3 实机验证（设计 §7）待 Owner 提供 CDN 域名。
+**v1.13.2（2026-11-30 UTC，tag → `94d2ab0`，迁移头 0168，无新迁移）** 补发 v1.13.0 漏传的 qui Nginx 守卫归档（发布任务改为只按 `SHA256SUMS` 上传全部文件；`v1.13.1` 标签因 Agent 二进制重复上传未能生成 Release），节点编辑抽屉中的 Nginx 安装确认框不再被抽屉遮挡。
+
+**v1.13.0（2026-11-30 UTC，tag → `39b1d6f`，新增迁移 0167、0168）** 服务集支持文件夹分组，新增节点策略发布状态接口（迁移 0167）。Reality 入站新增「防偷流量（SNI 守卫）」：握手目标可用开启 CDN 的自有域名，节点经 qui 自建静态 Nginx（新核心 `nginx`，amd64/arm64）按 SNI 白名单透传握手，其余 SNI 回 TLS alert；守卫只听回环私有端口，上游延迟每分钟探测并告警。新增迁移 0168（`nodes.nginx_core_supported`，核心任务表允许 nginx）、`Hello.nginx_core_supported`（22）与 `CoreStatus.guard_targets`（6）。Nginx 1.30.8 / OpenSSL 3.5.9 静态构建与守卫真实核心测试在 GitHub Check（含真实核心）通过；v1.13.0 的 GitHub Release 漏传 Nginx 归档，请使用 v1.13.2。t3 实机验证（设计 §7）待 Owner 提供 CDN 域名，生产未升级。
 **v1.12.5（2026-11-27 UTC，tag → `68f9d31`，迁移头 0166，无新迁移）** 节点策略发布只预览配置有差异的节点，提交时跳过已生效的配置。修复 Linux 更新器解析 GitHub 长响应误报缺少版本，以及 Proxmox LXC 各服务开机身份不一致导致的核心交接失败。实测德国入口经日本单服务器及按名称匹配的服务器组出站。GitHub Release 于 17:31:27 UTC 发布，共 13 个附件。[发布说明](releases/release-notes-1.12.5.md)
 
 **v1.12.3（2026-11-25 UTC，tag → `9a6d731`，迁移头 0165，无新迁移）** 修复入站出口 IP 草稿保存。Agent 上报运行修订的出口地址或网卡缺失，面板显示告警。支持 `panel_exempt` 的 host-network helper 豁免面板控制连接。GitHub Release 于 10:08:50 UTC 发布，共 13 个附件。同提交的 GitHub Check 成功，Linux 完整门禁未找到记录。[发布说明](releases/release-notes-1.12.3.md)

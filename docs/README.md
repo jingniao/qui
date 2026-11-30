@@ -1,6 +1,6 @@
 # 文档导航
 
-当前正式版 **[v1.12.3](releases/release-notes-1.12.3.md)**（tag `9a6d731`，迁移头 **0165**），最低兼容 **v1.7.5**。生产运行状态单独登记在[运维手册](operations.md#当前生产环境)，生产操作前须重新实机核实。
+当前正式版 **[v1.13.2](releases/release-notes-1.13.2.md)**（tag `94d2ab0`，迁移头 **0168**），最低兼容 **v1.7.5**。生产运行状态单独登记在[运维手册](operations.md#当前生产环境)，生产操作前须重新实机核实。
 
 ## 按任务阅读
 
@@ -21,7 +21,10 @@
 
 | 范围 | 入口 |
 | --- | --- |
-| 当前正式版 v1.12.3 | [发布说明](releases/release-notes-1.12.3.md)：出口 IP 草稿、缺失告警与面板出站豁免 |
+| 当前正式版 v1.13.2 | [发布说明](releases/release-notes-1.13.2.md)：补发 Nginx 守卫归档、安装确认框层级 |
+| v1.13.0 | [发布说明](releases/release-notes-1.13.0.md)：Reality CDN 握手目标与 Nginx SNI 守卫、服务集文件夹 |
+| v1.12.5 | [发布说明](releases/release-notes-1.12.5.md)：策略发布只预览差异节点、更新器解析与 LXC 开机身份 |
+| v1.12.3 | [发布说明](releases/release-notes-1.12.3.md)：出口 IP 草稿、缺失告警与面板出站豁免 |
 | v1.12.2 | [发布说明](releases/release-notes-1.12.2.md)：重建封存提速、LXC 核心交接、Agent 菜单启动 |
 | v1.12.1 | [发布说明](releases/release-notes-1.12.1.md)：锁识别、UDP 提示与升级收尾时序 |
 | v1.12.0 | [发布说明](releases/release-notes-1.12.0.md)：重装接替旧更新任务 |

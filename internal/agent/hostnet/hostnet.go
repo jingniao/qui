@@ -58,12 +58,25 @@ const FeaturePanelExempt = "panel_exempt"
 const FeatureForcedEgress = "forced_egress_mark"
 const ForcedEgressMark = 0x51554901
 
+// FeatureHostList declares support for host destination sets (host_list_mode,
+// host_list_ipv4, host_list_ipv6) and the node-list socket mark exemption
+// (list_egress_mark).
+const FeatureHostList = "host_list"
+
+// ListEgressMark is the dedicated socket mark set by proxy cores on direct
+// connections selected by the node egress list; the host source table returns
+// immediately for this mark so those connections keep the core's chosen source.
+const ListEgressMark = 0x51554902
+
+// MaxHostListElements bounds the destination list elements per address family.
+const MaxHostListElements = 8192
+
 // MaxPanelAddresses bounds the panel destinations per family.
 const MaxPanelAddresses = 16
 
 // helperFeatures is what this helper version reports in every status.
 func helperFeatures() []string {
-	return []string{FeatureExtraExempt, FeaturePanelExempt, FeatureForcedEgress}
+	return []string{FeatureExtraExempt, FeaturePanelExempt, FeatureForcedEgress, FeatureHostList}
 }
 
 // The helper protocol is two files in one directory. Their names and the field
@@ -73,8 +86,9 @@ func helperFeatures() []string {
 // only be sent when supported: extra_exempt_ipv4 and extra_exempt_ipv6 appear
 // only when needed. Old helpers decode strictly and reject them, so the Agent
 // writes them only after the helper receipt declares extra_exempt. panel_ipv4
-// and panel_ipv6 follow the same rule with panel_exempt, as does forced_egress
-// with forced_egress_mark.
+// and panel_ipv6 follow the same rule with panel_exempt, forced_egress with
+// forced_egress_mark, and host_list_mode, host_list_ipv4, host_list_ipv6, and
+// list_egress_mark with host_list.
 const (
 	DesiredFileName = "desired.json"
 	StatusFileName  = "status.json"
@@ -96,6 +110,12 @@ type Desired struct {
 	// rewritten. Written only after the helper receipt declares panel_exempt.
 	PanelIPv4 []string `json:"panel_ipv4,omitempty"`
 	PanelIPv6 []string `json:"panel_ipv6,omitempty"`
+	// HostListMode, HostListIPv4, HostListIPv6 and ListEgressMark are written
+	// only after the helper receipt declares host_list.
+	HostListMode   string   `json:"host_list_mode,omitempty"`
+	HostListIPv4   []string `json:"host_list_ipv4,omitempty"`
+	HostListIPv6   []string `json:"host_list_ipv6,omitempty"`
+	ListEgressMark bool     `json:"list_egress_mark,omitempty"`
 }
 
 // PortHop is one Hysteria2 inbound's UDP range redirected to its listener.
@@ -125,6 +145,9 @@ func (d Desired) Validate() error {
 	}
 	if d.ForcedEgress && d.IPv4 == "" && d.IPv6 == "" {
 		return errors.New("managed egress marking requires an enforced source address")
+	}
+	if d.ListEgressMark && d.IPv4 == "" && d.IPv6 == "" {
+		return errors.New("list egress mark exemption requires an enforced source address")
 	}
 	if d.ExemptIPv4 != "" {
 		if err := (desiredstate.Network{HostSourceIPv4: d.ExemptIPv4}).Validate(); err != nil {
@@ -161,6 +184,30 @@ func (d Desired) Validate() error {
 	if err := validPanelAddresses(d.PanelIPv6, 6); err != nil {
 		return err
 	}
+	switch d.HostListMode {
+	case desiredstate.EgressModeAll:
+		if len(d.HostListIPv4) > 0 || len(d.HostListIPv6) > 0 {
+			return errors.New("host list entries require a host list mode")
+		}
+	case desiredstate.EgressModeOnlyListed, desiredstate.EgressModeExceptListed:
+		if d.IPv4 == "" && d.IPv6 == "" {
+			return errors.New("host list mode requires an enforced source address")
+		}
+		if len(d.HostListIPv4) > 0 && d.IPv4 == "" {
+			return errors.New("host list IPv4 entries require an enforced IPv4 address")
+		}
+		if len(d.HostListIPv6) > 0 && d.IPv6 == "" {
+			return errors.New("host list IPv6 entries require an enforced IPv6 address")
+		}
+		if _, err := normalizeHostList(d.HostListIPv4, 4); err != nil {
+			return err
+		}
+		if _, err := normalizeHostList(d.HostListIPv6, 6); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("invalid host list mode %q", d.HostListMode)
+	}
 	if len(d.PortHops) > MaxPortHops {
 		return errors.New("too many port hops")
 	}
@@ -193,6 +240,48 @@ func validPanelAddresses(addresses []string, family int) error {
 		}
 	}
 	return nil
+}
+
+// normalizeHostList validates one family's destination list entries and returns
+// the sorted, deduplicated canonical nftables strings.
+func normalizeHostList(entries []string, family int) ([]string, error) {
+	if len(entries) > MaxHostListElements {
+		return nil, fmt.Errorf("too many host list IPv%d entries (maximum %d)", family, MaxHostListElements)
+	}
+	if len(entries) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]bool, len(entries))
+	list := make([]string, 0, len(entries))
+	for i, value := range entries {
+		canonical, err := parseHostListElement(value, family)
+		if err != nil {
+			return nil, fmt.Errorf("invalid host list IPv%d entry at index %d: %w", family, i, err)
+		}
+		if !seen[canonical] {
+			seen[canonical] = true
+			list = append(list, canonical)
+		}
+	}
+	sort.Strings(list)
+	return list, nil
+}
+
+// parseHostListElement parses one IP or CIDR entry for family (4 or 6) without
+// a zone and returns its canonical form (masked CIDR or unmapped IP).
+func parseHostListElement(value string, family int) (string, error) {
+	if prefix, err := netip.ParsePrefix(value); err == nil {
+		addr := prefix.Addr()
+		if addr.Is4In6() || addr.Is4() != (family == 4) {
+			return "", fmt.Errorf("address family mismatch for IPv%d", family)
+		}
+		return prefix.Masked().String(), nil
+	}
+	address, err := netip.ParseAddr(value)
+	if err != nil || address.Zone() != "" || address.Unmap().Is4() != (family == 4) {
+		return "", fmt.Errorf("invalid IPv%d address or CIDR", family)
+	}
+	return address.Unmap().String(), nil
 }
 
 // Clear reports whether no family is configured: the table is then removed
@@ -250,17 +339,36 @@ func Render(desired Desired, interfaces InterfaceLookup) ([]byte, error) {
 			return nil, errors.New("no interface lookup")
 		}
 		rules.WriteString("table inet " + Table + " {\n")
+		if desired.HostListMode != "" {
+			if ipv4 != "" {
+				elements, err := normalizeHostList(desired.HostListIPv4, 4)
+				if err != nil {
+					return nil, err
+				}
+				writeHostListSet(&rules, "host_list4", "ipv4_addr", elements)
+			}
+			if ipv6 != "" {
+				elements, err := normalizeHostList(desired.HostListIPv6, 6)
+				if err != nil {
+					return nil, err
+				}
+				writeHostListSet(&rules, "host_list6", "ipv6_addr", elements)
+			}
+		}
 		rules.WriteString("  chain postrouting {\n")
 		rules.WriteString("    type nat hook postrouting priority 90; # before Docker/other srcnat chains (100); first NAT binding wins\n")
+		if desired.ListEgressMark {
+			fmt.Fprintf(&rules, "    meta mark 0x%x return\n", ListEgressMark)
+		}
 		// A marked dial must not escape through an exemption just because
 		// the kernel initially picked an exempt address. Leave loopback
 		// alone and select each forced source by the packet's own family.
 		if desired.ForcedEgress {
 			if ipv4 != "" {
-				fmt.Fprintf(&rules, "    oifname != \"lo\" meta nfproto ipv4 meta mark 0x%x snat ip to %s\n", ForcedEgressMark, ipv4)
+				fmt.Fprintf(&rules, "    oifname != \"lo\" meta nfproto ipv4 meta mark 0x%x%s snat ip to %s\n", ForcedEgressMark, hostListMatch("ip", "host_list4", desired.HostListMode), ipv4)
 			}
 			if ipv6 != "" {
-				fmt.Fprintf(&rules, "    oifname != \"lo\" meta nfproto ipv6 meta mark 0x%x snat ip6 to %s\n", ForcedEgressMark, ipv6)
+				fmt.Fprintf(&rules, "    oifname != \"lo\" meta nfproto ipv6 meta mark 0x%x%s snat ip6 to %s\n", ForcedEgressMark, hostListMatch("ip6", "host_list6", desired.HostListMode), ipv6)
 			}
 		}
 		if ipv4 != "" {
@@ -268,14 +376,14 @@ func Render(desired Desired, interfaces InterfaceLookup) ([]byte, error) {
 			if err != nil {
 				return nil, err
 			}
-			fmt.Fprintf(&rules, "    oifname %q ip saddr != { %s }%s snat ip to %s\n", name, sourceSet(ipv4, exemptIPv4, desired.ExtraExemptIPv4...), panelMatch("ip", desired.PanelIPv4), ipv4)
+			fmt.Fprintf(&rules, "    oifname %q ip saddr != { %s }%s%s snat ip to %s\n", name, sourceSet(ipv4, exemptIPv4, desired.ExtraExemptIPv4...), panelMatch("ip", desired.PanelIPv4), hostListMatch("ip", "host_list4", desired.HostListMode), ipv4)
 		}
 		if ipv6 != "" {
 			name, err := interfaces(ipv6)
 			if err != nil {
 				return nil, err
 			}
-			fmt.Fprintf(&rules, "    oifname %q ip6 saddr != { %s }%s snat ip6 to %s\n", name, sourceSet(ipv6, exemptIPv6, desired.ExtraExemptIPv6...), panelMatch("ip6", desired.PanelIPv6), ipv6)
+			fmt.Fprintf(&rules, "    oifname %q ip6 saddr != { %s }%s%s snat ip6 to %s\n", name, sourceSet(ipv6, exemptIPv6, desired.ExtraExemptIPv6...), panelMatch("ip6", desired.PanelIPv6), hostListMatch("ip6", "host_list6", desired.HostListMode), ipv6)
 		}
 		rules.WriteString("  }\n")
 		rules.WriteString("}\n")
@@ -295,6 +403,29 @@ func Render(desired Desired, interfaces InterfaceLookup) ([]byte, error) {
 		rules.WriteString("}\n")
 	}
 	return []byte(rules.String()), nil
+}
+
+// writeHostListSet writes one family's named interval set before the chain.
+func writeHostListSet(rules *strings.Builder, name, addrType string, elements []string) {
+	fmt.Fprintf(rules, "  set %s {\n", name)
+	fmt.Fprintf(rules, "    type %s; flags interval; auto-merge;\n", addrType)
+	if len(elements) > 0 {
+		fmt.Fprintf(rules, "    elements = { %s }\n", strings.Join(elements, ", "))
+	}
+	rules.WriteString("  }\n")
+}
+
+// hostListMatch is the destination set condition appended before snat when a
+// host list mode is active, or empty in all-traffic mode.
+func hostListMatch(family, setName, mode string) string {
+	switch mode {
+	case desiredstate.EgressModeOnlyListed:
+		return fmt.Sprintf(" %s daddr @%s", family, setName)
+	case desiredstate.EgressModeExceptListed:
+		return fmt.Sprintf(" %s daddr != @%s", family, setName)
+	default:
+		return ""
+	}
 }
 
 // panelMatch is the destination condition that leaves connections to the panel

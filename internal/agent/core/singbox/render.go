@@ -168,6 +168,10 @@ type ruleSetOption struct {
 type route struct {
 	candidates map[string]collector.Exit `json:"-"`
 	origin     collector.Exit            `json:"-"`
+	Type       string                    `json:"type,omitempty"`
+	Mode       string                    `json:"mode,omitempty"`
+	Rules      []route                   `json:"rules,omitempty"`
+	Invert     bool                      `json:"invert,omitempty"`
 	Inbound    []string                  `json:"inbound,omitempty"`
 	AuthUser   []string                  `json:"auth_user,omitempty"`
 	Domain     []string                  `json:"domain,omitempty"`
@@ -179,7 +183,7 @@ type route struct {
 	Ports      []uint16                  `json:"port,omitempty"`
 	PortRange  []string                  `json:"port_range,omitempty"`
 	Network    []string                  `json:"network,omitempty"`
-	Action     string                    `json:"action"`
+	Action     string                    `json:"action,omitempty"`
 	Outbound   string                    `json:"outbound,omitempty"`
 	Server     string                    `json:"server,omitempty"`
 }
@@ -354,6 +358,12 @@ func renderWithOptions(ctx context.Context, state desiredstate.State, at time.Ti
 	if err := addProbeInbounds(&doc, state, options, sources, &result); err != nil {
 		return result, err
 	}
+	if err := applyOutboundSource(&doc, state); err != nil {
+		return result, err
+	}
+	if err := applyEgressList(&doc, state, options); err != nil {
+		return result, err
+	}
 	if options.statsPort > 0 {
 		if err := configureStats(&doc, state, options.statsPort, options.statsSecret, &result, options.privatePorts...); err != nil {
 			return result, err
@@ -374,9 +384,6 @@ func renderWithOptions(ctx context.Context, state desiredstate.State, at time.Ti
 			}
 		}
 		doc.Log = logOptions{Level: "debug", Output: "stdout", Timestamp: true}
-	}
-	if err := applyOutboundSource(&doc, state); err != nil {
-		return result, err
 	}
 	result.Data, err = json.MarshalIndent(doc, "", "  ")
 	return result, err
@@ -522,41 +529,8 @@ func compileRoutes(doc *document, state, original desiredstate.State, credential
 			}
 			base.candidates = candidates
 		}
-		base.Domain = rule.Match.Domains
-		base.Suffix = rule.Match.Suffixes
-		base.Keywords = rule.Match.Keywords
-		base.CIDR = rule.Match.CIDRs
-		// Native rule sets are local binary files the Agent downloaded; the rule
-		// references them by tag and sing-box merges their entries into the same
-		// address match as the literal entries. A rule set is never optional: a
-		// policy that depends on one must never render without an address field.
-		for _, set := range rule.Match.RuleSets {
-			if options.ruleSetDirectory == "" {
-				return errors.New("native rule sets need the core runtime directory")
-			}
-			tag := "qui-rs-" + set.ID
-			path := filepath.Join(options.ruleSetDirectory, rulesets.FileName(set.SingBoxURL, true))
-			known := false
-			for _, existing := range doc.Route.RuleSet {
-				if existing.Tag == tag {
-					known = true
-					if existing.Path != path {
-						return errors.New("native rule set ID maps to two files")
-					}
-				}
-			}
-			if !known {
-				doc.Route.RuleSet = append(doc.Route.RuleSet, ruleSetOption{Type: "local", Tag: tag, Format: "binary", Path: path})
-			}
-			base.RuleSet = append(base.RuleSet, tag)
-		}
-		base.Domain = nil
-		for _, domain := range rule.Match.Domains {
-			if strings.Contains(domain, "*") {
-				base.Regex = append(base.Regex, policy.Pattern(domain))
-			} else {
-				base.Domain = append(base.Domain, domain)
-			}
+		if err := compileAddressMatchers(doc, &base, rule.Match.Domains, rule.Match.Suffixes, rule.Match.Keywords, rule.Match.CIDRs, rule.Match.RuleSets, options); err != nil {
+			return err
 		}
 		if rule.Match.Network != "" && rule.Match.Network != "all" {
 			base.Network = []string{rule.Match.Network}
@@ -603,6 +577,52 @@ func compileRoutes(doc *document, state, original desiredstate.State, credential
 	}
 	for _, rule := range defaults {
 		appendRoute(doc, rule)
+	}
+	return nil
+}
+
+func compileAddressMatchers(doc *document, dst *route, domains, suffixes, keywords, cidrs []string, ruleSets []desiredstate.RuleSet, options renderOptions) error {
+	dst.Domain = nil
+	dst.Regex = nil
+	for _, domain := range domains {
+		if strings.Contains(domain, "*") {
+			dst.Regex = append(dst.Regex, policy.Pattern(domain))
+		} else {
+			dst.Domain = append(dst.Domain, domain)
+		}
+	}
+	if len(suffixes) > 0 {
+		dst.Suffix = append([]string(nil), suffixes...)
+	}
+	if len(keywords) > 0 {
+		dst.Keywords = append([]string(nil), keywords...)
+	}
+	if len(cidrs) > 0 {
+		dst.CIDR = append([]string(nil), cidrs...)
+	}
+	// Native rule sets are local binary files the Agent downloaded; the rule
+	// references them by tag and sing-box merges their entries into the same
+	// address match as the literal entries. A rule set is never optional: a
+	// policy that depends on one must never render without an address field.
+	for _, set := range ruleSets {
+		if options.ruleSetDirectory == "" {
+			return errors.New("native rule sets need the core runtime directory")
+		}
+		tag := "qui-rs-" + set.ID
+		path := filepath.Join(options.ruleSetDirectory, rulesets.FileName(set.SingBoxURL, true))
+		known := false
+		for _, existing := range doc.Route.RuleSet {
+			if existing.Tag == tag {
+				known = true
+				if existing.Path != path {
+					return errors.New("native rule set ID maps to two files")
+				}
+			}
+		}
+		if !known {
+			doc.Route.RuleSet = append(doc.Route.RuleSet, ruleSetOption{Type: "local", Tag: tag, Format: "binary", Path: path})
+		}
+		dst.RuleSet = append(dst.RuleSet, tag)
 	}
 	return nil
 }

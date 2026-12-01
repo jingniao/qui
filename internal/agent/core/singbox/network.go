@@ -20,8 +20,8 @@ type domainResolver struct {
 // source address and interface: the family bind address, the interface, and a
 // resolver strategy that keeps names resolving to the family of the source
 // address. Block outbounds never dial and inbound WireGuard endpoints only
-// listen, so both are left untouched. The step runs last, so group members and
-// WireGuard endpoints are covered too.
+// listen, so both are left untouched. It runs after routes, inbound egress, and
+// probe inbounds are compiled and before applyEgressList adds list-bound clones.
 //
 // Known limitation: a target that is an IP literal of the other family (or a
 // loopback address) cannot be reached from the pinned source address and fails
@@ -41,22 +41,7 @@ func applyOutboundSource(doc *document, state desiredstate.State) error {
 		if outbound.egressSourceIP != "" {
 			network = desiredstate.Network{OutboundSourceIP: outbound.egressSourceIP}
 		}
-		bind, strategy, err := sourceBind(network.OutboundSourceIP)
-		if err != nil {
-			return err
-		}
-		outbound.BindInterface = network.OutboundInterface
-		if bind == "inet4_bind_address" {
-			outbound.Inet4BindAddress = network.OutboundSourceIP
-			outbound.Inet6BindAddress = ""
-		} else if bind == "inet6_bind_address" {
-			outbound.Inet6BindAddress = network.OutboundSourceIP
-			outbound.Inet4BindAddress = ""
-		}
-		if strategy != "" {
-			outbound.DomainResolver = &domainResolver{Server: "_panel_dns_", Strategy: strategy}
-		}
-		return nil
+		return applyOutboundNetwork(outbound, network)
 	}
 	for index := range doc.Outbounds {
 		if !dialable(doc.Outbounds[index].Type) {
@@ -97,6 +82,25 @@ func applyOutboundSource(doc *document, state desiredstate.State) error {
 		if strategy != "" {
 			endpoint.DomainResolver = &domainResolver{Server: "_panel_dns_", Strategy: strategy}
 		}
+	}
+	return nil
+}
+
+func applyOutboundNetwork(out *outbound, network desiredstate.Network) error {
+	bind, strategy, err := sourceBind(network.OutboundSourceIP)
+	if err != nil {
+		return err
+	}
+	out.BindInterface = network.OutboundInterface
+	if bind == "inet4_bind_address" {
+		out.Inet4BindAddress = network.OutboundSourceIP
+		out.Inet6BindAddress = ""
+	} else if bind == "inet6_bind_address" {
+		out.Inet6BindAddress = network.OutboundSourceIP
+		out.Inet4BindAddress = ""
+	}
+	if strategy != "" {
+		out.DomainResolver = &domainResolver{Server: "_panel_dns_", Strategy: strategy}
 	}
 	return nil
 }

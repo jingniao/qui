@@ -96,18 +96,25 @@ func ValidateRuleSet(set RuleSet) error {
 	return nil
 }
 
-// RequireNativeRuleSetSupport fails when an enabled policy carries rule sets and
-// any enabled xray/sing-box core lacks NativeRuleSetsSupported. GOST renders no
-// policies.
+// RequireNativeRuleSetSupport fails when an enabled policy or the node's
+// outbound egress list carries rule sets and any enabled xray/sing-box core
+// lacks NativeRuleSetsSupported. GOST renders no policies.
 func RequireNativeRuleSetSupport(state State, cores []CoreKeywordCapability) error {
-	for _, policy := range state.Policies {
-		if !policy.Enabled || len(policy.Match.RuleSets) == 0 {
-			continue
-		}
-		for _, core := range cores {
-			if CarriesUsers(core.Name) && !core.NativeRuleSetsSupported {
-				return ErrNativeRuleSetUnsupported
+	hasRuleSets := state.Network != nil && state.Network.OutboundListed() && state.Network.OutboundSourceList != nil && len(state.Network.OutboundSourceList.RuleSets) > 0
+	if !hasRuleSets {
+		for _, policy := range state.Policies {
+			if policy.Enabled && len(policy.Match.RuleSets) > 0 {
+				hasRuleSets = true
+				break
 			}
+		}
+	}
+	if !hasRuleSets {
+		return nil
+	}
+	for _, core := range cores {
+		if CarriesUsers(core.Name) && !core.NativeRuleSetsSupported {
+			return ErrNativeRuleSetUnsupported
 		}
 	}
 	return nil

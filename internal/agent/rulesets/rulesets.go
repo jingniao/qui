@@ -72,31 +72,40 @@ type Need struct {
 }
 
 // Needs lists the distinct files an enabled policy of state that applies to
-// this node needs for core ("sing-box" or "xray"). A file shared by several rule
-// sets is listed once with the shortest refresh interval.
+// this node or its outbound egress list needs for core ("sing-box" or "xray").
+// A file shared by several rule sets is listed once with the shortest refresh
+// interval.
 func Needs(coreName string, state desiredstate.State) []Need {
 	singBox := coreName == desiredstate.CoreSingBox
 	byURL := map[string]*Need{}
 	order := []string{}
+	add := func(set desiredstate.RuleSet) {
+		address := set.XrayURL
+		if singBox {
+			address = set.SingBoxURL
+		}
+		need, exists := byURL[address]
+		if !exists {
+			need = &Need{URL: address, SingBox: singBox, RefreshSeconds: set.RefreshSeconds}
+			byURL[address] = need
+			order = append(order, address)
+		}
+		if set.RefreshSeconds < need.RefreshSeconds {
+			need.RefreshSeconds = set.RefreshSeconds
+		}
+		need.IDs = append(need.IDs, set.ID)
+	}
 	for _, policy := range state.Policies {
 		if !policy.Enabled || len(policy.Scope.NodeIDs) > 0 && !contains(policy.Scope.NodeIDs, state.NodeID) {
 			continue
 		}
 		for _, set := range policy.Match.RuleSets {
-			address := set.XrayURL
-			if singBox {
-				address = set.SingBoxURL
-			}
-			need, exists := byURL[address]
-			if !exists {
-				need = &Need{URL: address, SingBox: singBox, RefreshSeconds: set.RefreshSeconds}
-				byURL[address] = need
-				order = append(order, address)
-			}
-			if set.RefreshSeconds < need.RefreshSeconds {
-				need.RefreshSeconds = set.RefreshSeconds
-			}
-			need.IDs = append(need.IDs, set.ID)
+			add(set)
+		}
+	}
+	if state.Network != nil && state.Network.OutboundListed() && state.Network.OutboundSourceList != nil {
+		for _, set := range state.Network.OutboundSourceList.RuleSets {
+			add(set)
 		}
 	}
 	result := make([]Need, 0, len(order))

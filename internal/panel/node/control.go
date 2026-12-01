@@ -1122,6 +1122,9 @@ func validateMessage(id string, message *pb.AgentMessage) error {
 		if err := validateSourceAddressStatus(heartbeat.SourceAddressStatus); err != nil {
 			return err
 		}
+		if err := validateHostListStatus(heartbeat.HostListStatus); err != nil {
+			return err
+		}
 		if heartbeat.CurrentRevision < 0 || heartbeat.SuccessfulRevision < 0 {
 			return errors.New("invalid revision")
 		}

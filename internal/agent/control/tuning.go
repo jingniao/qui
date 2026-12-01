@@ -26,6 +26,7 @@ func reportCapabilities(s *capability.Sampler, c *capabilityState, hostDirectory
 	result.CoreOptionalSupported = true
 	result.PortHopSupported = hostnet.HelperInstalled()
 	result.HostSourceExtraExemptSupported = hostSourceExtraExemptSupported(hostDirectory, result.PortHopSupported)
+	result.HostSourceListSupported = hostSourceListSupported(hostDirectory, result.PortHopSupported)
 	return result
 }
 
@@ -35,6 +36,14 @@ func hostSourceExtraExemptSupported(directory string, installed bool) bool {
 	}
 	status, err := hostnet.ReadStatus(directory)
 	return err == nil && slices.Contains(status.Features, hostnet.FeatureExtraExempt)
+}
+
+func hostSourceListSupported(directory string, installed bool) bool {
+	if !installed {
+		return false
+	}
+	status, err := hostnet.ReadStatus(directory)
+	return err == nil && slices.Contains(status.Features, hostnet.FeatureHostList)
 }
 
 // One in-flight request across sessions. Neither a reconnect nor a second

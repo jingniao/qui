@@ -28,6 +28,7 @@ import (
 	"proxycontrol/internal/agent/core"
 	"proxycontrol/internal/agent/core/gost"
 	"proxycontrol/internal/agent/core/nginx"
+	"proxycontrol/internal/agent/hostlist"
 	"proxycontrol/internal/agent/identity"
 	"proxycontrol/internal/agent/lifecycle"
 	"proxycontrol/internal/agent/reconcile"
@@ -456,6 +457,13 @@ func run(ctx context.Context, c config.Agent, logger *slog.Logger, startup *Star
 	// the feature, which the Reconciler treats as "nothing to enforce".
 	manager.HostNetworkDirectory = filepath.Join(c.DataDirectory, "host-network")
 	manager.ControlAddress = c.ControlAddress
+	if manager.HostNetworkDirectory != "" {
+		resolver, err := hostlist.NewResolver(filepath.Join(manager.HostNetworkDirectory, "host-list-cache.json"), nil)
+		if err != nil {
+			return fmt.Errorf("load host destination list cache: %w", err)
+		}
+		manager.HostList = resolver
+	}
 	if startup != nil && startup.Revision != manager.Current() {
 		return errors.New("managed Agent retained revision mismatch")
 	}
@@ -575,6 +583,32 @@ func run(ctx context.Context, c config.Agent, logger *slog.Logger, startup *Star
 		}
 	}()
 	defer func() { statsCancel(); <-statsDone }()
+	hostListTrigger := make(chan struct{}, 1)
+	manager.OnHostListCommit = func() {
+		select {
+		case hostListTrigger <- struct{}{}:
+		default:
+		}
+	}
+	hostListCtx, hostListCancel := context.WithCancel(ctx)
+	hostListDone := make(chan struct{})
+	go func() {
+		defer close(hostListDone)
+		ticker := time.NewTicker(hostlist.RefreshInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-hostListCtx.Done():
+				return
+			case <-ticker.C:
+			case <-hostListTrigger:
+			}
+			if err := manager.RefreshHostList(hostListCtx); err != nil && hostListCtx.Err() == nil {
+				logger.Warn("host destination list refresh failed", "error", err)
+			}
+		}
+	}()
+	defer func() { hostListCancel(); <-hostListDone }()
 	// The capabilities are detected after the startup repair, so they describe
 	// the core that is actually installed. The core update worker shares the
 	// holder and replaces it whenever an update changes that core.
@@ -1229,6 +1263,7 @@ heartbeatLoop:
 		heartbeat.CurrentRevision = manager.Current()
 		heartbeat.SuccessfulRevision = manager.Current()
 		heartbeat.SourceAddressStatus = sources.status(manager)
+		heartbeat.HostListStatus = hostListStatus(manager, logger)
 		reportCoreHealth(ctx, heartbeat, manager, capabilities.Snapshot().CoreName)
 		var connectionSample []byte
 		// The panel keeps live counts for its in-memory connection view only; the
@@ -1494,4 +1529,30 @@ heartbeatLoop:
 		}
 	}
 	return ctx.Err()
+}
+
+// maxReportedHostListDomains caps each list in HostListStatus so heartbeats
+// stay bounded even when a server list configures up to MaxHostListDomains.
+const maxReportedHostListDomains = 64
+
+func hostListStatus(manager *reconcile.Reconciler, logger *slog.Logger) *pb.HostListStatus {
+	revision, pending, failed, ok, err := manager.HostListStatus()
+	if err != nil {
+		logger.Warn("host destination list status unavailable", "revision", revision, "error", err)
+		return nil
+	}
+	if !ok {
+		return nil
+	}
+	if len(pending) > maxReportedHostListDomains {
+		pending = pending[:maxReportedHostListDomains]
+	}
+	if len(failed) > maxReportedHostListDomains {
+		failed = failed[:maxReportedHostListDomains]
+	}
+	return &pb.HostListStatus{
+		Revision: revision,
+		Pending:  pending,
+		Failed:   failed,
+	}
 }

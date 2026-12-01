@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"proxycontrol/internal/agent/configuration"
 	"proxycontrol/internal/agent/core"
+	"proxycontrol/internal/agent/hostlist"
 	"proxycontrol/internal/agent/hostnet"
 	"proxycontrol/internal/agent/rulesets"
 	"proxycontrol/internal/platform/vault"
@@ -48,6 +49,12 @@ type Reconciler struct {
 	// the helper is not installed, which is the normal state of an install that
 	// predates the feature.
 	HostNetworkDirectory string
+	// HostList caches resolved IP addresses for server destination list domains.
+	HostList *hostlist.Resolver
+	// OnHostListCommit, when set, is called after committing a revision whose
+	// server destination list contains domains so the caller can trigger an
+	// asynchronous refresh without blocking Apply.
+	OnHostListCommit func()
 	// ControlAddress is the panel control address the enforced-source proof dials.
 	ControlAddress string
 	// HostNetworkSync replaces the whole helper interaction. It is a test seam;
@@ -58,20 +65,31 @@ type Reconciler struct {
 	HostNetworkPortHops    []hostnet.PortHop
 	RequireSuccessReceipts bool
 	mu                     sync.Mutex
-	manifest               Manifest
-	vault                  *vault.Vault
-	renderedDigest         string
-	coreUpdateHold         bool
-	coreUpdateHoldInvalid  bool
-	componentHolds         map[string]bool
-	componentHoldsInvalid  map[string]bool
-	controlOnly            bool
-	startupErr             error
-	restoreErr             error
+	// hostNetworkMu serializes writes to the host-network helper between publish
+	// and periodic domain refreshes. Lock order is always mu -> hostNetworkMu.
+	hostNetworkMu         sync.Mutex
+	hostNetworkGen        uint64
+	lastHostListApplied   appliedHostList
+	manifest              Manifest
+	vault                 *vault.Vault
+	renderedDigest        string
+	coreUpdateHold        bool
+	coreUpdateHoldInvalid bool
+	componentHolds        map[string]bool
+	componentHoldsInvalid map[string]bool
+	controlOnly           bool
+	startupErr            error
+	restoreErr            error
 	// sourceDigest and sourceTargets cache the source bindings MissingSources
 	// checks, keyed by the digest of the running revision they were read from.
 	sourceDigest  string
 	sourceTargets []sourceTarget
+	// hostListDigest, hostListActive and hostListDomains cache the server
+	// destination list metadata HostListStatus reports, keyed by the running
+	// revision digest.
+	hostListDigest  string
+	hostListActive  bool
+	hostListDomains []string
 }
 
 func New(directory, nodeID string, adapter core.Adapter) (*Reconciler, error) {
@@ -143,6 +161,12 @@ func (r *Reconciler) ApplyPrepared(ctx context.Context, state desiredstate.State
 }
 
 func (r *Reconciler) apply(ctx context.Context, state desiredstate.State, update *rulesets.Update, prepared bool) (result core.ApplyResult, resultErr error) {
+	triggerHostList := false
+	defer func() {
+		if triggerHostList && r.OnHostListCommit != nil {
+			r.OnHostListCommit()
+		}
+	}()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	committed := false
@@ -451,6 +475,7 @@ func (r *Reconciler) apply(ctx context.Context, state desiredstate.State, update
 	r.manifest = next
 	r.restoreErr = nil
 	committed = true
+	triggerHostList = hasHostListDomains(state)
 	if err := update.Commit(); err != nil {
 		// The runtime, success receipt and manifest are already committed.
 		// Report cleanup errors separately without changing the apply result.

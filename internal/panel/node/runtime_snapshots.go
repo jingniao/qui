@@ -60,6 +60,9 @@ type RuntimeHeartbeat struct {
 	// SourceAddressStatus is passed through so a live view shows a configured
 	// source that disappeared; Agents without the check omit it.
 	SourceAddressStatus *pb.SourceAddressStatus `json:"source_address_status,omitempty"`
+	// HostListStatus is passed through so a live view shows server destination
+	// list domains awaiting or failing resolution; nodes without a host list omit it.
+	HostListStatus *pb.HostListStatus `json:"host_list_status,omitempty"`
 }
 
 type RuntimeCoreHealth struct {
@@ -161,6 +164,7 @@ func runtimeMetrics(source runtimeSource) (RuntimeHeartbeat, error) {
 		CPU: heartbeat.CpuPercent, Memory: heartbeat.MemoryPercent, Disk: heartbeat.DiskPercent, HostUptime: heartbeat.HostUptimeSeconds,
 		CurrentRevision: heartbeat.CurrentRevision, ActiveConnectionsMeasured: heartbeat.ActiveConnectionsMeasured, CoreHealthy: heartbeat.CoreHealthy,
 		SourceAddressStatus: heartbeat.SourceAddressStatus,
+		HostListStatus:      heartbeat.HostListStatus,
 	}
 	if heartbeat.GetActiveConnectionsMeasured() {
 		result.ActiveConnections = &heartbeat.ActiveConnections

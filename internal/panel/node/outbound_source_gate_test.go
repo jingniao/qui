@@ -25,7 +25,7 @@ func TestRequireOutboundSourceSupport(t *testing.T) {
 		{name: "forced source", source: "192.0.2.3", forced: "192.0.2.3", supported: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			state := desiredstate.State{NodeID: "node", Network: desiredstate.NetworkOrNil(tc.server, "", tc.forced, ""), Outbounds: []desiredstate.Outbound{{ID: "out", Enabled: !tc.disabled, SourceIP: tc.source, SourceInterface: tc.iface}}}
+			state := desiredstate.State{NodeID: "node", Network: desiredstate.NetworkOrNil(desiredstate.Network{OutboundSourceIP: tc.server, HostSourceIPv4: tc.forced}), Outbounds: []desiredstate.Outbound{{ID: "out", Enabled: !tc.disabled, SourceIP: tc.source, SourceInterface: tc.iface}}}
 			c := &pb.Capabilities{MultiCoreSupported: true, CoreName: "xray", Cores: []*pb.CoreCapability{{Name: "xray", OutboundSourceSupported: tc.supported}}, HostSourceExtraExemptSupported: tc.helper}
 			if tc.gost {
 				c.Cores = append(c.Cores, &pb.CoreCapability{Name: "gost"})

@@ -14,10 +14,14 @@ import (
 // of them, so their serialized state stays byte-identical to the states written
 // before this feature existed.
 type Network struct {
-	OutboundSourceIP  string `json:"outbound_source_ip,omitempty"`
-	OutboundInterface string `json:"outbound_interface,omitempty"`
-	HostSourceIPv4    string `json:"host_source_ipv4,omitempty"`
-	HostSourceIPv6    string `json:"host_source_ipv6,omitempty"`
+	OutboundSourceIP   string      `json:"outbound_source_ip,omitempty"`
+	OutboundInterface  string      `json:"outbound_interface,omitempty"`
+	HostSourceIPv4     string      `json:"host_source_ipv4,omitempty"`
+	HostSourceIPv6     string      `json:"host_source_ipv6,omitempty"`
+	OutboundSourceMode string      `json:"outbound_source_mode,omitempty"`
+	OutboundSourceList *EgressList `json:"outbound_source_list,omitempty"`
+	HostSourceMode     string      `json:"host_source_mode,omitempty"`
+	HostSourceList     *EgressList `json:"host_source_list,omitempty"`
 }
 
 // interfaceNamePattern is the Linux interface name grammar (IFNAMSIZ-1 bytes).
@@ -26,27 +30,47 @@ var interfaceNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,15}$`)
 // Empty reports whether nothing is configured. An empty Network serializes as
 // if the state carried no network field at all.
 func (n Network) Empty() bool {
-	return n.OutboundSourceIP == "" && n.OutboundInterface == "" && n.HostSourceIPv4 == "" && n.HostSourceIPv6 == ""
+	return n.OutboundSourceIP == "" &&
+		n.OutboundInterface == "" &&
+		n.HostSourceIPv4 == "" &&
+		n.HostSourceIPv6 == "" &&
+		n.OutboundSourceMode == "" &&
+		n.OutboundSourceList == nil &&
+		n.HostSourceMode == "" &&
+		n.HostSourceList == nil
+}
+
+// OutboundListed reports whether the node's core outbound source applies only
+// to destinations selected by OutboundSourceList.
+func (n Network) OutboundListed() bool {
+	return n.OutboundSourceMode != EgressModeAll
+}
+
+// HostListed reports whether the server's enforced host source applies only to
+// destinations selected by HostSourceList.
+func (n Network) HostListed() bool {
+	return n.HostSourceMode != EgressModeAll
 }
 
 // NetworkOrNil returns the settings only when at least one value is configured.
 // Every state builder uses it, so a node that does not use the feature keeps
 // the previous serialized bytes and an older Agent never sees the field.
-func NetworkOrNil(outboundSourceIP, outboundInterface, hostSourceIPv4, hostSourceIPv6 string) *Network {
-	network := Network{OutboundSourceIP: outboundSourceIP, OutboundInterface: outboundInterface, HostSourceIPv4: hostSourceIPv4, HostSourceIPv6: hostSourceIPv6}
-	if network.Empty() {
+func NetworkOrNil(n Network) *Network {
+	if n.Empty() {
 		return nil
 	}
-	return &network
+	return &n
 }
 
 // OutboundNetwork is the source binding one outbound dials from (v1.5.5 item
 // 17): its own source IP and interface, each falling back to the node's core
-// outbound settings. Host-network outbounds leave both bindings to the OS.
-// An unknown ID (an internal outbound) gets the node's core settings.
+// outbound settings unless the node uses a destination list for core outbound
+// traffic. Host-network outbounds leave both bindings to the OS. An unknown ID
+// (an internal outbound) gets the node's core settings only in all-traffic
+// mode.
 func (s State) OutboundNetwork(id string) Network {
 	var network Network
-	if s.Network != nil {
+	if s.Network != nil && !s.Network.OutboundListed() {
 		network = *s.Network
 	}
 	for _, outbound := range s.Outbounds {
@@ -67,6 +91,20 @@ func (s State) OutboundNetwork(id string) Network {
 		break
 	}
 	return network
+}
+
+// ListedDirectOutbounds returns the enabled direct outbounds that have neither
+// host-network mode nor an explicit source binding, in their State.Outbounds
+// order. In outbound list mode, cores clone these outbounds to route listed
+// traffic through the node's core source address.
+func (s State) ListedDirectOutbounds() []string {
+	var outbounds []string
+	for _, outbound := range s.Outbounds {
+		if outbound.Enabled && outbound.Protocol == "direct" && !outbound.UseHostNetwork && outbound.SourceIP == "" && outbound.SourceInterface == "" {
+			outbounds = append(outbounds, outbound.ID)
+		}
+	}
+	return outbounds
 }
 
 // HostNetworkOutbounds identifies enabled outbounds whose source is chosen by
@@ -125,6 +163,32 @@ func (n Network) Validate() error {
 	}
 	if n.OutboundInterface != "" && !interfaceNamePattern.MatchString(n.OutboundInterface) {
 		return errors.New("invalid outbound interface")
+	}
+	if !validEgressMode(n.OutboundSourceMode) {
+		return errors.New("invalid outbound source mode")
+	}
+	if n.OutboundListed() {
+		if n.OutboundSourceIP == "" {
+			return errors.New("outbound source list mode requires an outbound source IP")
+		}
+		if n.OutboundSourceList == nil || n.OutboundSourceList.Empty() {
+			return errors.New("outbound source list mode requires a non-empty list")
+		}
+	} else if n.OutboundSourceList != nil {
+		return errors.New("outbound source list requires a list mode")
+	}
+	if !validEgressMode(n.HostSourceMode) {
+		return errors.New("invalid host source mode")
+	}
+	if n.HostListed() {
+		if n.HostSourceIPv4 == "" && n.HostSourceIPv6 == "" {
+			return errors.New("host source list mode requires a host source IP")
+		}
+		if n.HostSourceList == nil || n.HostSourceList.Empty() {
+			return errors.New("host source list mode requires a non-empty list")
+		}
+	} else if n.HostSourceList != nil {
+		return errors.New("host source list requires a list mode")
 	}
 	return nil
 }

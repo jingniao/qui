@@ -65,10 +65,10 @@ func TestNetworkIsOmittedUnlessConfigured(t *testing.T) {
 	if state.Network != nil {
 		t.Fatal("network block appeared on an untouched state")
 	}
-	if NetworkOrNil("", "", "", "") != nil {
+	if NetworkOrNil(Network{}) != nil {
 		t.Fatal("empty settings produced a network block")
 	}
-	if network := NetworkOrNil("", "eth0", "", ""); network == nil || network.OutboundInterface != "eth0" {
+	if network := NetworkOrNil(Network{OutboundInterface: "eth0"}); network == nil || network.OutboundInterface != "eth0" {
 		t.Fatal("configured interface was dropped")
 	}
 	data, err := json.Marshal(state)

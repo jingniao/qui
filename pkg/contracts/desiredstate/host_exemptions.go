@@ -11,6 +11,10 @@ func ExtraHostExemptions(state State) (v4, v6 []string) {
 		return
 	}
 	network := state.Network
+	var nodeSource net.IP
+	if !network.OutboundListed() {
+		nodeSource = net.ParseIP(network.OutboundSourceIP)
+	}
 	for _, family := range []int{4, 6} {
 		forced := network.HostSourceIPv4
 		if family == 6 {
@@ -19,13 +23,14 @@ func ExtraHostExemptions(state State) (v4, v6 []string) {
 		if forced == "" {
 			continue
 		}
+		forcedIP := net.ParseIP(forced)
 		addresses := map[string]bool{}
 		for _, outbound := range state.Outbounds {
 			if !outbound.Enabled {
 				continue
 			}
 			ip := net.ParseIP(state.OutboundNetwork(outbound.ID).OutboundSourceIP)
-			if ip == nil || (ip.To4() != nil) != (family == 4) || ip.Equal(net.ParseIP(network.OutboundSourceIP)) || ip.Equal(net.ParseIP(forced)) {
+			if ip == nil || (ip.To4() != nil) != (family == 4) || (nodeSource != nil && ip.Equal(nodeSource)) || ip.Equal(forcedIP) {
 				continue
 			}
 			addresses[ip.String()] = true
@@ -35,7 +40,7 @@ func ExtraHostExemptions(state State) (v4, v6 []string) {
 				continue
 			}
 			ip := net.ParseIP(inbound.EgressSourceIP)
-			if ip != nil && (ip.To4() != nil) == (family == 4) && !ip.Equal(net.ParseIP(network.OutboundSourceIP)) && !ip.Equal(net.ParseIP(forced)) {
+			if ip != nil && (ip.To4() != nil) == (family == 4) && (nodeSource == nil || !ip.Equal(nodeSource)) && !ip.Equal(forcedIP) {
 				addresses[ip.String()] = true
 			}
 		}

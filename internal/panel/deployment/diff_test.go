@@ -239,7 +239,7 @@ func TestComparisonReportsNodeNetworkSettingsAddChangeClearAndUnchanged(t *testi
 	}
 	configured := previous
 	configured.Revision = 2
-	configured.Network = desiredstate.NetworkOrNil("192.0.2.10", "eth0", "198.51.100.4", "2001:db8::4")
+	configured.Network = desiredstate.NetworkOrNil(desiredstate.Network{OutboundSourceIP: "192.0.2.10", OutboundInterface: "eth0", HostSourceIPv4: "198.51.100.4", HostSourceIPv6: "2001:db8::4"})
 	added := compareStates(previous, configured)
 	if len(added) != 4 {
 		t.Fatal("network settings addition not reported field by field", added)
@@ -254,7 +254,7 @@ func TestComparisonReportsNodeNetworkSettingsAddChangeClearAndUnchanged(t *testi
 	}
 	modified := configured
 	modified.Revision = 3
-	modified.Network = desiredstate.NetworkOrNil("192.0.2.11", "eth0", "198.51.100.4", "2001:db8::4")
+	modified.Network = desiredstate.NetworkOrNil(desiredstate.Network{OutboundSourceIP: "192.0.2.11", OutboundInterface: "eth0", HostSourceIPv4: "198.51.100.4", HostSourceIPv6: "2001:db8::4"})
 	changes := compareStates(configured, modified)
 	if len(changes) != 1 {
 		t.Fatal("network settings change not reported field by field", changes)

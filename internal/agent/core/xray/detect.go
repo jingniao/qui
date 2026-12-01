@@ -76,6 +76,7 @@ func Detect(ctx context.Context, path string) (*pb.Capabilities, error) {
 	caps.NativeRuleSetsSupported = true
 	caps.InboundEgressSourceSupported = true
 	caps.OutboundSourceSupported = true
+	caps.EgressListSupported = true
 	caps.ServerSettingsCombinations = detectServerSettings(ctx, executable, match[1])
 	if len(caps.ServerSettingsCombinations) > 0 {
 		caps.ServerSettingsContractVersion = desiredstate.SettingsContractVersion

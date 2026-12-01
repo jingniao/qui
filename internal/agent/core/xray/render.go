@@ -156,6 +156,12 @@ func renderWithOptions(ctx context.Context, state desiredstate.State, at time.Ti
 	if err := applyInboundEgress(&document, state, original, credentials, at, options, aliases, probes, &rendered); err != nil {
 		return rendered, err
 	}
+	if err := applyOutboundSource(&document, state); err != nil {
+		return rendered, err
+	}
+	if err := applyEgressList(&document, state, options); err != nil {
+		return rendered, err
+	}
 	if options.Access {
 		rendered.AccessContext.Exits = document.accessOrigins
 	}
@@ -163,9 +169,6 @@ func renderWithOptions(ctx context.Context, state desiredstate.State, at time.Ti
 		if err := configureStats(&document, original, options.StatsPort, options, &rendered); err != nil {
 			return rendered, err
 		}
-	}
-	if err := applyOutboundSource(&document, state); err != nil {
-		return rendered, err
 	}
 	// Every rendered rule has a stable unique tag so a failed CLI reload can
 	// be verified without accepting an empty routing table. Gate tags are reserved.

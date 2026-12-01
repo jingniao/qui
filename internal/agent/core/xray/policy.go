@@ -23,6 +23,38 @@ func inList(values []string, value string) bool {
 	}
 	return false
 }
+
+// compileAddressMatchers converts domain, suffix, keyword, CIDR and native rule
+// set entries into Xray routing domain and IP matcher lists.
+func compileAddressMatchers(rawDomains, suffixes, keywords, cidrs []string, ruleSets []desiredstate.RuleSet) (domains, ips []string) {
+	for _, domain := range rawDomains {
+		if strings.Contains(domain, "*") {
+			domains = append(domains, "regexp:"+shared.Pattern(domain))
+		} else {
+			domains = append(domains, "full:"+domain)
+		}
+	}
+	for _, suffix := range suffixes {
+		domains = append(domains, "domain:"+suffix)
+	}
+	for _, keyword := range keywords {
+		domains = append(domains, "keyword:"+keyword)
+	}
+	// Native rule sets are read from the core's own asset directory
+	// (XRAY_LOCATION_ASSET): ext:<file>:<tag> joins the domain or the IP
+	// list like a literal entry, so the conditions stay OR-ed.
+	ips = append([]string(nil), cidrs...)
+	for _, set := range ruleSets {
+		entry := "ext:" + rulesets.FileName(set.XrayURL, false) + ":" + set.XrayTag
+		if set.Behavior == "ipcidr" {
+			ips = append(ips, entry)
+		} else {
+			domains = append(domains, entry)
+		}
+	}
+	return domains, ips
+}
+
 func scopes(state desiredstate.State, rule desiredstate.Policy) []identityScope {
 	if len(rule.Scope.UserIDs) == 0 && len(rule.Scope.DeviceIDs) == 0 {
 		return []identityScope{{}}
@@ -124,32 +156,7 @@ func compilePolicies(state desiredstate.State, at time.Time) ([]route, error) {
 		if !shared.TimeActive(policy, at) {
 			continue
 		}
-		domains := []string{}
-		for _, domain := range policy.Match.Domains {
-			if strings.Contains(domain, "*") {
-				domains = append(domains, "regexp:"+shared.Pattern(domain))
-			} else {
-				domains = append(domains, "full:"+domain)
-			}
-		}
-		for _, suffix := range policy.Match.Suffixes {
-			domains = append(domains, "domain:"+suffix)
-		}
-		for _, keyword := range policy.Match.Keywords {
-			domains = append(domains, "keyword:"+keyword)
-		}
-		// Native rule sets are read from the core's own asset directory
-		// (XRAY_LOCATION_ASSET): ext:<file>:<tag> joins the domain or the IP
-		// list like a literal entry, so the conditions stay OR-ed.
-		ips := append([]string(nil), policy.Match.CIDRs...)
-		for _, set := range policy.Match.RuleSets {
-			entry := "ext:" + rulesets.FileName(set.XrayURL, false) + ":" + set.XrayTag
-			if set.Behavior == "ipcidr" {
-				ips = append(ips, entry)
-			} else {
-				domains = append(domains, entry)
-			}
-		}
+		domains, ips := compileAddressMatchers(policy.Match.Domains, policy.Match.Suffixes, policy.Match.Keywords, policy.Match.CIDRs, policy.Match.RuleSets)
 		for _, scope := range scopes(state, policy) {
 			base := route{Type: "field", RuleTag: policy.ID, InboundTag: scope.InboundTags, User: scope.Users, Source: scope.Sources, Network: policy.Match.Network, Port: strings.Join(policy.Match.Ports, ","), OutboundTag: target}
 			if base.Network == "" || base.Network == "all" {

@@ -17,6 +17,7 @@ var ErrHostSourceExemptUnsupported = errors.New("host_source_exempt_unsupported"
 var ErrEgressListUnsupported = errors.New("egress_list_unsupported")
 var ErrEgressListUnsupportedCore = errors.New("egress_list_unsupported_core")
 var ErrHostSourceListUnsupported = errors.New("host_source_list_unsupported")
+var ErrEgressListXrayConflict = desiredstate.ErrEgressListXrayConflict
 
 // CapabilityError is a refusal the API answers with its own code and a Chinese
 // message; errors.Is matches the sentinel it wraps.
@@ -30,6 +31,15 @@ func (e *CapabilityError) Unwrap() error { return e.Err }
 
 // Code is the API error code, the sentinel's text.
 func (e *CapabilityError) Code() string { return e.Err.Error() }
+
+func hasEnabledCore(c *pb.Capabilities, name string) bool {
+	for _, core := range EnabledCores(c) {
+		if core != nil && core.Name == name {
+			return true
+		}
+	}
+	return false
+}
 
 // requireEgressListSupport checks the Agent and host-network helper capabilities
 // required by node and server egress destination lists.
@@ -100,5 +110,24 @@ func RequireOutboundSourceSupport(state desiredstate.State, c *pb.Capabilities, 
 	if len(v4)+len(v6) > 0 && !c.GetHostSourceExtraExemptSupported() {
 		return &CapabilityError{Err: ErrHostSourceExemptUnsupported, Message: fmt.Sprintf("服务器「%s」的主机网络 helper 不支持出站源 IP 与强制出站同时使用，请在该服务器上运行一次 qui-update --component agent", name)}
 	}
-	return requireEgressListSupport(state.Network, c, name)
+	if err := requireEgressListSupport(state.Network, c, name); err != nil {
+		return err
+	}
+	if state.Network != nil && state.Network.OutboundListed() && hasEnabledCore(c, desiredstate.CoreXray) {
+		if err := desiredstate.EgressListXrayConflict(state); err != nil {
+			label := ""
+			var conflict *desiredstate.EgressListXrayConflictError
+			if errors.As(err, &conflict) {
+				label = conflict.PolicyName
+				if label == "" {
+					label = conflict.PolicyID
+				}
+			}
+			return &CapabilityError{
+				Err:     ErrEgressListXrayConflict,
+				Message: fmt.Sprintf("Xray 核心上，按名单选择出口 IP 不能与按同类条件匹配的直连策略「%s」同时使用", label),
+			}
+		}
+	}
+	return nil
 }

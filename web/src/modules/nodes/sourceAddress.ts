@@ -17,6 +17,27 @@ export function sourceAddressAlert(node: NodeView, statusKey: string): SourceAdd
   return status.missing?.length ? { failed: false, issues: status.missing } : null;
 }
 
+export interface HostListAlert { pending: string[]; failed: string[]; }
+
+/**
+ * Server list domains the Agent has not resolved yet (pending) or failed to
+ * refresh (failed), only while the node is connected. Null when every domain
+ * resolved or the node has no server list.
+ */
+export function hostListAlert(node: NodeView, statusKey: string): HostListAlert | null {
+  const status = node.heartbeat?.host_list_status;
+  if (!status || !live.has(statusKey)) return null;
+  const pending = status.pending || [], failed = status.failed || [];
+  return pending.length || failed.length ? { pending, failed } : null;
+}
+
+export function describeHostListAlert(alert: HostListAlert): string {
+  const parts: string[] = [];
+  if (alert.pending.length) parts.push(`${alert.pending.length} 个域名等待解析（${alert.pending.join('、')}）`);
+  if (alert.failed.length) parts.push(`${alert.failed.length} 个域名解析失败，暂用上次结果（${alert.failed.join('、')}）`);
+  return `服务器出站名单：${parts.join('；')}`;
+}
+
 export function describeSourceIssue(issue: SourceAddressIssue): string {
   const where = [issue.address, issue.interface ? `网卡 ${issue.interface}` : ''].filter(Boolean).join(' / ');
   switch (issue.kind) {

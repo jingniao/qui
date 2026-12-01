@@ -31,6 +31,7 @@
       <p v-else-if="status.key === 'core_error'" role="status" class="rounded-xl bg-ios-red/10 p-3 text-sm text-ios-red">{{ node.heartbeat?.core_healthy === false && node.heartbeat.core_error === 'accounting_interrupted' ? '代理已停止，流量消费需要核对；已采集流量继续补传。' : `最后心跳报告核心 ${unhealthyCoreLabel(displayNode) || node.capabilities?.core_name || '代理核心'} 未通过健康检查，请检查该核心的程序与配置发布结果。` }}</p>
       <p v-if="sourceAlert && !sourceAlert.failed" role="status" class="rounded-xl bg-ios-red/10 p-3 text-sm text-ios-red">以下出口地址已不在服务器上，使用它们的流量会失败：{{ sourceAlert.issues.map(describeSourceIssue).join('；') }}。请把地址加回服务器，或改选后重新发布配置。</p>
       <p v-else-if="sourceAlert" role="status" class="rounded-xl bg-ios-orange/10 p-3 text-sm text-ios-orange">Agent 无法检查出口 IP 是否仍在服务器上，请查看该服务器的 Agent 日志。</p>
+      <p v-if="hostListIssue" role="status" class="rounded-xl bg-ios-orange/10 p-3 text-sm text-ios-orange">{{ describeHostListAlert(hostListIssue) }}</p>
       <p v-if="error" role="status" class="text-sm text-ios-red">{{ error }}</p>
       <p v-if="warnings.length" role="status" class="text-sm text-ios-orange">{{ warnings.join('；') }}</p>
       <nav class="ios-segmented-container inline-flex overflow-x-auto max-w-full -mt-0.5" aria-label="服务器详情页签">
@@ -74,7 +75,7 @@ import RelayCleanupBadge from '../components/RelayCleanupBadge.vue';
 import SourceAddressBadge from '../components/SourceAddressBadge.vue';
 import ConfirmDialog from '../../../components/ConfirmDialog.vue';
 import { serverStatus } from '../components/serverListModel';
-import { describeSourceIssue, sourceAddressAlert } from '../sourceAddress';
+import { describeHostListAlert, describeSourceIssue, hostListAlert, sourceAddressAlert } from '../sourceAddress';
 import { unhealthyCoreLabel } from '../coreSummary';
 import { detailState } from '../components/detail/serverDetailModel';
 import ServerSetupGuide from '../components/detail/ServerSetupGuide.vue';
@@ -100,6 +101,7 @@ const { statusNow, error: runtimeError } = runtime;
 const displayNode = computed(() => node.value ? runtime.project(node.value) : null);
 const status = computed(() => !node.value ? { key: 'loading', tone: 'offline', label: '读取中' } : !displayNode.value ? { key: 'deleted', tone: 'disabled', label: '已删除' } : serverStatus(displayNode.value, statusNow.value));
 const sourceAlert = computed(() => displayNode.value ? sourceAddressAlert(displayNode.value, status.value.key) : null);
+const hostListIssue = computed(() => displayNode.value ? hostListAlert(displayNode.value, status.value.key) : null);
 const pending = computed(() => displayNode.value && detailState(displayNode.value) === 'pending');
 const offline = computed(() => ['offline', 'reconnecting', 'disabled', 'deleted'].includes(status.value.key));
 const editorOpen = ref(false), editing = ref<Inbound | null>(null), unpublished = ref(false), nodeRefresh = ref(0), revisionRefresh = ref(0);

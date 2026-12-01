@@ -346,6 +346,41 @@
             </label>
           </div>
 
+          <fieldset v-if="form.outboundSourceIp" class="space-y-2 border-t border-black/[0.05] pt-2.5 text-xs text-ios-secondary">
+            <legend class="font-medium text-neutral-600 text-xs">核心出站源 IP 的使用方式（代理用户的直连流量）</legend>
+            <label v-for="option in EGRESS_MODE_OPTIONS" :key="'outbound-' + option.value" class="flex items-center gap-2 cursor-pointer text-neutral-800">
+              <input v-model="listForm.outboundSourceMode" type="radio" name="outbound-source-mode" :value="option.value" class="text-ios-blue" />
+              <span>{{ option.label }}</span>
+            </label>
+            <template v-if="listForm.outboundSourceMode">
+              <textarea v-model="listForm.outboundListText" rows="4" class="form-input-base font-mono w-full" aria-label="核心出站名单" placeholder="每行一条：netflix.com、suffix:openai.com、keyword:google、8.8.8.8/32"></textarea>
+              <div v-if="serviceSetChoices.length" class="space-y-1">
+                <span class="font-medium text-neutral-600">引用规则集</span>
+                <div class="flex flex-wrap gap-x-3 gap-y-1 max-h-32 overflow-y-auto">
+                  <label v-for="set in serviceSetChoices" :key="set.id" class="flex items-center gap-1.5 cursor-pointer text-neutral-800">
+                    <input v-model="listForm.outboundServiceIds" type="checkbox" :value="set.id" class="rounded border-black/20 text-ios-blue" />
+                    <span>{{ set.name }}{{ set.enabled ? '' : '（已停用）' }}</span>
+                  </label>
+                </div>
+              </div>
+              <p v-if="serviceSetError" class="text-ios-red">{{ serviceSetError }}</p>
+              <p v-if="isPublicAddress(form.outboundSourceIp)" class="text-ios-orange">这个 IP 就是服务器默认使用的地址，名单外的流量也会用它</p>
+            </template>
+          </fieldset>
+
+          <fieldset v-if="form.hostSourceIpv4 || form.hostSourceIpv6" class="space-y-2 border-t border-black/[0.05] pt-2.5 text-xs text-ios-secondary">
+            <legend class="font-medium text-neutral-600 text-xs">服务器强制出站 IP 的使用方式（整台服务器的流量）</legend>
+            <label v-for="option in EGRESS_MODE_OPTIONS" :key="'host-' + option.value" class="flex items-center gap-2 cursor-pointer text-neutral-800">
+              <input v-model="listForm.hostSourceMode" type="radio" name="host-source-mode" :value="option.value" class="text-ios-blue" />
+              <span>{{ option.label }}</span>
+            </label>
+            <template v-if="listForm.hostSourceMode">
+              <textarea v-model="listForm.hostListText" rows="4" class="form-input-base font-mono w-full" aria-label="服务器出站名单" placeholder="每行一条：example.com、1.1.1.0/24"></textarea>
+              <p>{{ HOST_LIST_HINT }}</p>
+              <p v-if="isPublicAddress(form.hostSourceIpv4) || isPublicAddress(form.hostSourceIpv6)" class="text-ios-orange">这个 IP 就是服务器默认使用的地址，名单外的流量也会用它</p>
+            </template>
+          </fieldset>
+
           <p v-if="errors.network" role="alert" class="text-xs text-ios-red font-medium">{{ errors.network }}</p>
         </form>
 
@@ -405,6 +440,10 @@ import {
   MACHINE_TRAFFIC_METHODS, MACHINE_TRAFFIC_UNITS, formFromSettings, payloadFromForm, type MachineTrafficForm
 } from '../../machineTrafficModel';
 import { addressChanges, validConnectHost, candidateLabel, type NodeAddress } from '../../nodeAddress';
+import { EGRESS_MODE_OPTIONS, HOST_LIST_HINT, emptyEgressList, formatEgressListText, parseEgressListText } from '../../egressListModel';
+import type { EgressMode } from '../../api';
+import { policyAPI, type ServiceSet } from '../../../routing/api';
+import { allPages } from '../../../../app/pagination';
 
 const coreDetails = ref<HTMLDetailsElement>();
 const coreUpdatesOpened = ref(false);
@@ -461,6 +500,48 @@ const interfaceOptions = computed(() => {
   return [...new Set(names)].sort();
 });
 
+// The list settings are edited as text (one entry per line) and rule set IDs;
+// they are converted to the API shape only when the network group is saved.
+const listForm = reactive({
+  outboundSourceMode: '' as EgressMode,
+  outboundListText: '',
+  outboundServiceIds: [] as string[],
+  hostSourceMode: '' as EgressMode,
+  hostListText: ''
+});
+
+function loadListForm(node: NodeView) {
+  Object.assign(listForm, {
+    outboundSourceMode: node.outboundSourceMode || '',
+    outboundListText: formatEgressListText(node.outboundSourceList),
+    outboundServiceIds: [...(node.outboundSourceList?.serviceIds || [])],
+    hostSourceMode: node.hostSourceMode || '',
+    hostListText: formatEgressListText(node.hostSourceList)
+  });
+}
+
+const serviceSets = ref<ServiceSet[]>([]);
+const serviceSetError = ref('');
+let serviceSetsLoaded = false;
+// Enabled rule sets can be chosen; a disabled one stays listed only while it is
+// selected, so the Owner can see and remove it.
+const serviceSetChoices = computed(() => serviceSets.value.filter(set => set.enabled || listForm.outboundServiceIds.includes(set.id)));
+watch(() => listForm.outboundSourceMode, async mode => {
+  if (!mode || serviceSetsLoaded) return;
+  serviceSetsLoaded = true;
+  serviceSetError.value = '';
+  try {
+    serviceSets.value = (await allPages(page => policyAPI.services(page, 100))).items;
+  } catch (e) {
+    serviceSetsLoaded = false;
+    serviceSetError.value = `读取规则集失败：${(e as Error).message}`;
+  }
+});
+
+function isPublicAddress(address?: string) {
+  return !!address && address === props.node.publicIp;
+}
+
 const networkFields = [
   { key: 'outboundSourceIp', label: '核心出站源 IP' },
   { key: 'outboundInterface', label: '核心出站网卡' },
@@ -474,6 +555,7 @@ watch(() => props.node.id, () => {
   // dirty check compares what the Owner sees instead of undefined against ''.
   form.publicIpSelected = props.node.publicIpSelected || '';
   form.connectHost = props.node.connectHost || '';
+  loadListForm(props.node);
   const meta = props.meta;
   const price = parseRenewPrice(meta.renewPrice, meta.renewCurrency, meta.renewCycle);
   Object.assign(metaForm, {
@@ -533,7 +615,14 @@ const snapshots = computed(() => ({
     autoRenew: metaForm.autoRenew
   },
   access: { enabled: form.enabled, allowSubscription: form.allowSubscription, maintenance: form.maintenance },
-  network: Object.fromEntries(networkFields.map(field => [field.key, form[field.key]]))
+  network: {
+    ...Object.fromEntries(networkFields.map(field => [field.key, form[field.key]])),
+    outboundSourceMode: listForm.outboundSourceMode,
+    outboundListText: listForm.outboundListText,
+    outboundServiceIds: [...listForm.outboundServiceIds].sort(),
+    hostSourceMode: listForm.hostSourceMode,
+    hostListText: listForm.hostListText
+  }
 }));
 
 const baseline = reactive<Record<string, unknown>>(JSON.parse(JSON.stringify(snapshots.value)));
@@ -565,6 +654,34 @@ function validateNetwork() {
   if (form.hostSourceIpv6 && !ipv6(form.hostSourceIpv6)) {
     throw new Error('服务器强制出站 IPv6 格式无效');
   }
+}
+
+interface NetworkSnapshot {
+  outboundSourceIp: string; outboundInterface: string; hostSourceIpv4: string; hostSourceIpv6: string;
+  outboundSourceMode: EgressMode; outboundListText: string; outboundServiceIds: string[];
+  hostSourceMode: EgressMode; hostListText: string;
+}
+
+// A list mode only exists while its IP does: clearing the IP sends the
+// all-traffic mode with an empty list, which the panel requires.
+function networkBody(submitted: NetworkSnapshot) {
+  const outboundMode = submitted.outboundSourceIp ? submitted.outboundSourceMode : '';
+  const hostMode = submitted.hostSourceIpv4 || submitted.hostSourceIpv6 ? submitted.hostSourceMode : '';
+  const outboundList = outboundMode ? parseEgressListText(submitted.outboundListText, false, submitted.outboundServiceIds) : emptyEgressList();
+  const hostList = hostMode ? parseEgressListText(submitted.hostListText, true) : emptyEgressList();
+  const outboundEntries = outboundList.domains.length + outboundList.suffixes.length + outboundList.keywords.length + outboundList.cidrs.length + outboundList.serviceIds.length;
+  if (outboundMode && !outboundEntries) throw new Error('核心出站名单至少填写一条或选择一个规则集');
+  if (hostMode && !hostList.domains.length && !hostList.cidrs.length) throw new Error('服务器出站名单不能为空');
+  return {
+    outboundSourceIp: submitted.outboundSourceIp,
+    outboundInterface: submitted.outboundInterface,
+    hostSourceIpv4: submitted.hostSourceIpv4,
+    hostSourceIpv6: submitted.hostSourceIpv6,
+    outboundSourceMode: outboundMode,
+    outboundSourceList: outboundList,
+    hostSourceMode: hostMode,
+    hostSourceList: hostList
+  };
 }
 
 // Everything the update endpoint requires plus the outbound network, read from
@@ -627,7 +744,7 @@ async function save(group: 'basic' | 'renewal' | 'access' | 'network') {
     if (group !== 'renewal') {
       await nodeAPI.save(group === 'basic'
         ? { ...settingsBody(latest, submitted.name), ...addressChanges(loadedAddresses.value, submitted) }
-        : { ...settingsBody(latest, latest.name), ...submitted });
+        : { ...settingsBody(latest, latest.name), ...(group === 'network' ? networkBody(submitted) : submitted) });
     }
     if (group === 'basic' || group === 'renewal') {
       const latestMeta = await loadNodeMeta(props.node.id);

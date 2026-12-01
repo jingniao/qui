@@ -161,7 +161,8 @@
         <ServerNodeSummary :node="node" @manage="$emit('tab', 'nodes')" @create="$emit('create')" />
         <section class="panel-card p-4 space-y-2 text-sm">
           <h2 class="text-base font-semibold">出站网络</h2>
-          <p>核心出站源 IP：{{ node.outboundSourceIp || '不绑定' }}</p>
+          <p>核心出站源 IP：{{ node.outboundSourceIp || '不绑定' }}<span v-if="node.outboundSourceIp && node.outboundSourceMode" class="text-ios-secondary">（{{ egressModeLabel(node.outboundSourceMode) }}）</span></p>
+          <p v-if="(node.hostSourceIpv4 || node.hostSourceIpv6) && node.hostSourceMode">服务器强制出站：{{ [node.hostSourceIpv4, node.hostSourceIpv6].filter(Boolean).join(' / ') }}<span class="text-ios-secondary">（{{ egressModeLabel(node.hostSourceMode) }}）</span></p>
           <p v-if="outboundError" class="text-xs text-ios-red">{{ outboundError }}</p>
           <p v-for="item in sourceOutbounds" :key="item.id" class="text-xs text-ios-secondary">单独指定源 IP 的出站：{{ item.name }} → {{ item.sourceIp }}</p>
         </section>
@@ -257,6 +258,7 @@ import ServerNodeSummary from './ServerNodeSummary.vue';
 import ServerFinancialCards from './ServerFinancialCards.vue';
 import ServerSystemPanels from './ServerSystemPanels.vue';
 import { isOwner } from '../../../../app/auth';
+import { egressModeLabel } from '../../egressListModel';
 import { showToast } from '../../../../app/api';
 import { connectAddress } from '../../nodeAddress';
 

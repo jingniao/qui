@@ -10,12 +10,19 @@ export interface CollectorStatus {persisted_loss?:CollectorLossStatus;process_id
 export interface NodeNetworkSettings {
   outboundSourceIp: string; outboundInterface: string; hostSourceIpv4: string; hostSourceIpv6: string;
 }
+/** Which connections use a configured source IP: every connection, or only those inside / outside the list. */
+export type EgressMode = '' | 'only_listed' | 'except_listed';
+/** A stored destination list. Server lists use only domains and cidrs; node lists may also reference rule sets. */
+export interface EgressList { domains: string[]; suffixes: string[]; keywords: string[]; cidrs: string[]; serviceIds: string[]; }
+export interface NodeEgressListSettings {
+  outboundSourceMode: EgressMode; outboundSourceList: EgressList; hostSourceMode: EgressMode; hostSourceList: EgressList;
+}
 // The body of PUT /api/v1/nodes/{id}: the node basics plus the outbound network.
 // The two address fields are optional because they carry meaning only when the
 // Owner changed them: a non-empty publicIp is stored as a manual value, and an
 // omitted field keeps whatever the panel holds. Network settings follow the
 // same omission semantics, so dialogs can submit only the fields they edit.
-export interface NodeSettingsInput extends Partial<NodeNetworkSettings> {
+export interface NodeSettingsInput extends Partial<NodeNetworkSettings>, Partial<NodeEgressListSettings> {
   id: string; name: string; enabled: boolean; publicIp?: string; publicIpSelected?: string; connectHost?: string; allowSubscription: boolean; maintenance: boolean;
 }
 export interface NodeLiveness {
@@ -23,7 +30,7 @@ export interface NodeLiveness {
  lastReceivedAt: string; inFlightCount: number; oldestInFlightAt: string;
  processingStage: string; processingDelayed: boolean; disconnectedAt: string;
 }
-export interface NodeView extends NodeNetworkSettings {
+export interface NodeView extends NodeNetworkSettings, NodeEgressListSettings {
  liveness?: NodeLiveness;
  persistedStatus?: NodeView['status'];
   // Display grace period from the node_offline rule, independent of notification enablement.
@@ -60,7 +67,7 @@ export interface NodeView extends NodeNetworkSettings {
   deletedAt: string;
   coreSelectionBlocked?:CoreName[];
   capabilities: { core_optional_supported?: boolean; inbound_egress_source_supported?: boolean; multi_core_supported?:boolean; cores?:CoreCapability[]; host?: HostInfo; tuningSupported?: boolean; core_name?: string; core_version?: string; singbox_user_stats?: boolean; tls_certificate_files_supported?: boolean; server_settings_contract_version?: number; server_settings_combinations?: ServerSettingsCombination[]; protocols?: { protocol: string; inbound?: boolean; outbound?: boolean; tcp?: boolean; udp?: boolean }[]; panel_catalogue_supported?: boolean; port_hop_supported?: boolean; };
-  heartbeat: { bootId?: string; defaultRouteInterface?: string; cores?:CoreStatus[]; load1?: number; load5?: number; load15?: number; processCount?: string; tcpConnections?: string; udpSockets?: string; memoryUsedBytes?: string; swapUsedBytes?: string; diskUsedBytes?: string; tuningCurrent?: Record<string,string>; traffic_source_status?:TrafficSourceStatus; collector_status?:CollectorStatus; spool_status?: { failure_code?: "queue_unavailable"|"capacity_unavailable"|"capacity_invalid"|"access_head_unavailable"|"access_head_invalid"|"traffic_head_unavailable"|"traffic_head_invalid"|"observation_timeout"|"observation_interrupted"; measured?: boolean; payload_bytes?: number; disk_bytes?: number; disk_limit?: number; database_bytes?: number; database_limit?: number; pending_batches?: number; dropped_allowed_rollups?: number; status: "ok" | "near_capacity" | "capacity_exceeded" | "unavailable"; observed_at?: { seconds?: number; nanos?: number } }; cpu_percent?: number; memory_percent?: number; disk_percent?: number; active_connections?: number; active_connections_measured?: boolean; active_connections_scope?: string; active_connections_observed_at?: { seconds?: number; nanos?: number }; upload_bytes?: number; download_bytes?: number; current_revision?: number; successful_revision?: number; core_healthy?: boolean; core_error?: 'core_unhealthy' | 'accounting_interrupted'; source_address_status?: SourceAddressStatus };
+  heartbeat: { bootId?: string; defaultRouteInterface?: string; cores?:CoreStatus[]; load1?: number; load5?: number; load15?: number; processCount?: string; tcpConnections?: string; udpSockets?: string; memoryUsedBytes?: string; swapUsedBytes?: string; diskUsedBytes?: string; tuningCurrent?: Record<string,string>; traffic_source_status?:TrafficSourceStatus; collector_status?:CollectorStatus; spool_status?: { failure_code?: "queue_unavailable"|"capacity_unavailable"|"capacity_invalid"|"access_head_unavailable"|"access_head_invalid"|"traffic_head_unavailable"|"traffic_head_invalid"|"observation_timeout"|"observation_interrupted"; measured?: boolean; payload_bytes?: number; disk_bytes?: number; disk_limit?: number; database_bytes?: number; database_limit?: number; pending_batches?: number; dropped_allowed_rollups?: number; status: "ok" | "near_capacity" | "capacity_exceeded" | "unavailable"; observed_at?: { seconds?: number; nanos?: number } }; cpu_percent?: number; memory_percent?: number; disk_percent?: number; active_connections?: number; active_connections_measured?: boolean; active_connections_scope?: string; active_connections_observed_at?: { seconds?: number; nanos?: number }; upload_bytes?: number; download_bytes?: number; current_revision?: number; successful_revision?: number; core_healthy?: boolean; core_error?: 'core_unhealthy' | 'accounting_interrupted'; source_address_status?: SourceAddressStatus; host_list_status?: HostListStatus };
 }
 // The panel publishes the release version, the gRPC port and the digest of the
 // certificate trust anchor so the register dialog can build the one-command
@@ -148,7 +155,10 @@ restartCore:(id:string,expectedRevision:number,core:CoreName|""="")=>request<Res
     name: node.name, enabled: node.enabled,
     ...(node.publicIpSelected === undefined ? {} : { publicIpSelected: node.publicIpSelected }),
     ...(node.connectHost === undefined ? {} : { connectHost: node.connectHost }),
-    allowSubscription: node.allowSubscription, maintenance: node.maintenance, outboundSourceIp: node.outboundSourceIp, outboundInterface: node.outboundInterface, hostSourceIpv4: node.hostSourceIpv4, hostSourceIpv6: node.hostSourceIpv6
+    allowSubscription: node.allowSubscription, maintenance: node.maintenance, outboundSourceIp: node.outboundSourceIp, outboundInterface: node.outboundInterface, hostSourceIpv4: node.hostSourceIpv4, hostSourceIpv6: node.hostSourceIpv6,
+    // Omitted list settings keep what the panel holds, like the other optional fields.
+    ...(node.outboundSourceMode === undefined ? {} : { outboundSourceMode: node.outboundSourceMode, outboundSourceList: node.outboundSourceList }),
+    ...(node.hostSourceMode === undefined ? {} : { hostSourceMode: node.hostSourceMode, hostSourceList: node.hostSourceList })
   }),
   revoke: (id: string) => request(`/nodes/${id}/revoke-certificate`, 'POST'),
   deletionPreview: (id: string) => request<DeletionPreview>(`/nodes/${encodeURIComponent(id)}/deletion-preview`),
@@ -255,6 +265,8 @@ export type SourceAddressKind = 'core_source' | 'host_source' | 'inbound_egress'
 export interface SourceAddressIssue { kind: SourceAddressKind; owner_id?: string; address?: string; interface?: string; }
 /** Agent report of configured outbound sources missing on the host; absent from Agents without the check. */
 export interface SourceAddressStatus { revision?: number; missing?: SourceAddressIssue[]; error?: 'source_check_failed'; }
+/** Server list domains that never resolved (pending) or failed their latest refresh (failed); absent without a server list. */
+export interface HostListStatus { revision?: number; pending?: string[]; failed?: string[]; }
 
 export interface AgentReleaseVersion {
   version: string;

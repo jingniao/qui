@@ -29,7 +29,7 @@
 2. **服务器选「除了名单里的」，名单里没写面板地址**：Agent 连面板的连接仍不得改写（面板豁免在前）。测试放在 Task 4。
 3. **首次发布时所有域名都解析失败**：发布照常成功，IP/CIDR 条目生效，心跳上报这些域名为 `pending`，面板显示「等待解析」。测试放在 Task 5。
 4. **节点 IP 正好是系统默认源地址，同时设了服务器强制出站**：节点名单没选中的核心流量仍要被服务器规则改写（按标记豁免，不按地址）。测试放在 Task 4、Task 5。
-5. **Xray 入站开了 `routeOnly` 嗅探**：经 loopback 二次路由后仍能按域名命中名单，访问记录仍归属原用户和原 Direct 出站 ID。测试放在 Task 6。
+5. **Xray 节点上，直连策略按域名匹配，名单里也写了域名**：发布前被拒绝，错误消息里写明是哪条策略，不会悄悄只生效一半。测试放在 Task 6、Task 3。
 
 ---
 
@@ -296,26 +296,28 @@ ALTER TABLE nodes ADD COLUMN host_source_list_json TEXT NOT NULL DEFAULT '{}';
 - Consumes: Task 1 的 `ListedDirectOutbounds`、`OutboundListed`、`OutboundSourceList`。
 - Produces: `func applyEgressList(doc *configDocument, state desiredstate.State, options RenderOptions) error`
 
-渲染方式：对 `ListedDirectOutbounds()` 中实际被路由引用的每个 Direct 出站 `D`：
-1. 原 `D` 改为 `loopback` 出站，`inboundTag: "D~list"`，`sniffing` 与原入站的嗅探配置一致（`destOverride` 相同，含 `routeOnly`），使二次路由能拿到域名。
-2. 新增两个 freedom 出站：
-   - `D~list~bound`：`sendThrough` 设为节点 IP，网卡、地址族策略复用 `applyOutboundNetwork`；设了服务器强制 IP 时加 `sockopt.mark = hostnet.ListEgressMark`。
-   - `D~list~plain`：不绑定。
-3. 在路由规则最前面插入：
-   - `only_listed`：`{inboundTag:["D~list"], <名单条件>} → D~list~bound`，然后 `{inboundTag:["D~list"]} → D~list~plain`。
-   - `except_listed`：命中名单的去 plain，其余去 bound。
-   - 名单条件拆成域名规则和 IP 规则两条，因为 Xray 同一条规则里多个字段是"且"的关系。原生规则集按现有 `match.rule_sets` 的渲染方式写入。
-4. 访问记录与统计：二次路由会多一行访问日志（入站标签为 `D~list`，email 相同）。解析时按 `D~list…` 前缀归并回原出站 `D`，同一连接不重复计数。若现有解析已按 email 加连接去重，只需加前缀映射。
-5. 入站出口 IP 克隆（`~egress~k`）与名单同时出现时，入站出口 IP 优先，克隆图不再套用名单（规格 5.4 第 1 条）。
+> **2026-12-01 改为规则拼接（Owner 选定方案 1）**：loopback 方案作废。原因：v26.3.27 的 loopback 不支持再嗅探，而且二次 dispatch 会让 `user>>>` 流量统计翻倍。
+
+渲染方式（作用于 `compileRouting` 产出的最终规则表）：
+1. 对每个 `sourceID` 属于 `ListedDirectOutbounds()` 的 freedom 出站 `X`（含访问记录复制出来的副本），新增克隆 `X` + 绑定后缀：带 `sendThrough`=节点 IP、网卡、地址族策略（复用 `applyOutboundNetwork`）；设了服务器强制 IP 时加 `sockopt.mark = hostnet.ListEgressMark`。克隆保留 `sourceID`，原 `X` 不绑定。标签字符须符合访问日志解析器（`internal/agent/collector/xray_line.go` 的 `tag()`）以及 `~egress~` 克隆的现有做法。
+2. 对目标为上述 `X` 的每条规则 `R`（含入站默认规则），在 `R` 之前插入：
+   - 名单有域名类条目（域名、后缀、关键字、domain 行为的原生规则集）且 `R.Domain` 为空：插入 `R ∪ {domain: 名单域名}`；
+   - 名单有 IP 类条目（CIDR、ipcidr 行为的规则集）且 `R.IP` 为空：插入 `R ∪ {ip: 名单 IP}`。
+   - 插入规则的目标：`only_listed` 指向绑定克隆，`R` 保持原目标；`except_listed` 下插入规则指向原 `X`，`R` 改指绑定克隆。
+   - 名单与 `R` 存在同类条件（名单有域名而 `R.Domain` 非空，或名单有 IP 而 `R.IP` 非空）时返回 `ErrEgressListXrayConflict`，消息中写明策略 ID。
+3. 目标为 balancer 且成员（含 fallbackTag）里有上述 `X` 的规则：克隆该 balancer，把成员 `X` 替换为绑定克隆，再按第 2 步拼接；observatory 的 subjectSelector 同步加入新成员。
+4. 入站出口 IP 克隆图（`~egress~k`）中的规则和出站不参与拼接（入站出口 IP 优先）。
+5. 冲突检测抽成共享函数 `desiredstate.EgressListXrayConflict(state State) error`（`pkg/contracts/desiredstate/egress_list.go`），按策略的 Match（Domains/Suffixes/Keywords/domain 规则集，以及 CIDRs/ipcidr 规则集）判断：目标为 Direct 类出站、或为包含 Direct 成员的出口组的已启用策略。面板在 `RequireOutboundSourceSupport` 中、节点有启用的 Xray 核心且 `OutboundListed()` 时调用它，返回 `CapabilityError{Err: ErrEgressListXrayConflict("egress_list_xray_conflict")}`，消息为「Xray 核心上，按名单选择出口 IP 不能与按同类条件匹配的直连策略「<名称>」同时使用」。
 
 - [ ] **Step 1: 写测试**
-  - `TestEgressListOnlyListedRoutes`：渲染结果包含 loopback `direct`、`direct~list~bound`（`sendThrough=192.0.2.5`）和 `direct~list~plain`，路由前两条规则的顺序和条件与上文一致。
+  - `TestEgressListOnlyListedRoutes`：默认规则之前插入了域名规则和 IP 规则，均指向绑定克隆（`sendThrough=192.0.2.5`）。
   - `TestEgressListExceptListedRoutes`
+  - `TestEgressListConflictRejected`：直连策略带域名、名单也带域名时返回 `ErrEgressListXrayConflict`。
+  - `TestEgressListBalancerClone`
   - `TestEgressListSkipsOutboundWithOwnSource`：自带 `SourceIP` 的 Direct 资源不被改写。
-  - `TestEgressListMarkWhenHostForced`：设了服务器强制 IP 时，bound 出站带 `mark`。
+  - `TestEgressListMarkWhenHostForced`：设了服务器强制 IP 时，绑定克隆带 `mark`。
   - `TestEgressListProxyOutboundUnbound`：名单模式下，代理出站没有 `sendThrough`。
-  - `TestEgressListAccessAttribution`：两行访问日志归并为一条，`outbound=direct`，user 为原用户。
-  - `TestEgressListRealCoreRouteOnlySniff`（真实核心）：入站开 `routeOnly`，经 loopback 后按域名命中名单。
+  - `TestEgressListAccessAttribution`：经绑定克隆出站的连接，访问记录归属原 Direct 出站。
   - `TestEgressListAllModeUnchanged`：全部模式的渲染结果与现有 golden 文件一致。
 - [ ] **Step 2: 实现。**
 - [ ] **Step 3: 本地 `go build ./...`、`go vet ./internal/agent/core/xray/`。**

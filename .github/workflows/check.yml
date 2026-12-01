@@ -218,7 +218,8 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-user-static binfmt-support
+          sudo apt-get install -y -qq qemu-user-binfmt
+          sudo systemctl restart systemd-binfmt
           test -e /proc/sys/fs/binfmt_misc/qemu-aarch64
       - name: Cache the qui Nginx build
         id: qui-nginx
@@ -386,7 +387,8 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-user-static binfmt-support
+          sudo apt-get install -y -qq qemu-user-binfmt
+          sudo systemctl restart systemd-binfmt
           test -e /proc/sys/fs/binfmt_misc/qemu-aarch64
       - name: Build the release archives
         run: VERSION="${GITHUB_REF_NAME#v}" OUTPUT_DIRECTORY="$RUNNER_TEMP/dist" scripts/build-release.sh

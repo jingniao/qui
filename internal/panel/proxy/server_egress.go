@@ -472,9 +472,7 @@ func (s *Service) serverEgressSnapshots(ctx context.Context, entryID string, use
 			// A target-only first deployment installs just the listener.
 			// Its drafts may contain the same global policy, which would
 			// otherwise add outbound dependencies back to the other targets.
-			state = desiredstate.Baseline(target.ID, desiredstate.NetworkOrNil(desiredstate.Network{
-				OutboundSourceIP: target.OutboundSourceIP, OutboundInterface: target.OutboundInterface, HostSourceIPv4: target.HostSourceIPv4, HostSourceIPv6: target.HostSourceIPv6,
-			}))
+			state = desiredstate.Baseline(target.ID, desiredstate.NetworkOrNil(target.Network()))
 			intent, err = []string{}, nil
 		}
 		if err != nil {

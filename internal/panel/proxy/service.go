@@ -132,7 +132,7 @@ func (s *Service) writeInbound(ctx context.Context, id string, input InboundInpu
 		return Inbound{}, err
 	}
 	if input.EgressSourceIP != "" {
-		if err := node.RequireOutboundSourceSupport(desiredstate.State{NodeID: n.ID, Inbounds: []desiredstate.Inbound{{Core: input.Core, EgressSourceIP: input.EgressSourceIP, Enabled: input.Enabled}}, Network: desiredstate.NetworkOrNil(desiredstate.Network{OutboundSourceIP: n.OutboundSourceIP, OutboundInterface: n.OutboundInterface, HostSourceIPv4: n.HostSourceIPv4, HostSourceIPv6: n.HostSourceIPv6})}, n.Capabilities, n.Name); err != nil {
+		if err := node.RequireOutboundSourceSupport(desiredstate.State{NodeID: n.ID, Inbounds: []desiredstate.Inbound{{Core: input.Core, EgressSourceIP: input.EgressSourceIP, Enabled: input.Enabled}}, Network: desiredstate.NetworkOrNil(n.Network())}, n.Capabilities, n.Name); err != nil {
 			return Inbound{}, err
 		}
 	}
@@ -363,7 +363,7 @@ func (s *Service) saveOutbound(ctx context.Context, id string, input OutboundInp
 	if err := ValidateOutboundCores(n.Capabilities, input.Protocol); err != nil {
 		return Outbound{}, err
 	}
-	sourceState := desiredstate.State{NodeID: input.NodeID, Network: desiredstate.NetworkOrNil(desiredstate.Network{OutboundSourceIP: n.OutboundSourceIP, OutboundInterface: n.OutboundInterface, HostSourceIPv4: n.HostSourceIPv4, HostSourceIPv6: n.HostSourceIPv6}), Outbounds: []desiredstate.Outbound{{ID: id, Enabled: input.Enabled, SourceIP: input.SourceIP, SourceInterface: input.SourceInterface}}}
+	sourceState := desiredstate.State{NodeID: input.NodeID, Network: desiredstate.NetworkOrNil(n.Network()), Outbounds: []desiredstate.Outbound{{ID: id, Enabled: input.Enabled, SourceIP: input.SourceIP, SourceInterface: input.SourceInterface}}}
 	if err := node.RequireOutboundSourceSupport(sourceState, n.Capabilities, n.Name); err != nil {
 		return Outbound{}, err
 	}

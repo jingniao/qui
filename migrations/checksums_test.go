@@ -14,6 +14,7 @@ import (
 // restore. Add new migrations here; never change an existing entry. The
 // checksums of the legacy files 0001-0152 live in internal/platform/db.
 var applied = map[string]string{
+	"0169_egress_lists.sql":                    "fd4846b38f3a1faa456a98cd76976176582cf8312fb4fd2df188528a48593a42",
 	"0168_nginx_core_supported.sql":            "85e24acf63c793dde0535c4586211ed41334eaea306068504f5baecac8087b56",
 	"0167_service_set_folders.sql":             "edd70dc85b4be5e7657752ec562f3c75bc8ca11577cad70776eb07360dddb0c7",
 	"0166_server_egress_groups.sql":            "850b1e0d5edc8b71e14b14597c7991b4533dbed319554a4746cfb33b3a08d1cc",

@@ -172,7 +172,7 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 	}
 	var referenced *ServiceReferencedError
 	if errors.As(err, &referenced) {
-		httpapi.ErrorDetails(w, 409, "service_set_in_use", err.Error(), map[string]any{"nodePolicies": referenced.References.NodePolicies, "clientProfiles": referenced.References.ClientProfiles})
+		httpapi.ErrorDetails(w, 409, "service_set_in_use", err.Error(), map[string]any{"nodePolicies": referenced.References.NodePolicies, "clientProfiles": referenced.References.ClientProfiles, "nodes": referenced.References.Nodes})
 		return
 	}
 	if errors.Is(err, ErrNotFound) {

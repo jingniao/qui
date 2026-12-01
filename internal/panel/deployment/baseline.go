@@ -50,7 +50,7 @@ func (h *Handler) publishBaseline(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, 409, "baseline_not_needed", "节点已有已确认的配置版本，可以直接升级。")
 		return
 	}
-	state := desiredstate.Baseline(nodeID, desiredstate.NetworkOrNil(desiredstate.Network{OutboundSourceIP: n.OutboundSourceIP, OutboundInterface: n.OutboundInterface, HostSourceIPv4: n.HostSourceIPv4, HostSourceIPv6: n.HostSourceIPv6}))
+	state := desiredstate.Baseline(nodeID, desiredstate.NetworkOrNil(n.Network()))
 	if err := state.Validate(); err != nil {
 		h.fail(w, err)
 		return

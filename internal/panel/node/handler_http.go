@@ -8,7 +8,6 @@ import (
 	"proxycontrol/internal/panel/auth"
 	"proxycontrol/internal/platform/httpapi"
 	"proxycontrol/internal/platform/pki"
-	"proxycontrol/pkg/contracts/desiredstate"
 	"strings"
 	"time"
 )
@@ -209,17 +208,21 @@ func (h *Handler) reissueEnrollment(w http.ResponseWriter, r *http.Request) {
 }
 func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Name              string  `json:"name"`
-		Enabled           *bool   `json:"enabled"`
-		AllowSubscription *bool   `json:"allowSubscription"`
-		Maintenance       *bool   `json:"maintenance"`
-		PublicIP          *string `json:"publicIp"`
-		PublicIPSelected  *string `json:"publicIpSelected"`
-		ConnectHost       *string `json:"connectHost"`
-		OutboundSourceIP  *string `json:"outboundSourceIp"`
-		OutboundInterface *string `json:"outboundInterface"`
-		HostSourceIPv4    *string `json:"hostSourceIpv4"`
-		HostSourceIPv6    *string `json:"hostSourceIpv6"`
+		Name               string            `json:"name"`
+		Enabled            *bool             `json:"enabled"`
+		AllowSubscription  *bool             `json:"allowSubscription"`
+		Maintenance        *bool             `json:"maintenance"`
+		PublicIP           *string           `json:"publicIp"`
+		PublicIPSelected   *string           `json:"publicIpSelected"`
+		ConnectHost        *string           `json:"connectHost"`
+		OutboundSourceIP   *string           `json:"outboundSourceIp"`
+		OutboundInterface  *string           `json:"outboundInterface"`
+		HostSourceIPv4     *string           `json:"hostSourceIpv4"`
+		HostSourceIPv6     *string           `json:"hostSourceIpv6"`
+		OutboundSourceMode *string           `json:"outboundSourceMode"`
+		OutboundSourceList *StoredEgressList `json:"outboundSourceList"`
+		HostSourceMode     *string           `json:"hostSourceMode"`
+		HostSourceList     *StoredEgressList `json:"hostSourceList"`
 	}
 	if err := httpapi.Decode(w, r, &body); err != nil {
 		httpapi.Error(w, 400, "invalid_request", err.Error())
@@ -241,10 +244,22 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, 400, "invalid_request", "Invalid connect host: use a domain name or an IP literal without a scheme or port")
 		return
 	}
-	settings := SettingsInput{Name: body.Name, Enabled: *body.Enabled, AllowSubscription: body.AllowSubscription, Maintenance: body.Maintenance, PublicIP: body.PublicIP, PublicIPSelected: body.PublicIPSelected, ConnectHost: body.ConnectHost, OutboundSourceIP: body.OutboundSourceIP, OutboundInterface: body.OutboundInterface, HostSourceIPv4: body.HostSourceIPv4, HostSourceIPv6: body.HostSourceIPv6}
-	if _, err := networkSettings(desiredstate.Network{}, settings); err != nil {
-		httpapi.Error(w, 400, "invalid_request", "Invalid outbound network settings")
-		return
+	settings := SettingsInput{
+		Name:               body.Name,
+		Enabled:            *body.Enabled,
+		AllowSubscription:  body.AllowSubscription,
+		Maintenance:        body.Maintenance,
+		PublicIP:           body.PublicIP,
+		PublicIPSelected:   body.PublicIPSelected,
+		ConnectHost:        body.ConnectHost,
+		OutboundSourceIP:   body.OutboundSourceIP,
+		OutboundInterface:  body.OutboundInterface,
+		HostSourceIPv4:     body.HostSourceIPv4,
+		HostSourceIPv6:     body.HostSourceIPv6,
+		OutboundSourceMode: body.OutboundSourceMode,
+		OutboundSourceList: body.OutboundSourceList,
+		HostSourceMode:     body.HostSourceMode,
+		HostSourceList:     body.HostSourceList,
 	}
 	if err := h.Repository.UpdateSettings(r.Context(), r.PathValue("id"), settings); err != nil {
 		h.fail(w, err)
@@ -410,6 +425,11 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 	}
 	if errors.Is(err, ErrNodeNotEnrolled) {
 		httpapi.Error(w, 409, "node_not_enrolled", err.Error())
+		return
+	}
+	var settingsErr *SettingsError
+	if errors.As(err, &settingsErr) {
+		httpapi.Error(w, 400, "invalid_request", settingsErr.Message)
 		return
 	}
 	if errors.Is(err, ErrSettings) {

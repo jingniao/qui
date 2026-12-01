@@ -102,7 +102,7 @@ func (s *Service) snapshotIntent(ctx context.Context, nodeID string, users Acces
 	}
 	// The node's outbound network settings travel with every published state;
 	// a node that configures none keeps the field absent.
-	state := desiredstate.Baseline(nodeID, desiredstate.NetworkOrNil(desiredstate.Network{OutboundSourceIP: n.OutboundSourceIP, OutboundInterface: n.OutboundInterface, HostSourceIPv4: n.HostSourceIPv4, HostSourceIPv6: n.HostSourceIPv6}))
+	state := desiredstate.Baseline(nodeID, desiredstate.NetworkOrNil(n.Network()))
 	credentialSeen := map[string]bool{}
 	add := func(credential desiredstate.Credential) {
 		if !credentialSeen[credential.ID] {

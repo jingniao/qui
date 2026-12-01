@@ -39,9 +39,14 @@ type NodePolicyReference struct {
 	Name    string `json:"name"`
 	Enabled bool   `json:"enabled"`
 }
+type NodeReference struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
 type ServiceReferences struct {
 	NodePolicies   []NodePolicyReference    `json:"nodePolicies"`
 	ClientProfiles []ClientProfileReference `json:"clientProfiles"`
+	Nodes          []NodeReference          `json:"nodes"`
 }
 type ServiceReferencedError struct{ References ServiceReferences }
 
@@ -399,7 +404,7 @@ func (r *Repository) SaveService(ctx context.Context, serviceID string, input Se
 	}
 	service, err := r.Service(ctx, serviceID)
 	service.References = &refs
-	if !service.Enabled && (len(refs.NodePolicies) > 0 || len(refs.ClientProfiles) > 0) {
+	if !service.Enabled && (len(refs.NodePolicies) > 0 || len(refs.ClientProfiles) > 0 || len(refs.Nodes) > 0) {
 		service.Warning = DisabledServiceWarning
 	}
 	return service, err
@@ -419,7 +424,7 @@ func (r *Repository) ServiceReferences(ctx context.Context, serviceID string) (S
 	return r.serviceReferences(ctx, tx, serviceID)
 }
 func (r *Repository) serviceReferences(ctx context.Context, tx *sql.Tx, serviceID string) (ServiceReferences, error) {
-	refs := ServiceReferences{NodePolicies: []NodePolicyReference{}, ClientProfiles: []ClientProfileReference{}}
+	refs := ServiceReferences{NodePolicies: []NodePolicyReference{}, ClientProfiles: []ClientProfileReference{}, Nodes: []NodeReference{}}
 	rows, err := tx.QueryContext(ctx, "SELECT "+columns+" FROM policies ORDER BY priority,id")
 	if err != nil {
 		return refs, err
@@ -439,6 +444,35 @@ func (r *Repository) serviceReferences(ctx context.Context, tx *sql.Tx, serviceI
 	}
 	err = rows.Err()
 	rows.Close()
+	if err != nil {
+		return refs, err
+	}
+	nodeRows, err := tx.QueryContext(ctx, "SELECT id,name,outbound_source_list_json FROM nodes WHERE coalesce(deleted_at,'')='' ORDER BY created_at,id")
+	if err != nil {
+		return refs, err
+	}
+	for nodeRows.Next() {
+		var nodeID, nodeName, listJSON string
+		if err := nodeRows.Scan(&nodeID, &nodeName, &listJSON); err != nil {
+			nodeRows.Close()
+			return refs, err
+		}
+		var list struct {
+			ServiceIDs []string `json:"serviceIds"`
+		}
+		if err := json.Unmarshal([]byte(listJSON), &list); err != nil {
+			nodeRows.Close()
+			return refs, err
+		}
+		for _, id := range list.ServiceIDs {
+			if id == serviceID {
+				refs.Nodes = append(refs.Nodes, NodeReference{ID: nodeID, Name: nodeName})
+				break
+			}
+		}
+	}
+	err = nodeRows.Err()
+	nodeRows.Close()
 	if err != nil {
 		return refs, err
 	}
@@ -463,7 +497,7 @@ func (r *Repository) DeleteService(ctx context.Context, serviceID string) error 
 	if err != nil {
 		return err
 	}
-	if len(refs.NodePolicies) > 0 || len(refs.ClientProfiles) > 0 {
+	if len(refs.NodePolicies) > 0 || len(refs.ClientProfiles) > 0 || len(refs.Nodes) > 0 {
 		return &ServiceReferencedError{References: refs}
 	}
 	// Concurrent profile saves validate through a separate module read and can race with deletion.

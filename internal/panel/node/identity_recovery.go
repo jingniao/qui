@@ -103,13 +103,22 @@ func (r *Repository) IssueRecovery(ctx context.Context, nodeID, owner string, tt
 	}
 	defer tx.Rollback()
 	var n Node
+	var outboundMode, outboundListJSON, hostMode, hostListJSON string
 	var caps, hb string
 	var fingerprint, addrsJSON, tags string
-	err = tx.QueryRowContext(ctx, "SELECT "+columns+",coalesce((SELECT fingerprint FROM node_identities WHERE node_id=nodes.id),'') FROM nodes WHERE id=?", nodeID).Scan(&n.ID, &n.Name, &n.Status, &n.Enabled, &n.Hostname, &n.OS, &n.AgentVersion, &n.PublicIP, &n.OutboundSourceIP, &n.OutboundInterface, &n.HostSourceIPv4, &n.HostSourceIPv6, &n.LastHeartbeat, &n.LastSequence, &caps, &hb, &n.CreatedAt, &n.AllowSubscription, &n.Maintenance, &n.DeletedAt, &n.PublicIPManual, &n.ConnectHost, &addrsJSON, &n.PublicIPSelected, &n.AgentUpdateSupported, &tags, &n.GostCoreSupported, &n.NginxCoreSupported, &n.RelayCleanupPending, &n.RelayCleanupCode, &n.OfflineAfterSeconds, &n.AgentSystemUpdateSupported, &n.AgentSystemUpdateError, &n.AgentBootstrapVersion, &fingerprint)
+	err = tx.QueryRowContext(ctx, "SELECT "+columns+",coalesce((SELECT fingerprint FROM node_identities WHERE node_id=nodes.id),'') FROM nodes WHERE id=?", nodeID).Scan(&n.ID, &n.Name, &n.Status, &n.Enabled, &n.Hostname, &n.OS, &n.AgentVersion, &n.PublicIP, &n.OutboundSourceIP, &n.OutboundInterface, &n.HostSourceIPv4, &n.HostSourceIPv6, &outboundMode, &outboundListJSON, &hostMode, &hostListJSON, &n.LastHeartbeat, &n.LastSequence, &caps, &hb, &n.CreatedAt, &n.AllowSubscription, &n.Maintenance, &n.DeletedAt, &n.PublicIPManual, &n.ConnectHost, &addrsJSON, &n.PublicIPSelected, &n.AgentUpdateSupported, &tags, &n.GostCoreSupported, &n.NginxCoreSupported, &n.RelayCleanupPending, &n.RelayCleanupCode, &n.OfflineAfterSeconds, &n.AgentSystemUpdateSupported, &n.AgentSystemUpdateError, &n.AgentBootstrapVersion, &fingerprint)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Node{}, "", expires, ErrNotFound
 	}
 	if err != nil {
+		return Node{}, "", expires, err
+	}
+	n.OutboundSourceMode = dbToEgressMode(outboundMode)
+	if n.OutboundSourceList, err = decodeStoredEgressList(outboundListJSON); err != nil {
+		return Node{}, "", expires, err
+	}
+	n.HostSourceMode = dbToEgressMode(hostMode)
+	if n.HostSourceList, err = decodeStoredEgressList(hostListJSON); err != nil {
 		return Node{}, "", expires, err
 	}
 	if n.Tags, err = DecodeTags(tags); err != nil {

@@ -18,6 +18,7 @@ import (
 	"proxycontrol/internal/panel/geoip"
 	"proxycontrol/internal/platform/vault"
 	pb "proxycontrol/pkg/contracts/agentpb"
+	"proxycontrol/pkg/contracts/desiredstate"
 )
 
 var ErrToken = errors.New("invalid, expired or consumed enrollment token")
@@ -34,6 +35,95 @@ const (
 	sqliteConstraint           = 19
 	sqliteConstraintForeignKey = 787
 )
+
+// StoredEgressList is the panel's stored representation of a node or host
+// egress destination list. Unlike desiredstate.EgressList, it records
+// referenced service set IDs rather than expanded native rule sets.
+type StoredEgressList struct {
+	Domains    []string `json:"domains"`
+	Suffixes   []string `json:"suffixes"`
+	Keywords   []string `json:"keywords"`
+	CIDRs      []string `json:"cidrs"`
+	ServiceIDs []string `json:"serviceIds"`
+}
+
+func emptyStoredEgressList() StoredEgressList {
+	return StoredEgressList{
+		Domains:    []string{},
+		Suffixes:   []string{},
+		Keywords:   []string{},
+		CIDRs:      []string{},
+		ServiceIDs: []string{},
+	}
+}
+
+func (l StoredEgressList) normalized() StoredEgressList {
+	if l.Domains == nil {
+		l.Domains = []string{}
+	}
+	if l.Suffixes == nil {
+		l.Suffixes = []string{}
+	}
+	if l.Keywords == nil {
+		l.Keywords = []string{}
+	}
+	if l.CIDRs == nil {
+		l.CIDRs = []string{}
+	}
+	if l.ServiceIDs == nil {
+		l.ServiceIDs = []string{}
+	}
+	return l
+}
+
+func cloneStrings(values []string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	return append([]string(nil), values...)
+}
+
+func (l StoredEgressList) desired() *desiredstate.EgressList {
+	return &desiredstate.EgressList{
+		Domains:  cloneStrings(l.Domains),
+		Suffixes: cloneStrings(l.Suffixes),
+		Keywords: cloneStrings(l.Keywords),
+		CIDRs:    cloneStrings(l.CIDRs),
+	}
+}
+
+func decodeStoredEgressList(raw string) (StoredEgressList, error) {
+	var list StoredEgressList
+	if err := json.Unmarshal([]byte(raw), &list); err != nil {
+		return StoredEgressList{}, err
+	}
+	return list.normalized(), nil
+}
+
+func encodeStoredEgressList(mode string, list StoredEgressList) (string, error) {
+	if mode == desiredstate.EgressModeAll {
+		return "{}", nil
+	}
+	data, err := json.Marshal(list.normalized())
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+func dbToEgressMode(raw string) string {
+	if raw == "all" {
+		return desiredstate.EgressModeAll
+	}
+	return raw
+}
+
+func egressModeToDB(mode string) string {
+	if mode == desiredstate.EgressModeAll {
+		return "all"
+	}
+	return mode
+}
 
 type Repository struct {
 	RecoveryUpdates interface {
@@ -78,13 +168,17 @@ type Node struct {
 	// CountryCode is the ISO 3166-1 alpha-2 country of PublicIP from the
 	// embedded offline table (internal/panel/geoip), "" when unknown. Derived on
 	// read, never stored.
-	CountryCode       string `json:"countryCode"`
-	ConnectHost       string `json:"connectHost"`
-	OutboundSourceIP  string `json:"outboundSourceIp"`
-	OutboundInterface string `json:"outboundInterface"`
-	HostSourceIPv4    string `json:"hostSourceIpv4"`
-	HostSourceIPv6    string `json:"hostSourceIpv6"`
-	LastHeartbeat     string `json:"lastHeartbeat"`
+	CountryCode        string           `json:"countryCode"`
+	ConnectHost        string           `json:"connectHost"`
+	OutboundSourceIP   string           `json:"outboundSourceIp"`
+	OutboundInterface  string           `json:"outboundInterface"`
+	HostSourceIPv4     string           `json:"hostSourceIpv4"`
+	HostSourceIPv6     string           `json:"hostSourceIpv6"`
+	OutboundSourceMode string           `json:"outboundSourceMode"`
+	OutboundSourceList StoredEgressList `json:"outboundSourceList"`
+	HostSourceMode     string           `json:"hostSourceMode"`
+	HostSourceList     StoredEgressList `json:"hostSourceList"`
+	LastHeartbeat      string           `json:"lastHeartbeat"`
 	// OfflineAfterSeconds controls display only; control availability stays independent.
 	OfflineAfterSeconds        int              `json:"offlineAfterSeconds"`
 	LastSequence               uint64           `json:"lastSequence"`
@@ -102,6 +196,28 @@ type Node struct {
 	// NginxCoreSupported is Hello.nginx_core_supported: the Agent can install the
 	// Nginx Reality SNI guard core.
 	NginxCoreSupported bool `json:"nginxCoreSupported"`
+}
+
+// Network converts the node's stored outbound network settings to the desired
+// state shape without expanding service set references. In list mode the list
+// pointer is non-nil even when a node list only references service sets; in
+// all-traffic mode the list pointer is nil.
+func (n Node) Network() desiredstate.Network {
+	network := desiredstate.Network{
+		OutboundSourceIP:   n.OutboundSourceIP,
+		OutboundInterface:  n.OutboundInterface,
+		HostSourceIPv4:     n.HostSourceIPv4,
+		HostSourceIPv6:     n.HostSourceIPv6,
+		OutboundSourceMode: n.OutboundSourceMode,
+		HostSourceMode:     n.HostSourceMode,
+	}
+	if network.OutboundListed() {
+		network.OutboundSourceList = n.OutboundSourceList.desired()
+	}
+	if network.HostListed() {
+		network.HostSourceList = n.HostSourceList.desired()
+	}
+	return network
 }
 
 func timestamp(value time.Time) string { return value.UTC().Format("2006-01-02T15:04:05.000000000Z") }
@@ -138,7 +254,7 @@ func (r *Repository) CreateEnrollment(ctx context.Context, name string, args ...
 	}
 	now := time.Now().UTC()
 	expires := now.Add(duration)
-	n := Node{ID: id, Name: name, Status: "pending", Enabled: true, AllowSubscription: true, CreatedAt: timestamp(now), ConnectHost: connectHost}
+	n := Node{ID: id, Name: name, Status: "pending", Enabled: true, AllowSubscription: true, CreatedAt: timestamp(now), ConnectHost: connectHost, OutboundSourceList: emptyStoredEgressList(), HostSourceList: emptyStoredEgressList()}
 	tx, err := r.Database.BeginTx(ctx, nil)
 	if err != nil {
 		return Node{}, "", expires, err
@@ -441,7 +557,7 @@ func (r *Repository) Revoke(ctx context.Context, id string) error {
 	return nil
 }
 
-const columns = "id,name,status,enabled,hostname,operating_system,agent_version,public_ip,outbound_source_ip,outbound_interface,host_source_ipv4,host_source_ipv6,last_heartbeat,last_sequence,capabilities_json,heartbeat_json,created_at,allow_subscription,maintenance,coalesce(deleted_at,''),public_ip_manual,connect_host,public_addresses_json,public_ip_selected,coalesce((SELECT agent_supported FROM node_update_capabilities WHERE node_id=nodes.id),0),coalesce((SELECT tags_json FROM node_meta WHERE node_id=nodes.id),'[]'),gost_core_supported,nginx_core_supported,EXISTS(SELECT 1 FROM relay_cleanup_nodes WHERE node_id=nodes.id),coalesce((SELECT last_code FROM relay_cleanup_nodes WHERE node_id=nodes.id),''),(SELECT duration_minutes*60 FROM notification_rules WHERE kind='node_offline'),coalesce((SELECT agent_system_supported FROM node_update_capabilities WHERE node_id=nodes.id),0),coalesce((SELECT agent_system_error FROM node_update_capabilities WHERE node_id=nodes.id),''),coalesce((SELECT agent_bootstrap_version FROM node_update_capabilities WHERE node_id=nodes.id),'')"
+const columns = "id,name,status,enabled,hostname,operating_system,agent_version,public_ip,outbound_source_ip,outbound_interface,host_source_ipv4,host_source_ipv6,outbound_source_mode,outbound_source_list_json,host_source_mode,host_source_list_json,last_heartbeat,last_sequence,capabilities_json,heartbeat_json,created_at,allow_subscription,maintenance,coalesce(deleted_at,''),public_ip_manual,connect_host,public_addresses_json,public_ip_selected,coalesce((SELECT agent_supported FROM node_update_capabilities WHERE node_id=nodes.id),0),coalesce((SELECT tags_json FROM node_meta WHERE node_id=nodes.id),'[]'),gost_core_supported,nginx_core_supported,EXISTS(SELECT 1 FROM relay_cleanup_nodes WHERE node_id=nodes.id),coalesce((SELECT last_code FROM relay_cleanup_nodes WHERE node_id=nodes.id),''),(SELECT duration_minutes*60 FROM notification_rules WHERE kind='node_offline'),coalesce((SELECT agent_system_supported FROM node_update_capabilities WHERE node_id=nodes.id),0),coalesce((SELECT agent_system_error FROM node_update_capabilities WHERE node_id=nodes.id),''),coalesce((SELECT agent_bootstrap_version FROM node_update_capabilities WHERE node_id=nodes.id),'')"
 
 type scanner interface{ Scan(...any) error }
 
@@ -451,9 +567,18 @@ var storedJSON = protojson.UnmarshalOptions{DiscardUnknown: true}
 
 func scan(row scanner) (Node, error) {
 	n := Node{Capabilities: &pb.Capabilities{}, Heartbeat: &pb.Heartbeat{}, PublicAddresses: []PublicAddress{}}
+	var outboundMode, outboundListJSON, hostMode, hostListJSON string
 	var capabilities, heartbeat, addrsJSON, tags string
-	err := row.Scan(&n.ID, &n.Name, &n.Status, &n.Enabled, &n.Hostname, &n.OS, &n.AgentVersion, &n.PublicIP, &n.OutboundSourceIP, &n.OutboundInterface, &n.HostSourceIPv4, &n.HostSourceIPv6, &n.LastHeartbeat, &n.LastSequence, &capabilities, &heartbeat, &n.CreatedAt, &n.AllowSubscription, &n.Maintenance, &n.DeletedAt, &n.PublicIPManual, &n.ConnectHost, &addrsJSON, &n.PublicIPSelected, &n.AgentUpdateSupported, &tags, &n.GostCoreSupported, &n.NginxCoreSupported, &n.RelayCleanupPending, &n.RelayCleanupCode, &n.OfflineAfterSeconds, &n.AgentSystemUpdateSupported, &n.AgentSystemUpdateError, &n.AgentBootstrapVersion)
+	err := row.Scan(&n.ID, &n.Name, &n.Status, &n.Enabled, &n.Hostname, &n.OS, &n.AgentVersion, &n.PublicIP, &n.OutboundSourceIP, &n.OutboundInterface, &n.HostSourceIPv4, &n.HostSourceIPv6, &outboundMode, &outboundListJSON, &hostMode, &hostListJSON, &n.LastHeartbeat, &n.LastSequence, &capabilities, &heartbeat, &n.CreatedAt, &n.AllowSubscription, &n.Maintenance, &n.DeletedAt, &n.PublicIPManual, &n.ConnectHost, &addrsJSON, &n.PublicIPSelected, &n.AgentUpdateSupported, &tags, &n.GostCoreSupported, &n.NginxCoreSupported, &n.RelayCleanupPending, &n.RelayCleanupCode, &n.OfflineAfterSeconds, &n.AgentSystemUpdateSupported, &n.AgentSystemUpdateError, &n.AgentBootstrapVersion)
 	if err != nil {
+		return n, err
+	}
+	n.OutboundSourceMode = dbToEgressMode(outboundMode)
+	if n.OutboundSourceList, err = decodeStoredEgressList(outboundListJSON); err != nil {
+		return n, err
+	}
+	n.HostSourceMode = dbToEgressMode(hostMode)
+	if n.HostSourceList, err = decodeStoredEgressList(hostListJSON); err != nil {
 		return n, err
 	}
 	// The list must not fail on one bad row; the database CHECK and backup

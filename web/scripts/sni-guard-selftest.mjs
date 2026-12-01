@@ -57,3 +57,11 @@ assert.deepEqual(lines, [
 ]);
 assert.deepEqual(summary.guardTargetLines({ heartbeat: { cores: [{ name: 'xray', healthy: true }] } }), []);
 console.log('PASS SNI_GUARD_STATUS: guard routes show latency, failures show the last error');
+
+// The web installs exactly the Nginx this panel builds: its pinned version must
+// match release.QuiNginxVersion in Go.
+const goVersion = readFileSync(new URL('../../pkg/contracts/release/core_source.go', import.meta.url), 'utf8').match(/const QuiNginxVersion = "([^"]+)"/)?.[1];
+const webVersion = readFileSync(new URL('../src/modules/system/coreReleases.ts', import.meta.url), 'utf8').match(/export const QUI_NGINX_VERSION = '([^']+)'/)?.[1];
+assert.ok(goVersion, 'QuiNginxVersion not found in core_source.go');
+assert.equal(webVersion, goVersion, 'QUI_NGINX_VERSION must equal release.QuiNginxVersion');
+console.log(`PASS SNI_GUARD_NGINX_VERSION: web installs Nginx ${webVersion}, the version the panel builds`);

@@ -37,6 +37,15 @@ func TestRenderMapsWhitelistOnly(t *testing.T) {
 	if _, err := RenderConfig(routes, 0, "/run/agent/nginx", testResolvConf); err == nil {
 		t.Fatal("rendered a guard without a port")
 	}
+	// A server name spelled like a map parameter is escaped, so it stays a
+	// whitelist entry and the reject route stays the default.
+	data, err = RenderConfig([]desiredstate.GuardRoute{{ServerName: "default", Target: "a.example.com:443"}}, 40001, "/run/agent/nginx", testResolvConf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config := string(data); !strings.Contains(config, "        \\default a.example.com:443;\n") || !strings.Contains(config, "        default unix:/run/agent/nginx/reject.sock;\n") {
+		t.Fatalf("map keyword not escaped:\n%s", config)
+	}
 }
 
 func TestRenderResolverFromResolvConf(t *testing.T) {
@@ -68,7 +77,7 @@ func TestRenderDisablesAccessLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := string(data)
-	for _, want := range []string{"access_log off;", "daemon off;", "master_process off;", "pid /run/agent/nginx/nginx.pid;", "error_log stderr"} {
+	for _, want := range []string{"access_log off;", "daemon off;", "master_process off;", "pid /run/agent/nginx/nginx.pid;", "error_log stderr crit;"} {
 		if !strings.Contains(config, want) {
 			t.Fatalf("config lacks %q:\n%s", want, config)
 		}

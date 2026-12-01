@@ -49,6 +49,13 @@ const (
 // master_process is off: the Agent supervises, stops and hands over exactly one
 // child process. With a master and workers, killing the tracked pid would leave
 // workers holding the listener.
+//
+// error_log is crit: at error or warn, every connection the guard cannot pass on
+// (target refused, timed out or unresolved) adds a line, and the file is only
+// cleared when the guard starts, so an outage or a client hammering a
+// whitelisted name would grow it without bound. Those failures are measured by
+// the upstream probe and alerted by the panel instead; startup failures (emerg)
+// and resource exhaustion (crit, alert) are still written.
 func RenderConfig(routes []desiredstate.GuardRoute, port int, runtimeDir string, resolvConf []byte) ([]byte, error) {
 	if len(routes) == 0 {
 		return nil, errors.New("nginx guard requires at least one route")
@@ -67,19 +74,32 @@ func RenderConfig(routes []desiredstate.GuardRoute, port int, runtimeDir string,
 	b.WriteString("# Rendered by proxy-agent: Reality SNI guard. Do not edit.\n")
 	b.WriteString("daemon off;\nmaster_process off;\n")
 	fmt.Fprintf(&b, "pid %s;\n", path.Join(runtimeDir, PIDFile))
-	b.WriteString("error_log stderr warn;\n")
+	b.WriteString("error_log stderr crit;\n")
 	b.WriteString("events {\n    worker_connections 4096;\n}\n")
 	b.WriteString("stream {\n    access_log off;\n")
 	fmt.Fprintf(&b, "    resolver %s valid=60s;\n", strings.Join(resolvers, " "))
 	b.WriteString("    resolver_timeout 5s;\n    preread_buffer_size 16k;\n    preread_timeout 5s;\n    proxy_connect_timeout 5s;\n")
 	b.WriteString("    map $ssl_preread_server_name $guard_upstream {\n")
 	for _, route := range routes {
-		fmt.Fprintf(&b, "        %s %s;\n", route.ServerName, route.Target)
+		fmt.Fprintf(&b, "        %s %s;\n", mapKey(route.ServerName), route.Target)
 	}
 	fmt.Fprintf(&b, "        default unix:%s;\n    }\n", path.Join(runtimeDir, RejectSocket))
 	fmt.Fprintf(&b, "    server {\n        listen 127.0.0.1:%d;\n        ssl_preread on;\n        proxy_pass $guard_upstream;\n    }\n", port)
 	fmt.Fprintf(&b, "    server {\n        listen unix:%s ssl;\n        ssl_reject_handshake on;\n    }\n}\n", path.Join(runtimeDir, RejectSocket))
 	return []byte(b.String()), nil
+}
+
+// mapKeywords are the parameter names of an Nginx map block. A source value
+// spelled like one of them must start with a backslash, or Nginx reads it as
+// that parameter (a server name "default" would replace the reject route).
+var mapKeywords = map[string]bool{"default": true, "hostnames": true, "include": true, "volatile": true}
+
+// mapKey is the map source value of one whitelisted server name.
+func mapKey(name string) string {
+	if mapKeywords[name] {
+		return `\` + name
+	}
+	return name
 }
 
 // parseResolvers reads the nameserver lines of resolv.conf in Nginx's resolver

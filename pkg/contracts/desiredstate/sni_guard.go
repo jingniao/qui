@@ -34,8 +34,9 @@ func (in Inbound) guarded() bool {
 }
 
 // GuardRoutes returns the guard whitelist of this state: one route per server
-// name of every enabled guarded Reality inbound, sorted by name. Validate has
-// already refused one name with two targets, so duplicates are identical.
+// name of every enabled guarded Reality inbound, lower-cased and sorted. Nginx
+// matches the SNI case-insensitively, so names differing only in case are one
+// route; Validate has already refused such a name with two targets.
 func (s State) GuardRoutes() []GuardRoute {
 	targets := map[string]string{}
 	for _, in := range s.Inbounds {
@@ -43,7 +44,7 @@ func (s State) GuardRoutes() []GuardRoute {
 			continue
 		}
 		for _, name := range in.Settings.Reality.ServerNames {
-			targets[name] = in.Settings.Reality.HandshakeTarget
+			targets[strings.ToLower(name)] = in.Settings.Reality.HandshakeTarget
 		}
 	}
 	routes := make([]GuardRoute, 0, len(targets))
@@ -73,7 +74,7 @@ func (s State) WithGuardTarget(target string) State {
 // validateGuardRoutes refuses one server name mapped to two targets by guarded
 // inbounds, enabled or not: a disabled one would otherwise fail only when it is
 // enabled again. Unguarded inbounds keep dialing their own target and do not
-// take part.
+// take part. Names are compared lower-cased, as the guard matches them.
 func (s State) validateGuardRoutes() error {
 	targets := map[string]string{}
 	for _, in := range s.Inbounds {
@@ -81,7 +82,8 @@ func (s State) validateGuardRoutes() error {
 			continue
 		}
 		for _, name := range in.Settings.Reality.ServerNames {
-			if existing, ok := targets[name]; ok && existing != in.Settings.Reality.HandshakeTarget {
+			name = strings.ToLower(name)
+			if existing, ok := targets[name]; ok && !strings.EqualFold(existing, in.Settings.Reality.HandshakeTarget) {
 				return ErrSNIGuardConflict
 			}
 			targets[name] = in.Settings.Reality.HandshakeTarget

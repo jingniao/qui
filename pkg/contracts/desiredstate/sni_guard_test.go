@@ -84,6 +84,25 @@ func TestValidateRejectsGuardConflict(t *testing.T) {
 	if got := s.GuardRoutes(); len(got) != 1 {
 		t.Fatalf("duplicate route not merged: %+v", got)
 	}
+	// Nginx matches the SNI case-insensitively: a name differing only in case
+	// is the same route and may not point elsewhere.
+	s = guardState(
+		guardInbound(t, "a", 8443, "x.example.com", "x.example.com:443", true),
+		guardInbound(t, "b", 8444, "X.Example.com", "y.example.com:443", true),
+	)
+	if err := s.Validate(); !errors.Is(err, ErrSNIGuardConflict) {
+		t.Fatalf("Validate() = %v, want %v for a name differing in case", err, ErrSNIGuardConflict)
+	}
+	s = guardState(
+		guardInbound(t, "a", 8443, "x.example.com", "x.example.com:443", true),
+		guardInbound(t, "b", 8444, "X.Example.com", "X.example.com:443", true),
+	)
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.GuardRoutes(); len(got) != 1 || got[0].ServerName != "x.example.com" {
+		t.Fatalf("names differing in case not merged into one lower-case route: %+v", got)
+	}
 }
 
 func TestValidateRejectsGuardSharedDomain(t *testing.T) {

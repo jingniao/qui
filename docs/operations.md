@@ -397,7 +397,7 @@ systemctl start proxy-panel.service
 
 ## 20.1 Nginx 守卫运维与排障
 
-- **定位**：Reality 防偷流量守卫，qui 静态构建（`/usr/local/lib/proxy-agent/nginx`），配置 `<DataDirectory>/runtime/nginx/nginx.conf`（Agent 生成，勿手改），错误日志 `runtime/nginx/error.log`，不写访问日志。只在存在启用 `sni_guard` 的 Reality 入站时运行；只监听 `127.0.0.1` 的 Agent 私有端口。
+- **定位**：Reality 防偷流量守卫，qui 静态构建（`/usr/local/lib/proxy-agent/nginx`），配置 `<DataDirectory>/runtime/nginx/nginx.conf`（Agent 生成，勿手改），错误日志 `runtime/nginx/error.log` 只记 crit 及以上（启动失败、资源耗尽），不写访问日志；单个连接转发失败不进日志，由每分钟一次的握手目标探测上报面板并告警。只在存在启用 `sni_guard` 的 Reality 入站时运行；只监听 `127.0.0.1` 的 Agent 私有端口。
 - **查看状态**：服务器详情「协议能力」显示每条路由「域名 → 握手目标：延迟」，失败时显示最近错误。发布预览（修订差异）列出守卫放行的域名与目标。
 - **守卫故障**（进程退出、端口不通、随机 SNI 没被拒绝）：判为核心不健康，Supervisor 自动拉起并走核心告警；此时该入站的新连接无法握手。
 - **握手目标故障**：只上报与告警（连续 3 次失败发「Reality 握手目标异常」，恢复后再失败才再发），不重启守卫、不影响发布。先在节点上 `curl -sv --resolve` 或 `openssl s_client -connect <目标> -servername <域名>` 确认目标可达。

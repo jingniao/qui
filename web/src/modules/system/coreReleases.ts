@@ -120,13 +120,19 @@ export function pickAsset(item: CoreRelease | undefined, node: NodeView | null |
 }
 
 
-// The qui Nginx guard of the newest qui release that has an archive and a
-// SHA256SUMS digest for this server; there is no manual choice for it.
+// QUI_NGINX_VERSION is the Nginx this panel builds and ships
+// (release.QuiNginxVersion in Go); bump both together.
+export const QUI_NGINX_VERSION = '1.30.8';
+
+// The qui Nginx guard of the newest qui release that carries this panel's
+// Nginx build and has an archive and a SHA256SUMS digest for this server; a
+// release with another Nginx is never picked, and there is no manual choice.
 export async function nginxInstallRelease(node: NodeView) {
   const list = await coreReleasesAPI.list('nginx', 'qui');
   for (const item of list.items) {
+    if (item.version !== QUI_NGINX_VERSION) continue;
     const fields = coreReleaseFields(item, node);
     if (fields.url && fields.sha256) return fields;
   }
-  throw new Error('没有适用于该服务器的 Nginx 发布资产或摘要');
+  throw new Error(`没有适用于该服务器的 Nginx ${QUI_NGINX_VERSION} 发布资产或摘要`);
 }

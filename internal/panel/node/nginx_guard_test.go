@@ -59,6 +59,24 @@ func TestGuardTargetAlertOncePerFailureEpisode(t *testing.T) {
 	if messages := beat(4); len(messages) != 0 {
 		t.Fatalf("ongoing episode alerted again: %v", messages)
 	}
+	// A guard restart reports no targets for a moment, and an Agent restart
+	// lists only the routes probed so far: neither ends the episode.
+	if messages := alerts.Observe("node-a", []*pb.CoreStatus{{Name: "nginx", Healthy: true}}); len(messages) != 0 {
+		t.Fatal(messages)
+	}
+	if messages := alerts.Observe("node-a", []*pb.CoreStatus{{Name: "nginx", Healthy: true, GuardTargets: []*pb.GuardTargetStatus{{ServerName: "other.example.com", Target: "other.example.com:443"}}}}); len(messages) != 0 {
+		t.Fatal(messages)
+	}
+	if messages := beat(5); len(messages) != 0 {
+		t.Fatalf("episode restarted by a guard or Agent restart: %v", messages)
+	}
+	// A node without the Nginx core has no guard: a later failure is new.
+	if messages := alerts.Observe("node-a", []*pb.CoreStatus{{Name: "xray", Healthy: true}}); len(messages) != 0 {
+		t.Fatal(messages)
+	}
+	if messages := beat(3); len(messages) != 1 {
+		t.Fatalf("failure after the guard was removed: %v", messages)
+	}
 }
 
 func containsAll(text string, parts ...string) bool {

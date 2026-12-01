@@ -2,6 +2,7 @@ package node
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 
 	pb "proxycontrol/pkg/contracts/agentpb"
@@ -14,8 +15,13 @@ const GuardTargetAlertThreshold = 3
 
 // GuardTargetAlerts turns the Nginx guard's upstream probe reports into one alert
 // per failure episode: a route alerts when its consecutive failures reach the
-// threshold, and again only after a successful probe reset it. The state lives
-// in memory; a panel restart may repeat one alert for an ongoing episode.
+// threshold, and again only after a successful probe of that route ended the
+// episode, or the node stopped reporting an Nginx core at all.
+//
+// A route missing from one report does not end its episode: the report is empty
+// while the guard restarts, and right after an Agent restart only the routes
+// probed so far are listed. The state lives in memory; a panel restart may
+// repeat one alert for an ongoing episode.
 type GuardTargetAlerts struct {
 	mu      sync.Mutex
 	alerted map[string]bool
@@ -29,15 +35,16 @@ func (g *GuardTargetAlerts) Observe(nodeID string, cores []*pb.CoreStatus) []str
 	if g.alerted == nil {
 		g.alerted = map[string]bool{}
 	}
-	current := map[string]bool{}
+	prefix := nodeID + "\x00"
+	reported := false
 	var messages []string
 	for _, status := range cores {
 		if status.GetName() != desiredstate.CoreNginx {
 			continue
 		}
+		reported = true
 		for _, target := range status.GuardTargets {
-			key := nodeID + "\x00" + target.ServerName + "\x00" + target.Target
-			current[key] = true
+			key := prefix + target.ServerName + "\x00" + target.Target
 			switch {
 			case target.ConsecutiveFailures == 0:
 				delete(g.alerted, key)
@@ -47,11 +54,11 @@ func (g *GuardTargetAlerts) Observe(nodeID string, cores []*pb.CoreStatus) []str
 			}
 		}
 	}
-	// A route that left the whitelist starts a fresh episode if it returns.
-	prefix := nodeID + "\x00"
-	for key := range g.alerted {
-		if len(key) > len(prefix) && key[:len(prefix)] == prefix && !current[key] {
-			delete(g.alerted, key)
+	if !reported {
+		for key := range g.alerted {
+			if strings.HasPrefix(key, prefix) {
+				delete(g.alerted, key)
+			}
 		}
 	}
 	return messages

@@ -128,9 +128,14 @@ func waitFor(t *testing.T, what string, condition func() bool) {
 
 func TestRealGuardForwardsWhitelistedAndRejectsOthers(t *testing.T) {
 	site := tlsSite(t, "127.0.0.1:0")
-	_, port := startGuard(t, []desiredstate.GuardRoute{{ServerName: "ok.test", Target: site}}, 0)
+	// "default" is also a map parameter name; escaped, it is one more
+	// whitelisted name and the reject listener stays the default route.
+	_, port := startGuard(t, []desiredstate.GuardRoute{{ServerName: "default", Target: site}, {ServerName: "ok.test", Target: site}}, 0)
 	if err := handshake(port, "ok.test"); err != nil {
 		t.Fatalf("whitelisted SNI was not passed through: %v", err)
+	}
+	if err := handshake(port, "default"); err != nil {
+		t.Fatalf("whitelisted SNI spelled like a map parameter was not passed through: %v", err)
 	}
 	// A refused name gets a TLS alert, not a silent close after the ClientHello.
 	err := handshake(port, "bad.test")

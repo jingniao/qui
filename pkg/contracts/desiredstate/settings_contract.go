@@ -83,6 +83,7 @@ func (c SettingsCombination) Valid() bool {
 type CoreSettingsCapability struct {
 	InboundEgressSourceSupported bool                  `json:"inbound_egress_source_supported,omitempty"`
 	OutboundSourceSupported      bool                  `json:"outbound_source_supported,omitempty"`
+	EgressListSupported          bool                  `json:"egress_list_supported,omitempty"`
 	Core                         string                `json:"core"`
 	Version                      uint32                `json:"settings_contract_version"`
 	Combinations                 []SettingsCombination `json:"combinations,omitempty"`

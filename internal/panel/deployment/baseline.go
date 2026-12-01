@@ -4,6 +4,8 @@ import (
 	"net/http"
 
 	"proxycontrol/internal/panel/auth"
+	"proxycontrol/internal/panel/node"
+	"proxycontrol/internal/panel/proxy"
 	"proxycontrol/internal/platform/httpapi"
 	"proxycontrol/pkg/contracts/desiredstate"
 )
@@ -50,8 +52,17 @@ func (h *Handler) publishBaseline(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, 409, "baseline_not_needed", "节点已有已确认的配置版本，可以直接升级。")
 		return
 	}
-	state := desiredstate.Baseline(nodeID, desiredstate.NetworkOrNil(n.Network()))
+	network, err := proxy.ResolveNodeNetwork(r.Context(), h.Networks, n)
+	if err != nil {
+		h.fail(w, &apiFailure{Status: 400, Code: "invalid_request", Message: err.Error()})
+		return
+	}
+	state := desiredstate.Baseline(nodeID, network)
 	if err := state.Validate(); err != nil {
+		h.fail(w, err)
+		return
+	}
+	if err := node.RequireOutboundSourceSupport(state, n.Capabilities, n.Name); err != nil {
 		h.fail(w, err)
 		return
 	}

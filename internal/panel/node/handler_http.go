@@ -8,6 +8,7 @@ import (
 	"proxycontrol/internal/panel/auth"
 	"proxycontrol/internal/platform/httpapi"
 	"proxycontrol/internal/platform/pki"
+	"proxycontrol/pkg/contracts/desiredstate"
 	"strings"
 	"time"
 )
@@ -51,6 +52,9 @@ type Handler struct {
 	// The node package does not import the user or platform packages; the
 	// platform wires this to the same scheduler a grant change uses. Optional.
 	GroupAccessChanged func(ctx context.Context, groupID string, userIDs []string, reason string)
+	// OnEgressServiceSets notifies the policy source refresher when saved node
+	// settings reference service sets in an outbound egress list. Optional.
+	OnEgressServiceSets func(ids ...string)
 }
 
 func (h *Handler) Register(mux *http.ServeMux, reads *Handler) {
@@ -270,6 +274,14 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
+	if h.OnEgressServiceSets != nil && (body.OutboundSourceMode != nil || body.OutboundSourceList != nil) {
+		n, err := h.Repository.GetForCoreSelection(r.Context(), r.PathValue("id"))
+		if err != nil {
+			h.Auth.Logger.Error("read node egress service sets for refresh failed", "node", r.PathValue("id"), "error", err)
+		} else if n.OutboundSourceMode != desiredstate.EgressModeAll && len(n.OutboundSourceList.ServiceIDs) > 0 {
+			h.OnEgressServiceSets(n.OutboundSourceList.ServiceIDs...)
+		}
+	}
 	w.WriteHeader(204)
 	if h.Notify != nil {
 		h.Notify(r.PathValue("id"))
@@ -425,6 +437,11 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 	}
 	if errors.Is(err, ErrNodeNotEnrolled) {
 		httpapi.Error(w, 409, "node_not_enrolled", err.Error())
+		return
+	}
+	var capability *CapabilityError
+	if errors.As(err, &capability) {
+		httpapi.Error(w, 409, capability.Code(), capability.Message)
 		return
 	}
 	var settingsErr *SettingsError

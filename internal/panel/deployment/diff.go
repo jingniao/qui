@@ -222,7 +222,7 @@ func reviewState(state desiredstate.State) map[string]reviewRecord {
 	// changes or clears them is still reported as a change.
 	if state.Network != nil {
 		record := add("network", "node")
-		publicFields(record, "", *state.Network, "outbound_source_ip", "outbound_interface", "host_source_ipv4", "host_source_ipv6")
+		publicFields(record, "", *state.Network, "outbound_source_ip", "outbound_interface", "outbound_source_mode", "outbound_source_list", "host_source_ipv4", "host_source_ipv6", "host_source_mode", "host_source_list")
 		save(record)
 	}
 	if state.Revision > 0 {

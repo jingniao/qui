@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"strings"
 
+	pb "proxycontrol/pkg/contracts/agentpb"
 	"proxycontrol/pkg/contracts/desiredstate"
 	sharedpolicy "proxycontrol/pkg/contracts/policy"
 )
@@ -229,10 +230,10 @@ func (r *Repository) UpdateSettings(ctx context.Context, id string, input Settin
 	}
 	defer tx.Rollback()
 	var allow, maintenance, wasEnabled, manual bool
-	var publicIP, connectHost, deleted, selected, candidatesJSON string
+	var publicIP, connectHost, deleted, selected, candidatesJSON, capabilitiesJSON string
 	var outboundMode, outboundListJSON, hostMode, hostListJSON string
 	var network storedNetwork
-	if err := tx.QueryRowContext(ctx, "SELECT allow_subscription,maintenance,public_ip,public_ip_manual,connect_host,enabled,outbound_source_ip,outbound_interface,host_source_ipv4,host_source_ipv6,outbound_source_mode,outbound_source_list_json,host_source_mode,host_source_list_json,coalesce(deleted_at,''),public_ip_selected,public_addresses_json FROM nodes WHERE id=?", id).Scan(&allow, &maintenance, &publicIP, &manual, &connectHost, &wasEnabled, &network.OutboundSourceIP, &network.OutboundInterface, &network.HostSourceIPv4, &network.HostSourceIPv6, &outboundMode, &outboundListJSON, &hostMode, &hostListJSON, &deleted, &selected, &candidatesJSON); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT allow_subscription,maintenance,public_ip,public_ip_manual,connect_host,enabled,outbound_source_ip,outbound_interface,host_source_ipv4,host_source_ipv6,outbound_source_mode,outbound_source_list_json,host_source_mode,host_source_list_json,coalesce(deleted_at,''),public_ip_selected,public_addresses_json,capabilities_json FROM nodes WHERE id=?", id).Scan(&allow, &maintenance, &publicIP, &manual, &connectHost, &wasEnabled, &network.OutboundSourceIP, &network.OutboundInterface, &network.HostSourceIPv4, &network.HostSourceIPv6, &outboundMode, &outboundListJSON, &hostMode, &hostListJSON, &deleted, &selected, &candidatesJSON, &capabilitiesJSON); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -300,6 +301,20 @@ func (r *Repository) UpdateSettings(ctx context.Context, id string, input Settin
 	}
 	if network.OutboundSourceMode != desiredstate.EgressModeAll && len(network.OutboundSourceList.ServiceIDs) > 0 {
 		if err := validateEnabledServiceSetsTx(ctx, tx, network.OutboundSourceList.ServiceIDs); err != nil {
+			return err
+		}
+	}
+	if network.OutboundSourceMode != desiredstate.EgressModeAll || network.HostSourceMode != desiredstate.EgressModeAll {
+		caps := &pb.Capabilities{}
+		if capabilitiesJSON != "" {
+			if err := storedJSON.Unmarshal([]byte(capabilitiesJSON), caps); err != nil {
+				return err
+			}
+		}
+		if err := requireEgressListSupport(&desiredstate.Network{
+			OutboundSourceMode: network.OutboundSourceMode,
+			HostSourceMode:     network.HostSourceMode,
+		}, caps, input.Name); err != nil {
 			return err
 		}
 	}

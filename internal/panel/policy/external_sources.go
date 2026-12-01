@@ -293,9 +293,10 @@ func (r *Repository) SourceEntries(ctx context.Context, serviceID string) (Parse
 }
 
 // referencedByEnabledPolicy is an SQL condition on an alias s of service_sets:
-// at least one enabled node policy names the set. Only node policies use the
-// panel's parsed cache; a client rule hands the source URL to the client.
-const referencedByEnabledPolicy = `EXISTS (SELECT 1 FROM policies p, json_each(p.match_json, '$.service_ids') j WHERE p.enabled=1 AND j.value=s.id)`
+// at least one enabled node policy or non-deleted node's egress list names the
+// set. Only node-side rules use the panel's parsed cache; a client rule hands
+// the source URL to the client.
+const referencedByEnabledPolicy = `(EXISTS (SELECT 1 FROM policies p, json_each(p.match_json, '$.service_ids') j WHERE p.enabled=1 AND j.value=s.id) OR EXISTS (SELECT 1 FROM nodes n, json_each(n.outbound_source_list_json, '$.serviceIds') j WHERE coalesce(n.deleted_at,'')='' AND n.outbound_source_mode<>'all' AND j.value=s.id))`
 
 type SourceRefresher struct {
 	Repository *Repository
@@ -493,10 +494,11 @@ func (s *SourceRefresher) Run(ctx context.Context) {
 }
 
 // dueSources lists the yaml/text sources to fetch. With no service IDs it is
-// the periodic check: sources of enabled sets that an enabled node policy
-// names, never fetched or past their interval (v1.5.2: unreferenced sets are
-// not fetched; their last cache stays). With service IDs (a Kick) it is those
-// sets' sources that never succeeded or are past their interval.
+// the periodic check: sources of enabled sets that an enabled node policy or a
+// non-deleted node's egress list names, never fetched or past their interval
+// (v1.5.2: unreferenced sets are not fetched; their last cache stays). With
+// service IDs (a Kick) it is those sets' sources that never succeeded or are
+// past their interval.
 func (s *SourceRefresher) dueSources(ctx context.Context, serviceIDs []string) []string {
 	query := `SELECT src.id FROM service_set_sources src JOIN service_sets s ON s.id=src.service_id
 		 WHERE src.format NOT IN ('mrs','native') AND s.enabled=1`

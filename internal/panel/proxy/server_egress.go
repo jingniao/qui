@@ -472,7 +472,11 @@ func (s *Service) serverEgressSnapshots(ctx context.Context, entryID string, use
 			// A target-only first deployment installs just the listener.
 			// Its drafts may contain the same global policy, which would
 			// otherwise add outbound dependencies back to the other targets.
-			state = desiredstate.Baseline(target.ID, desiredstate.NetworkOrNil(target.Network()))
+			network, resolveErr := ResolveNodeNetwork(ctx, s.Networks, target)
+			if resolveErr != nil {
+				return nil, fmt.Errorf("解析出站服务器 %s 的网络配置：%w", target.Name, resolveErr)
+			}
+			state = desiredstate.Baseline(target.ID, network)
 			intent, err = []string{}, nil
 		}
 		if err != nil {
@@ -480,6 +484,9 @@ func (s *Service) serverEgressSnapshots(ctx context.Context, entryID string, use
 		}
 		intent, err = s.addServerEgressListener(ctx, target, &state, intent)
 		if err != nil {
+			return nil, err
+		}
+		if err := node.RequireOutboundSourceSupport(state, target.Capabilities, target.Name); err != nil {
 			return nil, err
 		}
 		snapshots = append(snapshots, NodeSnapshot{State: state, InboundIntent: intent, ExpandedOnly: true, ExpectedPreviousRevision: &expected})

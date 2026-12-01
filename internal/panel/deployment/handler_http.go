@@ -20,6 +20,7 @@ type Handler struct {
 	Audit      auth.Audit
 	Users      UserAccess
 	Proxy      ProxyConfiguration
+	Networks   proxy.NetworkResolver
 }
 
 func (h *Handler) Register(mux *http.ServeMux, reads *Handler) {
@@ -168,6 +169,11 @@ func (h *Handler) publishNode(w http.ResponseWriter, r *http.Request) {
 	}); ok && h.Users != nil {
 		snapshots, err := planner.ServerEgressSnapshots(r.Context(), nodeID, h.Users, h.Repository.PublishedWithIntent)
 		if err != nil {
+			var capability *node.CapabilityError
+			if errors.As(err, &capability) {
+				h.fail(w, err)
+				return
+			}
 			h.fail(w, &apiFailure{Status: 409, Code: "server_egress_preflight_failed", Message: err.Error()})
 			return
 		}
@@ -196,6 +202,11 @@ func (h *Handler) publishServerEgress(w http.ResponseWriter, r *http.Request, en
 	publisher := CanvasPublisher{Repository: h.Repository}
 	result, err := publisher.PublishCanvas(r.Context(), summary, actor, snapshots)
 	if err != nil {
+		var capability *node.CapabilityError
+		if errors.As(err, &capability) {
+			h.fail(w, err)
+			return
+		}
 		h.fail(w, &apiFailure{Status: 409, Code: "server_egress_unavailable", Message: err.Error()})
 		return
 	}
@@ -227,6 +238,10 @@ func (h *Handler) deployRevision(ctx context.Context, id int64) error {
 	if err := h.Repository.Deploy(ctx, id); err != nil {
 		if errors.Is(err, node.ErrNoUserCore) {
 			return err
+		}
+		var capability *node.CapabilityError
+		if errors.As(err, &capability) {
+			return &apiFailure{Status: 409, Code: capability.Code(), Message: capability.Message}
 		}
 		return &apiFailure{Status: 409, Code: "deployment_conflict", Message: err.Error()}
 	}
@@ -262,6 +277,11 @@ func withRevision(err error, revision int64) error {
 func (h *Handler) fail(w http.ResponseWriter, err error) {
 	if errors.Is(err, node.ErrNoUserCore) {
 		httpapi.Error(w, 400, "no_user_core", err.Error())
+		return
+	}
+	var capability *node.CapabilityError
+	if errors.As(err, &capability) {
+		httpapi.Error(w, 409, capability.Code(), capability.Message)
 		return
 	}
 	var failure *apiFailure

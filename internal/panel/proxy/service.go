@@ -27,12 +27,34 @@ type CanvasEntryGroups interface {
 	Group(context.Context, string) (node.Group, error)
 	SaveGroup(context.Context, string, node.GroupInput) (node.Group, error)
 }
+
+// NetworkResolver expands a node's outbound network settings, including any
+// egress list service sets, into the published desiredstate.Network.
+type NetworkResolver interface {
+	ResolveNetwork(ctx context.Context, n node.Node) (*desiredstate.Network, error)
+}
+
+// ResolveNodeNetwork returns the network settings a node's published state
+// carries. Only a node egress list that references service sets needs the
+// resolver to expand them; every other setting is fully described by the
+// stored values (validated and normalized when they were saved).
+func ResolveNodeNetwork(ctx context.Context, resolver NetworkResolver, n node.Node) (*desiredstate.Network, error) {
+	if n.OutboundSourceMode == desiredstate.EgressModeAll || len(n.OutboundSourceList.ServiceIDs) == 0 {
+		return desiredstate.NetworkOrNil(n.Network()), nil
+	}
+	if resolver == nil {
+		return nil, errors.New("network resolver unavailable: the node egress list references service sets")
+	}
+	return resolver.ResolveNetwork(ctx, n)
+}
+
 type Service struct {
 	RelayCleanupRequested func(context.Context) error
 	canvasMu              sync.Mutex
 	Repository            *Repository
 	Nodes                 Nodes
 	EntryGroups           CanvasEntryGroups
+	Networks              NetworkResolver
 	Policies              interface {
 		ForNode(context.Context, string) ([]desiredstate.Policy, error)
 	}

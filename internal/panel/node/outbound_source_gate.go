@@ -14,6 +14,10 @@ var ErrInboundEgressUnsupportedCore = errors.New("inbound_egress_unsupported_cor
 var ErrOutboundSourceUnsupported = errors.New("outbound_source_unsupported")
 var ErrHostSourceExemptUnsupported = errors.New("host_source_exempt_unsupported")
 
+var ErrEgressListUnsupported = errors.New("egress_list_unsupported")
+var ErrEgressListUnsupportedCore = errors.New("egress_list_unsupported_core")
+var ErrHostSourceListUnsupported = errors.New("host_source_list_unsupported")
+
 // CapabilityError is a refusal the API answers with its own code and a Chinese
 // message; errors.Is matches the sentinel it wraps.
 type CapabilityError struct {
@@ -27,9 +31,42 @@ func (e *CapabilityError) Unwrap() error { return e.Err }
 // Code is the API error code, the sentinel's text.
 func (e *CapabilityError) Code() string { return e.Err.Error() }
 
+// requireEgressListSupport checks the Agent and host-network helper capabilities
+// required by node and server egress destination lists.
+func requireEgressListSupport(network *desiredstate.Network, c *pb.Capabilities, name string) error {
+	if network == nil {
+		return nil
+	}
+	if network.OutboundListed() {
+		cores := EnabledCores(c)
+		for _, core := range cores {
+			if core != nil && core.Name == desiredstate.CoreGost {
+				return &CapabilityError{Err: ErrEgressListUnsupportedCore, Message: "GOST 核心不支持按名单选择出口 IP"}
+			}
+		}
+		userCores := 0
+		for _, core := range cores {
+			if core != nil && (core.Name == desiredstate.CoreXray || core.Name == desiredstate.CoreSingBox) {
+				userCores++
+				if !core.EgressListSupported {
+					return &CapabilityError{Err: ErrEgressListUnsupported, Message: fmt.Sprintf("服务器「%s」的 Agent 不支持按名单选择出口 IP，请先升级 Agent", name)}
+				}
+			}
+		}
+		if userCores == 0 {
+			return &CapabilityError{Err: ErrEgressListUnsupported, Message: fmt.Sprintf("服务器「%s」的 Agent 不支持按名单选择出口 IP，请先升级 Agent", name)}
+		}
+	}
+	if network.HostListed() && !c.GetHostSourceListSupported() {
+		return &CapabilityError{Err: ErrHostSourceListUnsupported, Message: fmt.Sprintf("服务器「%s」的主机网络 helper 不支持服务器出站名单，请在该服务器上运行一次 qui-update --component agent", name)}
+	}
+	return nil
+}
+
 // RequireOutboundSourceSupport refuses per-outbound source bindings an enabled
-// Xray/sing-box core cannot render (GOST renders no outbound), and extra host
-// exemptions the server's host-network helper cannot apply.
+// Xray/sing-box core cannot render (GOST renders no outbound), extra host
+// exemptions the server's host-network helper cannot apply, and egress
+// destination list modes the node's cores or host-network helper do not support.
 func RequireOutboundSourceSupport(state desiredstate.State, c *pb.Capabilities, name string) error {
 	if name == "" {
 		name = state.NodeID
@@ -63,5 +100,5 @@ func RequireOutboundSourceSupport(state desiredstate.State, c *pb.Capabilities, 
 	if len(v4)+len(v6) > 0 && !c.GetHostSourceExtraExemptSupported() {
 		return &CapabilityError{Err: ErrHostSourceExemptUnsupported, Message: fmt.Sprintf("服务器「%s」的主机网络 helper 不支持出站源 IP 与强制出站同时使用，请在该服务器上运行一次 qui-update --component agent", name)}
 	}
-	return nil
+	return requireEgressListSupport(state.Network, c, name)
 }

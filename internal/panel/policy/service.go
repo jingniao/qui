@@ -12,6 +12,12 @@ import (
 	"strings"
 )
 
+// ErrEgressListEmpty is returned when a node's outbound destination list expands
+// to no inline matchers and no native rule sets.
+var ErrEgressListEmpty = errors.New("名单引用的规则集都已停用或为空")
+
+var _ proxy.NetworkResolver = (*Service)(nil)
+
 type Nodes interface {
 	Get(context.Context, string) (node.Node, error)
 	Group(context.Context, string) (node.Group, error)
@@ -235,46 +241,99 @@ func (s *Service) nodeNative(ctx context.Context, nodeID string) bool {
 	return found
 }
 
+// expandServiceSet appends one enabled service set's hand-written entries and
+// either its native rule sets (when native is true and any exist) or its parsed
+// external source entries into dst. Disabled sets contribute nothing.
+func (s *Service) expandServiceSet(ctx context.Context, id string, native bool, dst *desiredstate.EgressList) error {
+	service, err := s.Repository.Service(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !service.Enabled {
+		return nil
+	}
+	dst.Domains = append(dst.Domains, service.Domains...)
+	dst.Suffixes = append(dst.Suffixes, service.Suffixes...)
+	dst.Keywords = append(dst.Keywords, service.Keywords...)
+	dst.CIDRs = append(dst.CIDRs, service.CIDRs...)
+
+	if native {
+		hasNative := false
+		for _, src := range service.Sources {
+			if src.Format != "native" {
+				continue
+			}
+			hasNative = true
+			dst.RuleSets = append(dst.RuleSets, desiredstate.RuleSet{ID: src.ID, Behavior: src.Behavior, SingBoxURL: src.URL, XrayURL: src.XrayURL, XrayTag: src.XrayTag, RefreshSeconds: src.IntervalSeconds})
+		}
+		if hasNative {
+			return nil
+		}
+	}
+	srcEntries, err := s.Repository.SourceEntries(ctx, id)
+	if err != nil {
+		return err
+	}
+	dst.Domains = append(dst.Domains, srcEntries.Domains...)
+	dst.Suffixes = append(dst.Suffixes, srcEntries.Suffixes...)
+	dst.Keywords = append(dst.Keywords, srcEntries.Keywords...)
+	dst.CIDRs = append(dst.CIDRs, srcEntries.CIDRs...)
+	return nil
+}
+
+// ResolveNetwork builds the node's desiredstate.Network, expanding any service
+// sets referenced by its core outbound destination list using the same native
+// and external source rules as policy expansion.
+func (s *Service) ResolveNetwork(ctx context.Context, n node.Node) (*desiredstate.Network, error) {
+	network := n.Network()
+	if network.OutboundListed() {
+		list := network.OutboundSourceList
+		if list == nil {
+			list = &desiredstate.EgressList{}
+			network.OutboundSourceList = list
+		}
+		if len(n.OutboundSourceList.ServiceIDs) > 0 {
+			native := s.nodeNative(ctx, n.ID)
+			for _, id := range n.OutboundSourceList.ServiceIDs {
+				if err := s.expandServiceSet(ctx, id, native, list); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if list.Empty() {
+			return nil, ErrEgressListEmpty
+		}
+		if err := shared.ValidateEgressList(list, false); err != nil {
+			return nil, err
+		}
+	}
+	return desiredstate.NetworkOrNil(network), nil
+}
+
 // resolve expands the service sets a policy names. With native set (the node's
 // cores read rule set files), a set that has native sources contributes one
 // desiredstate.RuleSet per native source instead of its expanded yaml/text
 // sources; its hand-written entries still expand. Without native the native
 // sources contribute nothing.
 func (s *Service) resolve(ctx context.Context, rule desiredstate.Policy, native bool) (desiredstate.Policy, error) {
-	for _, id := range rule.Match.ServiceIDs {
-		service, err := s.Repository.Service(ctx, id)
-		if err != nil {
-			return rule, err
+	if len(rule.Match.ServiceIDs) > 0 {
+		expanded := desiredstate.EgressList{
+			Domains:  rule.Match.Domains,
+			Suffixes: rule.Match.Suffixes,
+			Keywords: rule.Match.Keywords,
+			CIDRs:    rule.Match.CIDRs,
+			RuleSets: rule.Match.RuleSets,
 		}
-		if !service.Enabled {
-			continue
-		}
-		rule.Match.Domains = append(rule.Match.Domains, service.Domains...)
-		rule.Match.Suffixes = append(rule.Match.Suffixes, service.Suffixes...)
-		rule.Match.Keywords = append(rule.Match.Keywords, service.Keywords...)
-		rule.Match.CIDRs = append(rule.Match.CIDRs, service.CIDRs...)
-
-		if native {
-			hasNative := false
-			for _, src := range service.Sources {
-				if src.Format != "native" {
-					continue
-				}
-				hasNative = true
-				rule.Match.RuleSets = append(rule.Match.RuleSets, desiredstate.RuleSet{ID: src.ID, Behavior: src.Behavior, SingBoxURL: src.URL, XrayURL: src.XrayURL, XrayTag: src.XrayTag, RefreshSeconds: src.IntervalSeconds})
-			}
-			if hasNative {
-				continue
+		for _, id := range rule.Match.ServiceIDs {
+			if err := s.expandServiceSet(ctx, id, native, &expanded); err != nil {
+				return rule, err
 			}
 		}
-		srcEntries, err := s.Repository.SourceEntries(ctx, id)
-		if err != nil {
-			return rule, err
-		}
-		rule.Match.Domains = append(rule.Match.Domains, srcEntries.Domains...)
-		rule.Match.Suffixes = append(rule.Match.Suffixes, srcEntries.Suffixes...)
-		rule.Match.Keywords = append(rule.Match.Keywords, srcEntries.Keywords...)
-		rule.Match.CIDRs = append(rule.Match.CIDRs, srcEntries.CIDRs...)
+		rule.Match.Domains = expanded.Domains
+		rule.Match.Suffixes = expanded.Suffixes
+		rule.Match.Keywords = expanded.Keywords
+		rule.Match.CIDRs = expanded.CIDRs
+		rule.Match.RuleSets = expanded.RuleSets
 	}
 	if len(rule.Match.ServiceIDs) > 0 && shared.MatcherCount(rule) == 0 && len(rule.Match.RuleSets) == 0 {
 		rule.Enabled = false

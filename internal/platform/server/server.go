@@ -376,10 +376,12 @@ func newServer(c config.Panel, database *sql.DB, files fs.FS, logger *slog.Logge
 	}
 	policyService := &policy.Service{Repository: &policy.Repository{Database: database, Vault: configurationVault, ClientReferences: clientServiceReferences{}}, Nodes: nodeRepository, Users: users, Proxies: proxyService.Repository, Settings: systemRepository, NodeCapabilities: nodePolicyCapabilities(nodeRepository)}
 	proxyService.Policies = policyService
+	proxyService.Networks = policyService
 	s.statistics = statistics.New(s.readPool, displayNodes)
 	(&dashboard.Handler{Service: &dashboard.Service{Repository: &dashboard.Repository{Liveness: liveness, Database: s.readPool, Connections: s.connectionStore}, Nodes: displayNodes, Deployments: displayDeployments, Proxies: &proxy.Repository{Database: s.readPool, Vault: configurationVault}, Settings: systemRepository, Statistics: s.statistics}, ExchangeRates: &dashboard.ExchangeRateService{}, Auth: authHandler}).Register(mux)
 	control.HealthRecorder = proxyService.Repository
 	s.sourceRefresher = &policy.SourceRefresher{Repository: policyService.Repository, Fetcher: importer.Fetcher{Timeout: 15 * time.Second}, Vault: configurationVault}
+	nodeHandler.OnEgressServiceSets = s.sourceRefresher.Kick
 	(&policy.Handler{Service: policyService, Refresher: s.sourceRefresher, Auth: authHandler, Audit: systemRepository}).Register(mux)
 	proxyHandler := &proxy.Handler{Service: proxyService, Auth: authHandler, Audit: systemRepository, Users: users}
 	proxyHandler.Register(mux)
@@ -511,8 +513,8 @@ func newServer(c config.Panel, database *sql.DB, files fs.FS, logger *slog.Logge
 		Proxies:          displayProxyRepository,
 		NodeCapabilities: nodePolicyCapabilities(displayNodes),
 	}
-	displayProxy := &proxy.Service{Repository: displayProxyRepository, Nodes: displayNodes, Policies: displayPolicy}
-	(&deployment.Handler{Repository: deployments, Nodes: nodeRepository, Auth: authHandler, Audit: systemRepository, Users: users, Proxy: proxyService}).Register(mux, &deployment.Handler{Repository: displayDeployments, Nodes: displayNodes, Users: displayUsers, Proxy: displayProxy, Auth: authHandler})
+	displayProxy := &proxy.Service{Repository: displayProxyRepository, Nodes: displayNodes, Policies: displayPolicy, Networks: displayPolicy}
+	(&deployment.Handler{Repository: deployments, Nodes: nodeRepository, Auth: authHandler, Audit: systemRepository, Users: users, Proxy: proxyService, Networks: policyService}).Register(mux, &deployment.Handler{Repository: displayDeployments, Nodes: displayNodes, Users: displayUsers, Proxy: displayProxy, Networks: displayPolicy, Auth: authHandler})
 	notificationRepo := &notification.Repository{Database: database, Vault: configurationVault}
 	s.notificationWorker = &notification.Worker{
 		Repository: notificationRepo,

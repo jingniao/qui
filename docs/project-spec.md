@@ -234,7 +234,7 @@ Owner 在节点组页维护授权账号与成员（原用户授权 API 保留）
 - 成员支持 `@all`、`@nodeGroup:<id>`、`@source:<id>` 及精确引用 `@endpoint:inbound:<id>`、`@endpoint:relay:<rule id>`、`@endpoint:import:<src>:id:<id>`（单独导入）或 `@endpoint:import:<src>:<name|protocol>`（订阅连接）；每组最多 256 个 `excludeEndpoints`（仅排除动态展开）。`includeKeywords`/`excludeKeywords` 服务端 NFKC 不区分大小写字面子串筛选（排除优先）；`emptyPolicy=direct/reject` 统一作用于授权与格式过滤后的空组（新地区组默认 REJECT）。
 - `GET /api/v1/client-policy-candidates?userId=<id>` 与 `POST /api/v1/client-policy-profiles/preview`（Owner＋CSRF，草稿 `template` 与 `profileId+profileRevision` 互斥，版本过期 409 `stale_client_policy`）复用真实订阅展开管线；省略 `userId` 时按仓储顺序自动选取首个有授权的有效用户。
 - 规则集页统一分页展示全部规则集。
-- Owner 可删除内置或自建的共享规则集。删除前在事务内扫描全部已保存配置（含未启用）。`GET /api/v1/service-sets/{id}/references` 返回 `nodePolicies` 与 `clientProfiles/rules`，任一引用阻止删除（409 `service_set_in_use`）。启用的 RULE-SET 不得引用缺失或禁用的面板规则集，禁用后 `/sub/{token}/rules/{id}` 返回 404。
+- Owner 可删除内置或自建的共享规则集。删除前在事务内扫描全部已保存配置（含未启用）。`GET /api/v1/service-sets/{id}/references` 返回 `nodePolicies`、`clientProfiles/rules` 与 `nodes`（节点出站名单），任一引用阻止删除（409 `service_set_in_use`）。启用的 RULE-SET 不得引用缺失或禁用的面板规则集，禁用后 `/sub/{token}/rules/{id}` 返回 404。
 
 # 11. 节点管理模块
 
@@ -311,6 +311,11 @@ Owner 创建节点并签发一次性注册码 → 节点运行 `deploy/linux/nod
 - **服务器强制出站 IPv4 / IPv6**（仅 Linux）：通过 host-network helper 维护 nft 表 `inet proxy_agent_source` 对整机新建出站做 SNAT（核心出站源 IP 自动豁免；helper 声明 `panel_exempt` 时发往面板控制地址解析结果的连接也不改写，强制地址失效时 Agent 仍能连面板接收修正），失败自动回滚。应用后的自检：有面板豁免时从强制地址绑定源拨面板，否则不绑定拨面板。详见[运维手册](operations.md)。
 - **节点策略选服务器出站**：由最终服务器拨号，按目标地址族使用该服务器的强制出站 IP，未设置时由操作系统选源地址。专用直连跳过核心源 IP、网卡和入站出口 IP 继承。启用强制地址时需部署本版 Agent 服务及支持 `forced_egress_mark` 的 helper，Linux 内核需支持以 `CAP_NET_RAW` 设置 `SO_MARK`（上游 Linux 5.17 起支持）。缺少支持时拒绝应用配置。
 - **逐出站源绑定**：非 Block 出站可单独设置 `sourceIp`/`sourceInterface`，优先级「出站非空 ＞ 服务器级核心设置 ＞ 不绑定」，需全部启用 Xray/sing-box 核心上报 `outbound_source_supported`（否则拒绝 `outbound_source_unsupported`）。与服务器强制出站并用时，启用出站的额外源 IP 自动汇总为 `ExtraHostExemptions` 传入 helper（需 `host_source_extra_exempt_supported`，否则 `host_source_exempt_unsupported`）。Agent 应用前校验可达出站的有效源 IP/网卡在本机存在且匹配，失败返回 `network_unavailable` 并保留旧配置。
+- **按名单选择出口 IP（迁移 0169）**：「核心出站源 IP」与「服务器强制出站 IP」各有独立的模式和名单，互不共用。模式三选一：所有流量都用这个 IP（`""`，默认，等同旧行为）、只有名单里的用这个 IP（`only_listed`）、除了名单里的都用这个 IP（`except_listed`）。设置 API `PUT /api/v1/nodes/{id}` 新增 `outboundSourceMode`/`outboundSourceList`/`hostSourceMode`/`hostSourceList`，名单形如 `{domains,suffixes,keywords,cidrs,serviceIds}`，省略即保持原值。名单模式要求对应 IP 已填且名单非空；切回全部时清空名单。期望状态 `network` 新增 `outbound_source_mode`/`outbound_source_list`/`host_source_mode`/`host_source_list`（均 `omitempty`，全部模式字节不变）。
+  - **服务器名单**作用于整机新建连接，只接受精确域名（≤256）与 IP/CIDR，合计 ≤1000，IPv4/IPv6 共用一份，只作用于已填强制 IP 的地址族。helper（feature `host_list`）在 nft 表内建 `host_list4/6` 区间集合，SNAT 规则追加目的条件；面板控制地址豁免排在名单条件之前。域名由 Agent 用系统解析器每 5 分钟解析一次，最近 30 分钟内出现过的地址都写入集合，解析缓存落盘为 `host-network/host-list-cache.json`。发布不等待解析：IP/CIDR 立即生效，域名在首次解析成功后生效。刷新只重写 `desired.json`，由 helper 用单次原子事务替换整表，不做面板可达性自检。`Heartbeat.host_list_status`（40）上报从未解析成功（`pending`）与最近一次解析失败（`failed`）的域名，各 ≤64，节点详情页显示。已知限制：只匹配域名本身、不含子域名；程序自带 DNS 或缓存旧地址、CDN 轮换时可能漏判。
+  - **节点名单**只作用于最终从本节点直接出网的连接（落到无自身源绑定的 Direct 类出站，含经入站默认出站、出口组成员、失败策略或备用目标到达的；端口转发与协议转换中转入站同样适用）。转给其他出站、代理链、服务器出站或中转的流量不受影响；名单模式下这些出站以及核心自身 DNS、组探测都不绑定节点 IP。条目可写精确域名、`suffix:` 后缀、`keyword:` 关键字、IP/CIDR，并可引用规则集（手写 ≤2000，展开后 ≤50000，规则集展开、原生规则集下载与能力检查同节点策略；被名单引用的规则集禁止删除，`references` 返回 `nodes`，并计入面板定时刷新）。展开后为空时拒绝发布。需全部启用 Xray/sing-box 核心上报 `egress_list_supported`（否则 `egress_list_unsupported`），GOST 返回 `egress_list_unsupported_core`；服务器名单需 Agent 上报 `host_source_list_supported`（否则 `host_source_list_unsupported`）。
+  - **渲染**：被选中的直连连接走绑定节点 IP 的克隆出站 `<tag>_list_bound`；设置了服务器强制 IP 时克隆打专用标记 `0x51554902`，helper 在链首按该标记放行，节点 IP 不再按源地址豁免。这样节点没选中、由系统选源的流量即使恰好是同一地址，也仍按服务器设置改写。sing-box 用 `logical` 且规则（`except_listed` 对名单条件取反）。Xray 单条规则不能表达两组域名的交集，因此把名单的域名部分拼进本身没有域名条件的直连规则，IP 部分拼进本身没有 IP 条件的直连规则。目标为直连的策略与名单有同类条件时，面板发布前返回 `egress_list_xray_conflict` 并写明策略，Agent 渲染同样拒绝。访问记录与统计归属原 Direct 出站。
+  - **优先级**：入站出口 IP ＞ 出站自身源绑定 ＞ 节点名单 ＞ 服务器强制出站（含服务器名单）＞ 系统选择。节点没选中的用户流量照旧受服务器设置影响。指定 IP 与节点公网 IP 相同时，设置页提示名单外流量也会用它，但不阻止保存。
 - **出口 IP 缺失报警**：应用成功后地址仍可能被移除或更换。Agent 每次心跳按运行修订检查上述全部绑定（入站出口 IP、核心出站源 IP/网卡、服务器强制出站 IPv4/IPv6、逐出站源绑定），以 `Heartbeat.source_address_status`（39：`revision`、`missing[kind,owner_id,address,interface]`、检查本身失败时 `error=source_check_failed`）上报，仅在缺失集合变化时写 Agent 日志。只报警不降级：不改配置、不换地址，受影响流量继续失败直至地址恢复或重新发布。面板在服务器在线时于列表、卡片、详情与仪表盘显示「出口 IP 缺失」（检查失败为「出口 IP 检查失败」）；未上报该字段的旧 Agent 不显示。
 
 ## 13.2 出站客户端字段与导入节点转换（v1.6.0）
@@ -580,6 +585,7 @@ system        系统设置、备份恢复、证书库、通知与操作日志
 | `0162_telemetry_tiers.sql` | 监控指标五分钟汇总与延迟分层存储 |
 | `0163_traffic_minutes.sql` | 核心与账户流量 UTC 分钟汇总表 |
 | `0164_traffic_hour_sample_counts.sql` | 仅失效含分钟汇总的小时展示索引，由后台分批重算样本数；不改原始数据与账本 |
+| `0169_egress_lists.sql` | `nodes` 新增 `outbound_source_mode`/`host_source_mode`（`all`/`only_listed`/`except_listed`，默认 `all`）与 `outbound_source_list_json`/`host_source_list_json`（默认 `{}`），用于按名单选择出口 IP |
 
 **持续生效的运行时与数据兼容合同（v1.7.5 基线）**：
 - **隧道发布收尾（基线 0149 规则）**：部署批次含 Vault 密封收尾 journal 与完成标记，单节点发布亦使用持久批次；请求断开不取消发布，超 300 秒返回 202/`publishing`；终态、周期扫描与重启统一幂等收尾。**启动收尾失败只记日志，不阻止面板启动；未收尾批次继续占用其节点。**
@@ -881,7 +887,7 @@ POST /api/v1/notification-channels/{id}/test
 - **面板下发**：`Welcome`、`DesiredState`、`ApplyCommand`、`RollbackCommand`、`HealthCommand`、`CertificateRotate`、`UpdateCommand`、`Ack`。
 
 关键字段与能力协商：
-- `Heartbeat`：省略即缺测、实测 0 保留；`public_ip`（9）由默认路由网卡按公网 IPv4 ＞ 公网 IPv6 选出（绝不发私网/回环/CGNAT）；`interfaces`（20）上报网卡累计字节；`boot_id`（34）与 `default_route_interface`（35）用于整机流量；`public_addresses`（36）上报最多 16 个全局单播候选；`tcp_out_segs`（37）与 `tcp_retrans_segs`（38）用于计算 TCP 重传率；`source_address_status`（39）上报运行修订中已不在本机的出站源绑定（见 13.1「出口 IP 缺失报警」）。
+- `Heartbeat`：省略即缺测、实测 0 保留；`public_ip`（9）由默认路由网卡按公网 IPv4 ＞ 公网 IPv6 选出（绝不发私网/回环/CGNAT）；`interfaces`（20）上报网卡累计字节；`boot_id`（34）与 `default_route_interface`（35）用于整机流量；`public_addresses`（36）上报最多 16 个全局单播候选；`tcp_out_segs`（37）与 `tcp_retrans_segs`（38）用于计算 TCP 重传率；`source_address_status`（39）上报运行修订中已不在本机的出站源绑定（见 13.1「出口 IP 缺失报警」）；`host_list_status`（40）上报服务器名单中等待解析与解析失败的域名（见 13.1「按名单选择出口 IP」）。
 - **GOST 能力**：`Hello.gost_core_supported`（13）声明可安装/移除 GOST（落库 `nodes.gost_core_supported`，恢复清零重连刷新）；`CoreCapability.gost_contract_version`（9）声明契约版本（0–4，当前 Agent 上报 **4**，隧道两节点 ≥3、三节点 ≥4）。
 - **Nginx 守卫**：`Hello.nginx_core_supported`（22）声明可安装 Nginx 守卫（落库 `nodes.nginx_core_supported`，迁移 0168，恢复清零）；`CoreStatus.guard_targets`（6，仅 nginx，≤64 项）上报每条白名单路由最近一次上游探测（延迟、最近错误、连续失败次数）。面板在运行快照 `cores[].guardTargets` 输出，连续失败达 3 次时按失败段发一次 `sni_guard_target` 告警（标题「Reality 握手目标异常」）；失败段只在该路由探测成功或节点不再上报 nginx 核心时结束，守卫重启或 Agent 重启期间路由暂缺不算恢复。
 - **逐核与主机能力**：逐核声明 `tls_certificate_files_supported`（12）、`domain_keyword_supported`（13）、`expanded_policy_supported`（14）、`native_rule_sets_supported`（15）、`outbound_source_supported`（16）及 `server_settings_contract_version`/`combinations`（10/11）；节点级声明 `panel_catalogue_supported`（26）、`port_hop_supported`（28）、`host_source_extra_exempt_supported`（32）。`HostInfo` 上报 `/etc/proxy-agent/certs/` 只读证书清单（9/10，永不读私钥，5 分钟重扫）及虚拟化、19 键调优状态、可用/可加载算法、句柄上限与 sysctl 来源（11–18）。`TuningResult.initial`（4）回传 19 键基线快照；`Welcome.agent_catalogue_port`（22）告知只读目录端口。

@@ -173,6 +173,12 @@ systemctl start proxy-agent.service
 | 权限 / 平台 | 无特权 / 任意平台 | 仅独立 helper 持 `CAP_NET_ADMIN` / Linux ≥ 5.2 + nftables |
 
 - A 自动豁免于 B；发往面板控制地址的连接也自动豁免（需本机 helper 回执含 `panel_exempt`，旧 helper 经 `qui-update --component agent` 升级），强制地址失效时 Agent 不掉线，可在面板改设置后重新发布；NAT 在首包决定，不改写已建连接与入站回包；双栈主机须同时填 IPv4/IPv6。
+- **按名单选择出口 IP**：A、B 各可选「只有名单里的」「除了名单里的」（说明书 13.1）。
+  - **能力要求**：A 名单需 Agent 核心上报 `egress_list_supported`，B 名单需 helper 回执 `features` 含 `host_list`。缺少时分别返回 `egress_list_unsupported`、`host_source_list_unsupported`，处理方式是升级 Agent（`qui-update --component agent`）。
+  - **查看 B 名单当前生效的地址**：`nft list set inet proxy_agent_source host_list4`（IPv6 用 `host_list6`）。
+  - **域名解析**：解析结果缓存在 `/var/lib/proxy-agent/host-network/host-list-cache.json`，每 5 分钟刷新一次，30 分钟没再出现的地址会移除。节点详情页显示「等待解析」或「解析失败」时，先在节点上 `getent ahosts <域名>` 核对系统解析；刷新失败会在 Agent 日志写 `host destination list refresh failed`。
+  - **A 名单与 B 同时启用时**：A 选中的连接靠标记 `0x51554902` 放行（nft 链首 `meta mark 0x51554902 return`），不再按源地址豁免。所以 A 没选中的核心流量即使用的是同一地址，也会被 B 改写。
+  - **Xray 节点发布被拒**：报 `egress_list_xray_conflict` 时，说明某条直连分流策略和 A 名单有同类条件（都写了域名，或都写了 IP）。处理方式是改用 sing-box，或调整该策略或名单。
 - **逐出站源 IP（`sourceIp`/`sourceInterface`）**：Direct 出站可覆盖服务器级设置（缺能力返 `outbound_source_unsupported`）；启用 B 时自动加入 `extra_exempt_ipv4/6`（每族 ≤16），返 `host_source_exempt_unsupported` 须升级本机 helper（`qui-update --component agent` 或 v1.7.5 完整网页升级）并核对 `status.json` 的 `features` 含 `extra_exempt`。`network_unavailable` / `host_network_failed` 均回滚保旧配置。
 
 ```sh

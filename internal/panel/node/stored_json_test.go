@@ -21,7 +21,7 @@ func (r storedRow) Scan(dest ...any) error {
 // A record written by a newer panel (a field this build does not know) must
 // still scan, or a downgrade would hide every node until each Agent reconnects.
 func TestScanIgnoresFieldsFromNewerPanels(t *testing.T) {
-	row := storedRow{"n1", "node", "offline", true, "", "", "", "", "", "", "", "", "", int64(0),
+	row := storedRow{"n1", "node", "offline", true, "", "", "", "", "", "", "", "", "all", "{}", "all", "{}", "", int64(0),
 		`{"coreName":"sing-box","fieldFromTheFuture":true}`, `{"cpuPercent":1,"anotherNewField":"x"}`,
 		"", true, false, ""}
 	n, err := scan(row)

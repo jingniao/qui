@@ -1167,6 +1167,7 @@ func session(ctx context.Context, client pb.AgentControlClient, state *identity.
 	}
 	certRescan := time.NewTicker(certificateRescanInterval)
 	defer certRescan.Stop()
+	hostLists := &hostListReporter{}
 heartbeatLoop:
 	for ctx.Err() == nil {
 		for len(removalResults) > 0 {
@@ -1263,7 +1264,7 @@ heartbeatLoop:
 		heartbeat.CurrentRevision = manager.Current()
 		heartbeat.SuccessfulRevision = manager.Current()
 		heartbeat.SourceAddressStatus = sources.status(manager)
-		heartbeat.HostListStatus = hostListStatus(manager, logger)
+		heartbeat.HostListStatus = hostLists.status(manager, logger)
 		reportCoreHealth(ctx, heartbeat, manager, capabilities.Snapshot().CoreName)
 		var connectionSample []byte
 		// The panel keeps live counts for its in-memory connection view only; the
@@ -1535,12 +1536,20 @@ heartbeatLoop:
 // stay bounded even when a server list configures up to MaxHostListDomains.
 const maxReportedHostListDomains = 64
 
-func hostListStatus(manager *reconcile.Reconciler, logger *slog.Logger) *pb.HostListStatus {
+// hostListReporter builds HostListStatus for each heartbeat. A read failure is
+// logged once per distinct error instead of on every heartbeat.
+type hostListReporter struct{ lastError string }
+
+func (h *hostListReporter) status(manager *reconcile.Reconciler, logger *slog.Logger) *pb.HostListStatus {
 	revision, pending, failed, ok, err := manager.HostListStatus()
 	if err != nil {
-		logger.Warn("host destination list status unavailable", "revision", revision, "error", err)
+		if err.Error() != h.lastError {
+			h.lastError = err.Error()
+			logger.Warn("host destination list status unavailable", "revision", revision, "error", err)
+		}
 		return nil
 	}
+	h.lastError = ""
 	if !ok {
 		return nil
 	}

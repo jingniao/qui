@@ -50,7 +50,7 @@ func (g *GuardTargetAlerts) Observe(nodeID string, cores []*pb.CoreStatus) []str
 				delete(g.alerted, key)
 			case target.ConsecutiveFailures >= GuardTargetAlertThreshold && !g.alerted[key]:
 				g.alerted[key] = true
-				messages = append(messages, fmt.Sprintf("防偷流量守卫经 %s 访问握手目标 %s 已连续 %d 次失败：%s。该入站的新连接无法握手，请检查握手目标、CDN 和节点 DNS。", target.ServerName, target.Target, target.ConsecutiveFailures, target.LastError))
+				messages = append(messages, fmt.Sprintf("防偷流量守卫经 %s 访问握手目标 %s 已连续 %d 次失败：%s。该入站的新连接无法握手，请检查握手目标、CDN 和节点 DNS。", target.ServerName, target.Target, target.ConsecutiveFailures, describeGuardError(target.LastError)))
 			}
 		}
 	}
@@ -62,4 +62,28 @@ func (g *GuardTargetAlerts) Observe(nodeID string, cores []*pb.CoreStatus) []str
 		}
 	}
 	return messages
+}
+
+// describeGuardError states the Agent's probe error (Go network and TLS error
+// text) in Chinese for the common cases and keeps the original text in
+// parentheses; an unrecognized error is shown as reported.
+func describeGuardError(raw string) string {
+	var reason string
+	switch {
+	case strings.Contains(raw, "context deadline exceeded") || strings.Contains(raw, "i/o timeout"):
+		reason = "握手超时，握手目标没有在限定时间内完成 TLS 握手"
+	case strings.Contains(raw, "connection refused"):
+		reason = "连接被拒绝"
+	case strings.Contains(raw, "connection reset") || raw == "EOF" || strings.HasSuffix(raw, ": EOF"):
+		reason = "连接被中途断开"
+	case strings.Contains(raw, "unsupported protocol version") || strings.Contains(raw, "protocol version not supported"):
+		reason = "握手目标不支持 TLS 1.3"
+	case strings.Contains(raw, "remote error: tls:"):
+		reason = "握手目标返回 TLS 错误"
+	case strings.Contains(raw, "no such host"):
+		reason = "域名解析失败"
+	default:
+		return raw
+	}
+	return reason + "（" + raw + "）"
 }

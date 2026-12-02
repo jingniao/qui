@@ -49,12 +49,23 @@ func TestAutoRenewOmissionAndSchedulerOrder(t *testing.T) {
 		if data["alert"] != "node_renewal" || data["nodeId"] != n.ID {
 			t.Fatal(payload)
 		}
-		if !strings.Contains(data["message"], "服务器「auto renewal」") || !strings.Contains(data["message"], "2025-01-31") || !strings.Contains(data["message"], "已开启自动续费") {
-			t.Fatal("missing renewal body", data)
-		}
 		m, _, err := app.nodeRepository.Meta(ctx, n.ID)
-		if err != nil || m.RenewDate != "2025-01-31" {
-			t.Fatal("date advanced before reminder", m, err)
+		if count == 0 {
+			// Due today: the notice is sent before any renewal.
+			if !strings.Contains(data["message"], "服务器「auto renewal」") || !strings.Contains(data["message"], "2025-01-31") || !strings.Contains(data["message"], "已开启自动续费") {
+				t.Fatal("missing renewal body", data)
+			}
+			if err != nil || m.RenewDate != "2025-01-31" {
+				t.Fatal("date advanced before reminder", m, err)
+			}
+		} else {
+			// Passed: the notice follows the renewal and names the new date.
+			if data["message"] != "服务器「auto renewal」已于 2025-01-31 到期，已自动续费至 2025-02-28。" {
+				t.Fatal("passed auto renewal notice", data)
+			}
+			if err != nil || m.RenewDate != "2025-02-28" {
+				t.Fatal("notice sent before the renewal", m, err)
+			}
 		}
 		count++
 	}

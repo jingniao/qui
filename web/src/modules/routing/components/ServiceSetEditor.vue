@@ -3,7 +3,7 @@
     v-if="!deletingService"
     :model-value="modelValue"
     :title="editingId ? `编辑规则集 · v${service?.version || 1}` : '创建自定义规则集'"
-    description="统一维护目标域名、后缀、关键字与 IP/CIDR，并可引入外部规则来源。保存后版本号自动增加，客户端与节点端均可引用。"
+    description="维护可复用的域名、后缀、关键字和 IP/CIDR，也可以添加外部规则来源。"
     :confirm-text="editingId ? '保存修改' : '创建规则集'"
     :loading="saving"
     @update:model-value="emit('update:modelValue', $event)"
@@ -19,9 +19,12 @@
           <p>客户端配置：{{ profile.name }}（{{ profile.active ? '活动' : '未启用' }}）</p>
           <p v-for="rule in profile.rules" :key="rule.id" class="pl-3">规则 {{ rule.id }}（{{ rule.enabled ? '启用' : '禁用' }}）</p>
         </div>
-        <p v-if="!referencesError && !references.nodePolicies.length && !references.clientProfiles.length">暂无已保存引用</p>
+        <p v-for="server in references.nodes" :key="server.id">核心出站名单：{{ server.name }}</p>
+        <p v-for="server in references.hostLists" :key="server.id">服务器出站名单：{{ server.name }}</p>
+        <p v-for="inbound in references.inbounds" :key="inbound.id">节点出口名单：{{ inbound.nodeName }} · {{ inbound.name }}</p>
+        <p v-if="referencesLoaded && !referencesError && !hasReferences">暂无已保存引用</p>
       </div>
-      <p v-if="!form.enabled" class="text-xs text-amber-700">禁用后规则集下载返回 404；客户端可能继续使用缓存或报告错误，不会立即停止使用缓存规则。启用的 RULE-SET 规则将无法通过配置保存校验。</p>
+      <p v-if="!form.enabled && form.purpose === 'routing'" class="text-xs text-amber-700">禁用后规则集下载返回 404；客户端可能继续使用缓存或报告错误，不会立即停止使用缓存规则。启用的 RULE-SET 规则将无法通过配置保存校验。</p>
       <label class="block">
         <span class="text-xs font-medium text-neutral-600">规则集名称</span>
         <input
@@ -30,6 +33,16 @@
           class="form-input-base mt-1.5"
           required
         />
+      </label>
+
+      <label class="block">
+        <span class="text-xs font-medium text-ios-secondary">用途</span>
+        <select v-model="form.purpose" :disabled="purposeLocked" class="form-input-base mt-1.5">
+          <option value="routing">分流规则集</option>
+          <option value="egress_list">出口名单规则集</option>
+        </select>
+        <span v-if="editingId && service?.builtin" class="mt-1 block text-xs text-ios-secondary">内置规则集固定用于分流</span>
+        <span v-else-if="editingId && hasReferences" class="mt-1 block text-xs text-ios-secondary">被引用时不能修改用途</span>
       </label>
 
       <label class="block">
@@ -193,8 +206,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, watch } from 'vue';
-import { policyAPI, type ServiceSet, type ServiceInput, type ServiceReferences, type SourceInput } from '../api';
+import { computed, ref, reactive, watch } from 'vue';
+import { policyAPI, type ServicePurpose, type ServiceSet, type ServiceInput, type ServiceReferences, type SourceInput } from '../api';
 import { APIError } from '../../../app/apiClient';
 import { showToast } from '../../../app/api';
 import FormDrawer from '../../../components/FormDrawer.vue';
@@ -202,17 +215,20 @@ import ConfirmDialog from '../../../components/ConfirmDialog.vue';
 
 // 共享规则集创建／编辑对话框：「分流控制 → 规则集」与「客户端策略 → 规则集」共用。
 // service 为空表示新建；clone 为真表示以 service 为模板新建（不带引用与来源 ID）。
-const props = defineProps<{ modelValue: boolean; service: ServiceSet | null; clone?: boolean }>();
+const props = withDefaults(defineProps<{ modelValue: boolean; service: ServiceSet | null; clone?: boolean; defaultPurpose?: ServicePurpose }>(), { defaultPurpose: 'routing' });
 const emit = defineEmits<{
   (e: 'update:modelValue', open: boolean): void;
   (e: 'saved', saved: ServiceSet & { references: ServiceReferences }): void;
   (e: 'deleted'): void;
 }>();
 
-const emptyReferences = (): ServiceReferences => ({ nodePolicies: [], clientProfiles: [] });
+const emptyReferences = (): ServiceReferences => ({ nodePolicies: [], clientProfiles: [], nodes: [], hostLists: [], inbounds: [] });
 
 const editingId = ref('');
 const references = ref<ServiceReferences>(emptyReferences());
+const referencesLoaded = ref(false);
+const hasReferences = computed(() => Object.values(references.value).some(items => items.length > 0));
+const purposeLocked = computed(() => !!editingId.value && (props.service?.builtin || !referencesLoaded.value || hasReferences.value));
 const referencesError = ref('');
 const deletingService = ref(false);
 const saving = ref(false);
@@ -221,8 +237,9 @@ const domainsText = ref('');
 const suffixesText = ref('');
 const keywordsText = ref('');
 const cidrsText = ref('');
-const form = reactive<{ name: string; enabled: boolean; description: string; sources: SourceInput[] }>({
+const form = reactive<{ name: string; purpose: ServicePurpose; enabled: boolean; description: string; sources: SourceInput[] }>({
   name: '',
+  purpose: 'routing',
   enabled: true,
   description: '',
   sources: []
@@ -271,8 +288,10 @@ async function initForm() {
   const source = props.clone ? null : service;
   editingId.value = source?.id || '';
   references.value = emptyReferences();
+  referencesLoaded.value = false;
   referencesError.value = '';
   form.name = service ? service.name + (props.clone ? '-副本' : '') : '';
+  form.purpose = service?.purpose ?? props.defaultPurpose;
   form.enabled = service ? service.enabled !== false : true;
   form.description = service?.description || '';
   form.sources = (service?.sources || []).map(s => ({ ...s, ...(props.clone ? { id: undefined } : {}) }));
@@ -283,7 +302,10 @@ async function initForm() {
   if (!source) return;
   try {
     const refs = await policyAPI.serviceReferences(source.id);
-    if (editingId.value === source.id) references.value = refs;
+    if (editingId.value === source.id) {
+      references.value = refs;
+      referencesLoaded.value = true;
+    }
   } catch (e) {
     if (editingId.value === source.id) referencesError.value = '读取引用失败: ' + (e as Error).message;
   }
@@ -293,6 +315,7 @@ async function initForm() {
 function buildPayload(): ServiceInput {
   return {
     name: form.name.trim(),
+    purpose: form.purpose,
     enabled: form.enabled,
     description: form.description.trim(),
     domains: lines(domainsText.value),

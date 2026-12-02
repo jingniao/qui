@@ -384,7 +384,7 @@ async function load() {
   try {
     const [result, sets, outs, gs, cs, serverChoices, egress] = await readTogether([
       policyAPI.list(page.value, keyword.value),
-      policyAPI.services(1, 100),
+      policyAPI.services(1, 100, 'routing'),
       proxyAPI.outbounds('', 1, 100),
       choices((p, s) => proxyAPI.groups('', p, s)),
       choices((p, s) => proxyAPI.chains('', p, s)),

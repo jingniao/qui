@@ -193,7 +193,7 @@ func reviewState(state desiredstate.State) map[string]reviewRecord {
 	}
 	for _, value := range state.Inbounds {
 		record := add("inbounds", value.ID)
-		publicFields(record, "", value, "protocol", "core", "listen", "port", "enabled", "credential_ids", "default_outbound", "subscription_visible")
+		publicFields(record, "", value, "protocol", "core", "listen", "port", "enabled", "credential_ids", "default_outbound", "subscription_visible", "egress_source_ip", "egress_source_mode", "egress_source_list")
 		reviewSettings(record, value.Settings)
 		save(record)
 	}

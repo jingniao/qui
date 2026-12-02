@@ -5,7 +5,7 @@
       <PageHeader
         title="规则集"
         parent="分流控制"
-        description="统一维护可复用的域名、域名后缀、关键字、IP 与 CIDR 集合，并可引入外部规则来源。只定义匹配目标，不包含转发动作，供客户端策略与节点策略共同引用。"
+        description="管理分流和出口名单使用的域名、关键字、IP 与 CIDR 集合。"
       >
         <template #actions>
           <button type="button" @click="openCreate" class="ios-btn-primary inline-flex items-center gap-1.5">
@@ -16,6 +16,10 @@
           </button>
         </template>
       </PageHeader>
+      <div role="group" aria-label="规则集用途" class="ios-segmented-container mt-4 inline-flex">
+        <button type="button" class="ios-segmented-item" :class="{ active: purpose === 'routing' }" :aria-pressed="purpose === 'routing'" @click="switchPurpose('routing')">分流规则集</button>
+        <button type="button" class="ios-segmented-item" :class="{ active: purpose === 'egress_list' }" :aria-pressed="purpose === 'egress_list'" @click="switchPurpose('egress_list')">出口名单规则集</button>
+      </div>
     </div>
 
     <!-- Table States -->
@@ -33,7 +37,7 @@
         <th>规则集名称</th>
         <th>来源 / 版本</th>
         <th>匹配规模 (域名 / 关键字 / IP)</th>
-        <th>Clash Rule-Provider 引用</th>
+        <th v-if="purpose === 'routing'">Clash Rule-Provider 引用</th>
         <th>状态</th>
         <th>更新时间</th>
         <th class="text-right pr-6">操作</th>
@@ -75,7 +79,7 @@
           </td>
 
           <!-- 4. Rule Provider Quick Copy -->
-          <td class="text-xs">
+          <td v-if="purpose === 'routing'" class="text-xs">
             <button
               type="button"
               @click="openProviderModal(service)"
@@ -119,12 +123,13 @@
     </DataTable>
 
     <!-- Rule-Provider Dialog -->
-    <ServiceProviderDialog v-model="providerModalVisible" :service="selectedService" />
+    <ServiceProviderDialog v-if="purpose === 'routing'" v-model="providerModalVisible" :service="selectedService" />
 
     <ServiceSetEditor
       v-model="editorOpen"
       :service="editorTarget"
       :clone="editorClone"
+      :default-purpose="purpose"
       @saved="load"
       @deleted="load"
     />
@@ -133,7 +138,7 @@
     <ConfirmDialog
       v-model="confirmVisible"
       title="删除规则集"
-      :message="`确定删除规则集【${target?.name || ''}】？被客户端策略或节点策略引用的集合请先解除引用。`"
+      :message="`确定删除规则集【${target?.name || ''}】？请先解除已有引用。`"
       @confirm="remove"
     />
   </div>
@@ -141,8 +146,9 @@
 
 <script setup lang="ts">
 import { retainedQuery, removePageItem } from '../../../app/retainedQuery';
-import { ref, onMounted, onUnmounted } from 'vue';
-import { policyAPI, type ServiceSet } from '../api';
+import { computed, ref, watch, onMounted, onUnmounted } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { policyAPI, type ServicePurpose, type ServiceSet } from '../api';
 import { formatTime } from '../../../app/auth';
 import { showToast } from '../../../app/api';
 import PageHeader from '../../../components/PageHeader.vue';
@@ -164,6 +170,9 @@ const pageHeading = ref<HTMLElement>();
 const total = ref(0);
 const error = ref('');
 const loading = ref(false);
+const route = useRoute();
+const router = useRouter();
+const purpose = computed<ServicePurpose>(() => route.query.purpose === 'egress_list' ? 'egress_list' : 'routing');
 
 const editorOpen = ref(false);
 const editorTarget = ref<ServiceSet | null>(null);
@@ -178,11 +187,11 @@ let generation = 0;
 const display = retainedQuery(() => { services.value = []; total.value = 0; });
 async function load() {
   const size = pageSize.value;
-  display.begin(page.value, size);
+  display.begin(purpose.value, page.value, size);
   const current = ++generation;
   loading.value = true; error.value = '';
   try {
-    const result = await policyAPI.services(page.value, size);
+    const result = await policyAPI.services(page.value, size, purpose.value);
     if (current !== generation) return;
     const lastPage = Math.max(1, Math.ceil(result.total / size));
     if (page.value > lastPage) {
@@ -200,6 +209,19 @@ async function load() {
     if (current === generation) loading.value = false;
   }
 }
+
+function switchPurpose(value: ServicePurpose) {
+  const query = { ...route.query };
+  if (value === 'routing') delete query.purpose;
+  else query.purpose = value;
+  return router.replace({ query });
+}
+
+watch(purpose, () => {
+  page.value = 1;
+  providerModalVisible.value = false;
+  void load();
+});
 
 function changePage(value: number) {
   page.value = value;

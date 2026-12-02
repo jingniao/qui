@@ -92,7 +92,10 @@ export interface SourceInput {
   xrayTag?: string;
 }
 
+export type ServicePurpose = 'routing' | 'egress_list';
+
 export interface ServiceInput {
+  purpose: ServicePurpose;
   name: string;
   enabled: boolean;
   description: string;
@@ -106,6 +109,9 @@ export interface ServiceInput {
 export interface ServiceReferences {
   nodePolicies: { id: string; name: string; enabled: boolean }[];
   clientProfiles: { id: string; name: string; active: boolean; rules: { id: string; enabled: boolean }[] }[];
+  nodes: { id: string; name: string }[];
+  hostLists: { id: string; name: string }[];
+  inbounds: { id: string; name: string; nodeId: string; nodeName: string }[];
 }
 
 export interface ServiceSet extends ServiceInput {
@@ -130,7 +136,8 @@ export const policyAPI = {
   save: (id: string | null, value: PolicyInput) =>
     request<PolicyRecord>(id ? `/policies/${id}` : '/policies', id ? 'PUT' : 'POST', value),
   delete: (id: string) => request(`/policies/${id}`, 'DELETE'),
-  services: (page = 1, size = 20) => request<Page<ServiceSet>>(`/service-sets?page=${page}&pageSize=${size}`),
+  services: (page = 1, size = 20, purpose?: ServicePurpose) =>
+    request<Page<ServiceSet>>(`/service-sets?page=${page}&pageSize=${size}${purpose ? '&purpose=' + purpose : ''}`),
   serviceReferences: (id: string) => request<ServiceReferences>(`/service-sets/${id}/references`),
   saveService: (id: string | null, value: ServiceInput) =>
     request<ServiceSet & { references: ServiceReferences }>(id ? `/service-sets/${id}` : '/service-sets', id ? 'PUT' : 'POST', value),

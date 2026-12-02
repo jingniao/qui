@@ -65,6 +65,21 @@ assert.equal(api.buildPayload(egressEditor).egressSourceIp, '192.0.2.10');
 egressEditor.original = { egressSourceIp: '192.0.2.10' };
 egressEditor.form.egressSourceIp = '';
 assert.equal(api.buildPayload(egressEditor).egressSourceIp, '', 'clearing a stored egress IP stays explicit');
+const listedEditor = api.createEditor('server', { ...brokenCanvasEntry,
+  egressSourceIp: '192.0.2.10', egressSourceMode: 'only_listed',
+  egressSourceList: { domains: ['example.com'], suffixes: [], keywords: [], cidrs: [], serviceIds: ['set'] }
+});
+assert.deepEqual(api.buildPayload(listedEditor).egressSourceList, {
+  domains: ['example.com'], suffixes: [], keywords: [], cidrs: [], serviceIds: ['set']
+});
+listedEditor.egressListText = '';
+listedEditor.egressServiceIds = [];
+assert.throws(() => api.buildPayload(listedEditor), /出口名单至少填写一条或选择一个规则集/);
+listedEditor.form.egressSourceIp = '';
+assert.equal(api.buildPayload(listedEditor).egressSourceMode, '');
+assert.deepEqual(api.buildPayload(listedEditor).egressSourceList, {
+  domains: [], suffixes: [], keywords: [], cidrs: [], serviceIds: []
+});
 for (const protocol of protocols) {
   const settings = protocol === 'vless' ? { transport: 'ws', security: 'tls', path: '/proxy', server_name: 'example.com', certificate_pem: 'CERT', private_key_pem: 'KEY', trusted_ca_pem: 'CA' }
     : protocol === 'wireguard' ? { wireguard: { secret_key: '', addresses: ['10.77.0.1/24'], peers: [], mtu: 1420 } }

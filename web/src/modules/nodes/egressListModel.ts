@@ -1,4 +1,5 @@
 import type { EgressList, EgressMode } from './api';
+import type { ServiceSet } from '../routing/api';
 import { ipv4, ipv6 } from './networkValidation';
 
 export const EGRESS_MODE_OPTIONS: { value: EgressMode; label: string }[] = [
@@ -12,6 +13,11 @@ export function egressModeLabel(mode: EgressMode): string {
 }
 
 export const HOST_LIST_HINT = '域名按定时解析结果匹配，CDN 网站可能有漏判；只匹配该域名本身，不含子域名';
+
+export function hostListEligible(set: ServiceSet): boolean {
+  return set.purpose === 'egress_list' && set.enabled && !set.domains.some(domain => domain.includes('*')) &&
+    !set.suffixes.length && !set.keywords?.length && !set.sources.length;
+}
 
 export function emptyEgressList(): EgressList {
   return { domains: [], suffixes: [], keywords: [], cidrs: [], serviceIds: [] };
@@ -48,7 +54,7 @@ export function parseEgressListText(text: string, host: boolean, serviceIds: str
       list.domains.push(line);
     }
   }
-  list.serviceIds = host ? [] : [...serviceIds];
+  list.serviceIds = [...serviceIds];
   return list;
 }
 

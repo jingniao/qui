@@ -196,7 +196,7 @@ try { await allPages(async page => ({ items: page === 1 ? [1] : [], total: 2 }))
 check('incomplete pagination reports an error', incomplete);
 check('node, group and rule-set selectors use complete pagination', page.includes("allPages(page => nodeAPI.choices(page, '', 100))") && page.includes('allPages(page => groupAPI.list(page, 100))') && !page.includes('policyAPI.services(1, 100)'));
 class TestAPIError extends Error { constructor(status, details) { super('规则集仍被引用'); this.status = status; this.details = details; } }
-const sharedRefs = { nodePolicies: [{ id: 'node', name: '节点策略', enabled: false }], clientProfiles: [{ id: 'profile', name: '配置', active: false, rules: [{ id: 'off', enabled: false }] }] };
+const sharedRefs = { nodePolicies: [{ id: 'node', name: '节点策略', enabled: false }], clientProfiles: [{ id: 'profile', name: '配置', active: false, rules: [{ id: 'off', enabled: false }] }], nodes: [], hostLists: [], inbounds: [] };
 // The rule-set dialog lives in one shared component used by both pages.
 const editorSource = readFileSync(path.resolve(here, '..', 'src', 'modules', 'routing', 'components', 'ServiceSetEditor.vue'), 'utf8');
 const editorScript = editorSource.slice(editorSource.indexOf('<script setup lang="ts">') + '<script setup lang="ts">'.length, editorSource.indexOf('</script>'));
@@ -205,16 +205,16 @@ const editorAction = name => editorAst.statements.find(statement => ts.isFunctio
 const savedPayloads = [];
 const emitted = [];
 const set = {
-  id: 'shared', name: '共享规则', enabled: true, domains: ['example.org'], suffixes: [], keywords: ['openai'], cidrs: [],
+  id: 'shared', name: '共享规则', purpose: 'routing', enabled: true, domains: ['example.org'], suffixes: [], keywords: ['openai'], cidrs: [],
   sources: [{ id: 'src1', url: 'https://example.com/r.txt', format: 'text', behavior: 'domain', intervalSeconds: 3600, lastStatus: 'ok' }]
 };
 const editor = {
-  props: { modelValue: true, service: set, clone: false },
+  props: { modelValue: true, service: set, clone: false, defaultPurpose: 'routing' },
   emit: (...args) => emitted.push(args),
-  editingId: ref(''), references: ref(null), referencesError: ref(''), deletingService: ref(false), saving: ref(false), refreshingSourceId: ref(''),
+  editingId: ref(''), references: ref(null), referencesLoaded: ref(false), referencesError: ref(''), deletingService: ref(false), saving: ref(false), refreshingSourceId: ref(''),
   domainsText: ref(''), suffixesText: ref(''), keywordsText: ref(''), cidrsText: ref(''),
   form: { name: '', enabled: true, description: '', sources: [] },
-  emptyReferences: () => ({ nodePolicies: [], clientProfiles: [] }),
+  emptyReferences: () => ({ nodePolicies: [], clientProfiles: [], nodes: [], hostLists: [], inbounds: [] }),
   APIError: TestAPIError, showToast: () => {},
   policyAPI: {
     serviceReferences: async () => sharedRefs,
@@ -238,6 +238,10 @@ check('keyword lines are trimmed into the payload', isDeepStrictEqual(editorRun.
 editor.props.clone = true;
 await editorRun.initForm();
 check('clone creates an independent shared set without old references or source ids', editor.editingId.value === '' && editor.form.name === '共享规则-副本' && editor.references.value.clientProfiles.length === 0 && editor.form.sources[0].id === undefined && isDeepStrictEqual(editorRun.buildPayload().keywords, ['openai']));
+editor.props.service = null;
+editor.props.defaultPurpose = 'egress_list';
+await editorRun.initForm();
+check('new rule sets inherit the view purpose', editorRun.buildPayload().purpose === 'egress_list');
 check('shared editor explains immediate save and cached-rule semantics', editorSource.includes('放弃配置草稿不会撤销这里的保存') && editorSource.includes('客户端可能继续使用缓存或报告错误') && editorSource.includes('profile.active') && editorSource.includes('rule.enabled') && editorSource.includes('policy.enabled'));
 check('shared deletion confirmation temporarily hides its higher-layer drawer without clearing the draft', editorSource.includes('v-if="!deletingService"\n    :model-value="modelValue"'));
 check('shared editor has keywords and external sources', editorSource.includes('v-model="keywordsText"') && editorSource.includes('form.sources'));

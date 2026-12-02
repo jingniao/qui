@@ -376,6 +376,21 @@
             </label>
             <template v-if="listForm.hostSourceMode">
               <textarea v-model="listForm.hostListText" rows="4" class="form-input-base font-mono w-full" aria-label="服务器出站名单" placeholder="每行一条：example.com、1.1.1.0/24"></textarea>
+              <div class="space-y-1">
+                <p>引用规则集</p>
+                <p>只显示仅含精确域名和 IP 的出口名单规则集</p>
+                <div v-if="hostServiceSetChoices.length" class="flex max-h-32 flex-wrap gap-x-3 gap-y-1 overflow-y-auto">
+                  <label v-for="set in hostServiceSetChoices" :key="set.id" class="flex items-center gap-1.5 text-ios-label">
+                    <input v-model="listForm.hostServiceIds" type="checkbox" :value="set.id" />
+                    {{ set.name }}
+                  </label>
+                </div>
+                <p v-for="set in unavailableHostSets" :key="set.id" class="flex items-center gap-2">
+                  {{ set.name }}（不可用）
+                  <button type="button" class="ios-action-btn-secondary" @click="listForm.hostServiceIds = listForm.hostServiceIds.filter(id => id !== set.id)">移除引用</button>
+                </p>
+              </div>
+              <p v-if="serviceSetError" class="text-ios-red">{{ serviceSetError }}</p>
               <p>{{ HOST_LIST_HINT }}</p>
               <p v-if="isPublicAddress(form.hostSourceIpv4) || isPublicAddress(form.hostSourceIpv6)" class="text-ios-orange">这个 IP 就是服务器默认使用的地址，名单外的流量也会用它</p>
             </template>
@@ -440,7 +455,7 @@ import {
   MACHINE_TRAFFIC_METHODS, MACHINE_TRAFFIC_UNITS, formFromSettings, payloadFromForm, type MachineTrafficForm
 } from '../../machineTrafficModel';
 import { addressChanges, validConnectHost, candidateLabel, type NodeAddress } from '../../nodeAddress';
-import { EGRESS_MODE_OPTIONS, HOST_LIST_HINT, emptyEgressList, formatEgressListText, parseEgressListText } from '../../egressListModel';
+import { EGRESS_MODE_OPTIONS, HOST_LIST_HINT, emptyEgressList, formatEgressListText, hostListEligible, parseEgressListText } from '../../egressListModel';
 import type { EgressMode } from '../../api';
 import { policyAPI, type ServiceSet } from '../../../routing/api';
 import { allPages } from '../../../../app/pagination';
@@ -507,7 +522,8 @@ const listForm = reactive({
   outboundListText: '',
   outboundServiceIds: [] as string[],
   hostSourceMode: '' as EgressMode,
-  hostListText: ''
+  hostListText: '',
+  hostServiceIds: [] as string[]
 });
 
 function loadListForm(node: NodeView) {
@@ -516,7 +532,8 @@ function loadListForm(node: NodeView) {
     outboundListText: formatEgressListText(node.outboundSourceList),
     outboundServiceIds: [...(node.outboundSourceList?.serviceIds || [])],
     hostSourceMode: node.hostSourceMode || '',
-    hostListText: formatEgressListText(node.hostSourceList)
+    hostListText: formatEgressListText(node.hostSourceList),
+    hostServiceIds: [...(node.hostSourceList?.serviceIds || [])]
   });
 }
 
@@ -526,12 +543,14 @@ let serviceSetsLoaded = false;
 // Enabled rule sets can be chosen; a disabled one stays listed only while it is
 // selected, so the Owner can see and remove it.
 const serviceSetChoices = computed(() => serviceSets.value.filter(set => set.enabled || listForm.outboundServiceIds.includes(set.id)));
-watch(() => listForm.outboundSourceMode, async mode => {
+const hostServiceSetChoices = computed(() => serviceSets.value.filter(hostListEligible));
+const unavailableHostSets = computed(() => serviceSets.value.filter(set => listForm.hostServiceIds.includes(set.id) && !hostListEligible(set)));
+watch(() => listForm.outboundSourceMode || listForm.hostSourceMode, async mode => {
   if (!mode || serviceSetsLoaded) return;
   serviceSetsLoaded = true;
   serviceSetError.value = '';
   try {
-    serviceSets.value = (await allPages(page => policyAPI.services(page, 100))).items;
+    serviceSets.value = (await allPages(page => policyAPI.services(page, 100, 'egress_list'))).items;
   } catch (e) {
     serviceSetsLoaded = false;
     serviceSetError.value = `读取规则集失败：${(e as Error).message}`;
@@ -621,7 +640,8 @@ const snapshots = computed(() => ({
     outboundListText: listForm.outboundListText,
     outboundServiceIds: [...listForm.outboundServiceIds].sort(),
     hostSourceMode: listForm.hostSourceMode,
-    hostListText: listForm.hostListText
+    hostListText: listForm.hostListText,
+    hostServiceIds: [...listForm.hostServiceIds].sort()
   }
 }));
 
@@ -659,7 +679,7 @@ function validateNetwork() {
 interface NetworkSnapshot {
   outboundSourceIp: string; outboundInterface: string; hostSourceIpv4: string; hostSourceIpv6: string;
   outboundSourceMode: EgressMode; outboundListText: string; outboundServiceIds: string[];
-  hostSourceMode: EgressMode; hostListText: string;
+  hostSourceMode: EgressMode; hostListText: string; hostServiceIds: string[];
 }
 
 // A list mode only exists while its IP does: clearing the IP sends the
@@ -668,10 +688,10 @@ function networkBody(submitted: NetworkSnapshot) {
   const outboundMode = submitted.outboundSourceIp ? submitted.outboundSourceMode : '';
   const hostMode = submitted.hostSourceIpv4 || submitted.hostSourceIpv6 ? submitted.hostSourceMode : '';
   const outboundList = outboundMode ? parseEgressListText(submitted.outboundListText, false, submitted.outboundServiceIds) : emptyEgressList();
-  const hostList = hostMode ? parseEgressListText(submitted.hostListText, true) : emptyEgressList();
+  const hostList = hostMode ? parseEgressListText(submitted.hostListText, true, submitted.hostServiceIds) : emptyEgressList();
   const outboundEntries = outboundList.domains.length + outboundList.suffixes.length + outboundList.keywords.length + outboundList.cidrs.length + outboundList.serviceIds.length;
   if (outboundMode && !outboundEntries) throw new Error('核心出站名单至少填写一条或选择一个规则集');
-  if (hostMode && !hostList.domains.length && !hostList.cidrs.length) throw new Error('服务器出站名单不能为空');
+  if (hostMode && !hostList.domains.length && !hostList.cidrs.length && !hostList.serviceIds.length) throw new Error('服务器出站名单至少填写一条或选择一个规则集');
   return {
     outboundSourceIp: submitted.outboundSourceIp,
     outboundInterface: submitted.outboundInterface,

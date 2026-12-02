@@ -4053,7 +4053,7 @@ function cloneService(service: ServiceSet) {
 }
 
 async function reloadServiceSets() {
-  serviceSets.value = (await allPages(page => policyAPI.services(page, 100))).items;
+  serviceSets.value = (await allPages(page => policyAPI.services(page, 100, 'routing'))).items;
 }
 
 async function onServiceSaved(saved: ServiceSet & { references: ServiceReferences }) {
@@ -4376,7 +4376,7 @@ async function loadChoices() {
   try {
     const [presetsResult, setsResult, nodesResult, groupsResult] = await Promise.all([
       clientPolicyAPI.presets(),
-      allPages(page => policyAPI.services(page, 100)),
+      allPages(page => policyAPI.services(page, 100, 'routing')),
       allPages(page => nodeAPI.choices(page, '', 100)),
       allPages(page => groupAPI.list(page, 100))
     ]);

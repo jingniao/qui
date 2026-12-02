@@ -275,6 +275,36 @@ func TestComparisonReportsNodeNetworkSettingsAddChangeClearAndUnchanged(t *testi
 
 func ptrRevision(value int64) *int64 { return &value }
 
+func TestComparisonReportsInboundEgressChanges(t *testing.T) {
+	previous := desiredstate.State{Inbounds: []desiredstate.Inbound{{ID: "entry", EgressSourceIP: "192.0.2.10"}}}
+	current := previous
+	current.Inbounds = append([]desiredstate.Inbound(nil), previous.Inbounds...)
+	current.Inbounds[0].EgressSourceIP = "192.0.2.11"
+	changes := compareStates(previous, current)
+	if len(changes) != 1 || changes[0].Category != "inbounds" || changes[0].ID != "entry" ||
+		changes[0].Field != "egress_source_ip" || changes[0].Before != `"192.0.2.10"` || changes[0].After != `"192.0.2.11"` {
+		t.Fatalf("IP-only diff = %+v", changes)
+	}
+	listed := current
+	listed.Inbounds = append([]desiredstate.Inbound(nil), current.Inbounds...)
+	listed.Inbounds[0].EgressSourceMode = desiredstate.EgressModeOnlyListed
+	listed.Inbounds[0].EgressSourceList = &desiredstate.EgressList{Domains: []string{"example.com"}}
+	changes = compareStates(current, listed)
+	if len(changes) != 2 || changes[0].Field != "egress_source_list" || changes[0].After != `{"domains":["example.com"]}` ||
+		changes[1].Field != "egress_source_mode" || changes[1].After != `"only_listed"` {
+		t.Fatalf("add list diff = %+v", changes)
+	}
+	cleared := desiredstate.State{Inbounds: []desiredstate.Inbound{{ID: "entry"}}}
+	changes = compareStates(listed, cleared)
+	if len(changes) != 3 || changes[0].Field != "egress_source_ip" ||
+		changes[1].Field != "egress_source_list" || changes[2].Field != "egress_source_mode" {
+		t.Fatalf("clear list and IP diff = %+v", changes)
+	}
+	if changes := compareStates(listed, listed); len(changes) != 0 {
+		t.Fatalf("unchanged inbound = %+v", changes)
+	}
+}
+
 func TestComparisonStableForResourceOrderPreservesHopOrderAndRemoval(t *testing.T) {
 	previous := desiredstate.State{Revision: 1, Outbounds: []desiredstate.Outbound{{ID: "a", Protocol: "direct", Enabled: true}, {ID: "b", Protocol: "block", Enabled: true}}, ProxyChains: []desiredstate.ProxyChain{{ID: "chain", NodeIDs: []string{"a", "b", "c"}, OutboundIDs: []string{"ab", "bc"}}}}
 	next := desiredstate.State{Revision: 2, Outbounds: []desiredstate.Outbound{previous.Outbounds[1], previous.Outbounds[0]}, ProxyChains: previous.ProxyChains}

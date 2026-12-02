@@ -672,7 +672,7 @@ async function load() {
       choices((p, size) => nodeAPI.choices(p, '', size)),
       groupAPI.list(1, 100),
       choices((p, size) => userAPI.choices(p, '', size)),
-      policyAPI.services(1, 100),
+      policyAPI.services(1, 100, 'routing'),
       serverEgressGroupAPI.list(),
       editingId.value ? policyAPI.get(editingId.value) : Promise.resolve(null)
     ]);

@@ -2,6 +2,7 @@ import type { CertificateMatches, ForwardSettings, ForwardTarget, Inbound, Inbou
 import type { CoreName, NodeView } from '../../../nodes/api';
 import { nodeHasUserCore, blockedCores, findCore, multiCoreSupported, nodeCores, primaryCoreName } from '../../../nodes/coreSummary';
 import { connectAddress } from '../../../nodes/nodeAddress';
+import { emptyEgressList, formatEgressListText, parseEgressListText } from '../../../nodes/egressListModel';
 import { generateShortId, internalRelaySettingsReason, nonemptyLines, publicReality, serverSettingsReason, validateServerFields, xhttpSecurityFallback, xhttpSecurityNote } from './serverSettingsModel';
 import type { ManagedCertificate } from '../../../system/certificatesApi';
 export { transportChoices, securityChoices, flowChoices, visibleChoices, internalRelaySettingsReason, serverSettingsReason, validateServerFields, XHTTP_MODES, generateShortId, appendShortId, sniFromTarget, fillServerNamesFromTarget, randomXhttpPath, REALITY_HANDSHAKE_PRESETS, xhttpSecurityFallback } from './serverSettingsModel';
@@ -60,6 +61,8 @@ export interface EditorState {
   addresses: string;
   mtu: number;
   wireguardChanged: boolean;
+  egressListText: string;
+  egressServiceIds: string[];
   protocolDrafts: Record<string, ProtocolSettings>;
 }
 export function createEditor(serverId = '', original: Inbound | null = null, origin: EditorOrigin = 'list'): EditorState {
@@ -75,6 +78,7 @@ export function createEditor(serverId = '', original: Inbound | null = null, ori
     settings: { transport: 'tcp', security: 'none' }, core: ''
   };
   if (original?.certificateId) form.certificateId = original.certificateId;
+  if (original?.egressSourceMode) form.egressSourceMode = original.egressSourceMode;
   if (origin === 'list') {
     form.settings.transport ||= 'tcp'; form.settings.security ||= 'none';
     form.settings.method ||= 'chacha20-ietf-poly1305';
@@ -86,6 +90,8 @@ export function createEditor(serverId = '', original: Inbound | null = null, ori
   }
   if (form.settings.transport === 'xhttp' && !form.settings.xhttp) form.settings.xhttp = { host: '', path: '', mode: '' };
   return { form, origin, original, addresses: original?.settings.wireguard?.addresses.join('\n') || '10.77.0.1/24',
+    egressListText: formatEgressListText(original?.egressSourceList),
+    egressServiceIds: [...(original?.egressSourceList?.serviceIds ?? [])],
     mtu: original?.settings.wireguard?.mtu || 1420, wireguardChanged: false, protocolDrafts: {} };
 }
 export function changeProtocol(state: EditorState, protocol: string) {
@@ -274,7 +280,7 @@ export function certificatePathError(certificatePath = '', privateKeyPath = ''):
 // Match the old list's merge rules, including absent QUIC transport, optional
 // TLS replacements and the empty WireGuard transport. Advanced edits are then
 // applied explicitly; simply opening a step must never add settings/defaults.
-export function buildPayload(state: EditorState, server?: NodeView): InboundInput {
+export function buildPayload(state: EditorState, server?: NodeView, preview = false): InboundInput {
   const f = state.form, p = f.protocol, input = f.settings;
   let settings: ProtocolSettings;
   if (state.origin === 'server') settings = clone(input);
@@ -338,6 +344,16 @@ export function buildPayload(state: EditorState, server?: NodeView): InboundInpu
     enabled: f.enabled, subscriptionVisible: f.internalRelay ? false : f.subscriptionVisible,
     internalRelay: f.internalRelay, defaultOutbound: f.core === 'gost' ? 'direct' : f.defaultOutbound, allowedUserIds: f.allowedUserIds, settings };
   if (f.egressSourceIp || state.original?.egressSourceIp) payload.egressSourceIp = f.egressSourceIp || '';
+  if (f.egressSourceIp || state.original?.egressSourceMode) {
+    payload.egressSourceMode = f.egressSourceIp ? (f.egressSourceMode ?? '') : '';
+    if (!preview) {
+      const list = payload.egressSourceMode ? parseEgressListText(state.egressListText, false, state.egressServiceIds) : emptyEgressList();
+      if (payload.egressSourceMode && !Object.values(list).some(entries => entries.length)) {
+        throw new Error('出口名单至少填写一条或选择一个规则集');
+      }
+      payload.egressSourceList = list;
+    }
+  }
   // An empty core means "the node's current primary core" and is omitted from the
   // request, exactly like the Agent contract; a concrete core is sent explicitly.
   if (f.core) payload.core = f.core;

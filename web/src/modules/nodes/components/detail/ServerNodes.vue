@@ -24,6 +24,9 @@
                 {{ item.name }}
                 <ProtocolBadge :protocol="item.protocol" />
                 <ProtocolBadge v-if="inboundCoreName(item)" :protocol="inboundCoreName(item)" />
+                <p v-if="item.egressSourceIp" class="mt-1 text-xs text-ios-secondary">
+                  <span class="font-mono tabular-nums">{{ item.egressSourceIp }}</span>（{{ egressModeLabel(item.egressSourceMode ?? '') }}）
+                </p>
               </td>
               <td class="font-mono tabular-nums">{{ item.listen }}:{{ item.port }} · {{ listenNetworks(item).join('/').toUpperCase() }}</td>
               <td>{{ item.internalRelay ? '内部中转' : item.allowedUserIds.length ? `${item.allowedUserIds.length} 位指定用户` : '全部授权用户' }}</td>
@@ -69,6 +72,7 @@
 </template>
 <script setup lang="ts">
 import { nodeHasUserCore, nodeCores } from '../../coreSummary';
+import { egressModeLabel } from '../../egressListModel';
 import { ref, watch, onUnmounted, type Ref } from 'vue';
 import type { NodeView } from '../../api';
 import { proxyAPI, choices, strategyNames, type Inbound, type Outbound, type OutboundGroup } from '../../../proxy/api';

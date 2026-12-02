@@ -2,7 +2,9 @@
 # .github/workflows/check.yml. Every archive is checked against its published
 # or pinned SHA-256 before it is extracted, and each binary is exported to the
 # job environment under the variable its tests read (scripts/real-core-packages.sh).
-# The pinned versions come from the workflow-level env of check.yml.
+# The pinned versions come from the workflow-level env of check.yml. The release
+# metadata reads use the job token: shared runner addresses quickly exhaust the
+# anonymous API rate limit once several jobs read it at the same time.
 name: Real cores
 description: Download and verify Xray, sing-box, GOST, mihomo and the qui Nginx build
 runs:
@@ -25,13 +27,15 @@ runs:
         printf 'XRAY_BINARY=%s/cores/xray/xray\n' "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
     - name: Download and verify sing-box
       shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
         asset="sing-box-${SINGBOX_VERSION}-linux-amd64.tar.gz"
         base="https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_VERSION}"
         mkdir -p cores
         curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --tlsv1.2 -o "cores/${asset}" "${base}/${asset}"
-        curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --tlsv1.2 -o cores/singbox-release.json "https://api.github.com/repos/SagerNet/sing-box/releases/tags/v${SINGBOX_VERSION}"
+        curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --tlsv1.2 -H "Authorization: Bearer ${GH_TOKEN}" -o cores/singbox-release.json "https://api.github.com/repos/SagerNet/sing-box/releases/tags/v${SINGBOX_VERSION}"
         expected=$(ASSET="${asset}" node -e '
           const fs = require("fs");
           const release = JSON.parse(fs.readFileSync("cores/singbox-release.json", "utf8"));
@@ -68,13 +72,15 @@ runs:
     # assets daily and cannot be pinned).
     - name: Download and verify mihomo and its geodata
       shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
         asset="mihomo-linux-amd64-compatible-v${MIHOMO_VERSION}.gz"
         base="https://github.com/MetaCubeX/mihomo/releases/download/v${MIHOMO_VERSION}"
         mkdir -p cores/mihomo cores/mihomo-home
         curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --tlsv1.2 -o "cores/${asset}" "${base}/${asset}"
-        curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --tlsv1.2 -o cores/mihomo-release.json "https://api.github.com/repos/MetaCubeX/mihomo/releases/tags/v${MIHOMO_VERSION}"
+        curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --tlsv1.2 -H "Authorization: Bearer ${GH_TOKEN}" -o cores/mihomo-release.json "https://api.github.com/repos/MetaCubeX/mihomo/releases/tags/v${MIHOMO_VERSION}"
         expected=$(ASSET="${asset}" node -e '
           const fs = require("fs");
           const release = JSON.parse(fs.readFileSync("cores/mihomo-release.json", "utf8"));

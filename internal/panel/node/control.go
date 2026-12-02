@@ -70,7 +70,10 @@ type Control struct {
 	// GuardTargetAlert sends one alert message for a node whose Reality handshake
 	// target keeps failing through the Nginx guard. Optional and nil-safe.
 	GuardTargetAlert func(nodeID, message string)
-	guardAlerts      GuardTargetAlerts
+	// GuardTargetDescribe names the server and inbounds of a failing guard route
+	// for the alert text. Optional: without it the alert names only the route.
+	GuardTargetDescribe GuardTargetDescriber
+	guardAlerts         GuardTargetAlerts
 
 	// Logger receives one warning per refused node certificate, so an operator
 	// can see an old Agent still presenting a replaced certificate. Optional;
@@ -777,7 +780,7 @@ func (c *Control) Connect(stream grpc.BidiStreamingServer[pb.AgentMessage, pb.Se
 			}
 		}
 		if heartbeat := message.GetHeartbeat(); heartbeat != nil && c.GuardTargetAlert != nil && message.Sequence > lastSequence {
-			for _, alert := range c.guardAlerts.Observe(id, heartbeat.Cores) {
+			for _, alert := range c.guardAlerts.ObserveWith(id, heartbeat.Cores, c.GuardTargetDescribe) {
 				c.GuardTargetAlert(id, alert)
 			}
 		}

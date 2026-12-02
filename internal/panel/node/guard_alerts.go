@@ -30,6 +30,37 @@ type GuardTargetAlerts struct {
 // Observe takes one heartbeat's core statuses and returns the alert messages
 // to send for this node.
 func (g *GuardTargetAlerts) Observe(nodeID string, cores []*pb.CoreStatus) []string {
+	return g.ObserveWith(nodeID, cores, nil)
+}
+
+// GuardTargetDescriber names where a guarded route lives, for example the
+// server and the inbounds whose Reality server names include serverName.
+type GuardTargetDescriber func(nodeID, serverName string) string
+
+// ObserveWith is Observe with each alert prefixed by describe's location text,
+// so an Owner can tell which server and inbound the failing route belongs to.
+// describe runs only for an alert that is about to be sent.
+func (g *GuardTargetAlerts) ObserveWith(nodeID string, cores []*pb.CoreStatus, describe GuardTargetDescriber) []string {
+	messages := g.observe(nodeID, cores)
+	if describe != nil {
+		for index := range messages {
+			messages[index].text = describe(nodeID, messages[index].serverName) + "：" + messages[index].text
+		}
+	}
+	return texts(messages)
+}
+
+type guardAlert struct{ serverName, text string }
+
+func texts(alerts []guardAlert) []string {
+	result := make([]string, len(alerts))
+	for index, alert := range alerts {
+		result[index] = alert.text
+	}
+	return result
+}
+
+func (g *GuardTargetAlerts) observe(nodeID string, cores []*pb.CoreStatus) []guardAlert {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.alerted == nil {
@@ -37,7 +68,7 @@ func (g *GuardTargetAlerts) Observe(nodeID string, cores []*pb.CoreStatus) []str
 	}
 	prefix := nodeID + "\x00"
 	reported := false
-	var messages []string
+	var messages []guardAlert
 	for _, status := range cores {
 		if status.GetName() != desiredstate.CoreNginx {
 			continue
@@ -50,7 +81,7 @@ func (g *GuardTargetAlerts) Observe(nodeID string, cores []*pb.CoreStatus) []str
 				delete(g.alerted, key)
 			case target.ConsecutiveFailures >= GuardTargetAlertThreshold && !g.alerted[key]:
 				g.alerted[key] = true
-				messages = append(messages, fmt.Sprintf("防偷流量守卫经 %s 访问握手目标 %s 已连续 %d 次失败：%s。该入站的新连接无法握手，请检查握手目标、CDN 和节点 DNS。", target.ServerName, target.Target, target.ConsecutiveFailures, describeGuardError(target.LastError)))
+				messages = append(messages, guardAlert{serverName: target.ServerName, text: fmt.Sprintf("防偷流量守卫经 %s 访问握手目标 %s 已连续 %d 次失败：%s。该入站的新连接无法握手，请检查握手目标、CDN 和节点 DNS。", target.ServerName, target.Target, target.ConsecutiveFailures, describeGuardError(target.LastError))})
 			}
 		}
 	}

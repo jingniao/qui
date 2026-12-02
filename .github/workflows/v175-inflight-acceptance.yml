@@ -1,0 +1,82 @@
+name: v1.7.5 in-flight upgrade acceptance
+
+on:
+  push:
+    branches: [acceptance/v175-inflight-881]
+
+permissions:
+  contents: read
+
+env:
+  CANDIDATE_SHA: 6d8767fe768cdfcb18dd5a9c8b3c37abedcec1cf
+  CANDIDATE_VERSION: 1.14.1
+
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the candidate Linux installer bundle
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          npm --prefix web ci
+          npm --prefix web run build
+          bundle=proxy-control-$CANDIDATE_VERSION-linux-amd64
+          output=$RUNNER_TEMP/candidate
+          stage=$RUNNER_TEMP/stage/$bundle
+          install -d "$output" "$stage/bin" "$stage/deploy"
+          printf '%s\n' "$CANDIDATE_VERSION" > "$stage/VERSION"
+          printf '%s\n' "$CANDIDATE_SHA" > "$output/source-sha"
+          for entry in panel:proxy-panel agent:proxy-agent qui-update-db:qui-update-db qui-update-state:qui-update-state; do
+            CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$CANDIDATE_VERSION" \
+              -o "$stage/bin/${entry#*:}" "./cmd/${entry%:*}"
+          done
+          cp -R deploy/{linux,systemd,openrc,examples} "$stage/deploy/"
+          tar -C "$RUNNER_TEMP/stage" -czf "$output/$bundle.tar.gz" "$bundle"
+          cd "$output"
+          sha256sum "$bundle.tar.gz" > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-linux-amd64
+          path: ${{ runner.temp }}/candidate/
+          if-no-files-found: error
+          retention-days: 3
+
+  resume:
+    name: Resume ${{ matrix.scenario }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: candidate
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [system, worker]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-linux-amd64
+          path: ${{ runner.temp }}/candidate
+      - name: Run the real installer and resume the original task
+        run: |
+          sudo --preserve-env=GITHUB_ACTIONS python3 -u scripts/accept-v175-inflight.py "${{ matrix.scenario }}" \
+            "$RUNNER_TEMP/candidate" "$CANDIDATE_SHA" "$CANDIDATE_VERSION" "$RUNNER_TEMP/evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: acceptance-${{ matrix.scenario }}-evidence
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: warn
+          retention-days: 7

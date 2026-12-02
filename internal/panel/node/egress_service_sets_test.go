@@ -72,6 +72,23 @@ func TestHostListRejectsSuffixServiceSet(t *testing.T) {
 	}
 }
 
+func TestHostListRejectsWildcardDomainServiceSet(t *testing.T) {
+	r, n := egressListNode(t)
+	insertServiceSet(t, r.Database, "wildcard", ServicePurposeEgressList, "domain:*.example.com")
+	err := r.UpdateSettings(context.Background(), n.ID, hostListInput("HK", nil, "wildcard"))
+	var settings *SettingsError
+	if !errors.As(err, &settings) || !strings.Contains(settings.Message, "set wildcard") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestNormalizeEgressListRejectsInlineWildcardDomain(t *testing.T) {
+	_, err := NormalizeEgressList(StoredEgressList{Domains: []string{"*.example.com"}}, "节点出口名单")
+	if err == nil || !strings.Contains(err.Error(), "wildcard") {
+		t.Fatalf("got %v", err)
+	}
+}
+
 func TestHostListCountsExpandedEntries(t *testing.T) {
 	r, n := egressListNode(t)
 	var entries, inline []string

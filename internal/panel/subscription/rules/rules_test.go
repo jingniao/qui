@@ -15,8 +15,11 @@ import (
 // fakeLookup knows one service rule, one node group and one node.
 type fakeLookup struct{}
 
-func (fakeLookup) ServiceSetExists(_ context.Context, id string, requireEnabled bool) bool {
-	return id == "svc-1" || id == "svc-disabled" && !requireEnabled
+func (fakeLookup) ValidateServiceSet(_ context.Context, id string, requireEnabled bool) error {
+	if id == "svc-1" || id == "svc-disabled" && !requireEnabled {
+		return nil
+	}
+	return ErrServiceSetUnavailable
 }
 func (fakeLookup) NodeGroupExists(_ context.Context, id string) bool { return id == "group-1" }
 func (fakeLookup) NodeExists(_ context.Context, id string) bool      { return id == "node-1" }

@@ -253,6 +253,10 @@ func (s *Service) expandServiceSet(ctx context.Context, id string, native bool, 
 	if err != nil {
 		return err
 	}
+	return s.appendServiceSet(ctx, service, native, dst)
+}
+
+func (s *Service) appendServiceSet(ctx context.Context, service ServiceSet, native bool, dst *desiredstate.EgressList) error {
 	if !service.Enabled {
 		return nil
 	}
@@ -274,7 +278,7 @@ func (s *Service) expandServiceSet(ctx context.Context, id string, native bool, 
 			return nil
 		}
 	}
-	srcEntries, err := s.Repository.SourceEntries(ctx, id)
+	srcEntries, err := s.Repository.SourceEntries(ctx, service.ID)
 	if err != nil {
 		return err
 	}

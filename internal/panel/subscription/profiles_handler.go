@@ -38,7 +38,12 @@ func (h *Handler) profileError(w http.ResponseWriter, state rules.ProfileResult,
 	var field *rules.FieldError
 	switch {
 	case errors.As(err, &field):
-		httpapi.ErrorDetails(w, 400, "invalid_rules", field.Message, map[string]any{"field": field.Field})
+		code := "invalid_rules"
+		var coded interface{ Code() string }
+		if errors.As(field, &coded) {
+			code = coded.Code()
+		}
+		httpapi.ErrorDetails(w, 400, code, field.Message, map[string]any{"field": field.Field})
 	case errors.Is(err, rules.ErrProfileConflict):
 		httpapi.ErrorDetails(w, 409, "stale_client_policy", "配置已在其他地方修改，草稿已保留", map[string]any{"revision": state.Profile.Revision})
 	case errors.Is(err, rules.ErrConflict):

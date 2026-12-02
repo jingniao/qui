@@ -2,6 +2,7 @@ package rules
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/netip"
 	"net/url"
@@ -18,18 +19,22 @@ import (
 type FieldError struct {
 	Field   string `json:"field"`
 	Message string `json:"message"`
+	cause   error
 }
 
 func (e *FieldError) Error() string { return e.Field + ": " + e.Message }
+func (e *FieldError) Unwrap() error { return e.cause }
 
 func fieldError(field, format string, args ...any) *FieldError {
 	return &FieldError{Field: field, Message: fmt.Sprintf(format, args...)}
 }
 
-// Lookup reports whether the panel objects a template refers to exist. A nil
+var ErrServiceSetUnavailable = errors.New("service set unavailable")
+
+// Lookup validates references to panel objects. A nil
 // Lookup accepts every reference; the store validates with a real one.
 type Lookup interface {
-	ServiceSetExists(ctx context.Context, id string, requireEnabled bool) bool
+	ValidateServiceSet(ctx context.Context, id string, requireEnabled bool) error
 	NodeGroupExists(ctx context.Context, id string) bool
 	NodeExists(ctx context.Context, id string) bool
 }
@@ -206,7 +211,7 @@ func Validate(ctx context.Context, template Template, lookup Lookup) error {
 			return fieldError(field+".description", "备注最多 %d 个字符", MaxDescription)
 		}
 		if err := validatePayload(ctx, rule, providers, lookup); err != nil {
-			return fieldError(field+".payload", "%s", err.Error())
+			return &FieldError{Field: field + ".payload", Message: err.Error(), cause: err}
 		}
 		if rule.NoResolve && !noResolvable[rule.Type] {
 			return fieldError(field+".noResolve", "%s 规则不支持 no-resolve", rule.Type)
@@ -490,8 +495,15 @@ func validatePayload(ctx context.Context, rule Rule, providers map[string]bool, 
 	case RuleSet:
 		if strings.HasPrefix(payload, ServicePrefix) {
 			id := strings.TrimPrefix(payload, ServicePrefix)
-			if id == "" || (lookup != nil && !lookup.ServiceSetExists(ctx, id, rule.Enabled)) {
+			if id == "" {
 				return fmt.Errorf("服务规则 %q 不存在或已禁用", id)
+			}
+			if lookup != nil {
+				err := lookup.ValidateServiceSet(ctx, id, rule.Enabled)
+				if errors.Is(err, ErrServiceSetUnavailable) {
+					return fmt.Errorf("服务规则 %q 不存在或已禁用", id)
+				}
+				return err
 			}
 			return nil
 		}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"time"
 )
 
@@ -249,6 +250,13 @@ type Scope struct {
 	NodeIDs   []string `json:"node_ids,omitempty"`
 	GroupIDs  []string `json:"group_ids,omitempty"`
 }
+
+// MatchesCredential checks the user and device restrictions of a policy scope.
+func (s Scope) MatchesCredential(credential Credential) bool {
+	return (len(s.UserIDs) == 0 || slices.Contains(s.UserIDs, credential.UserID)) &&
+		(len(s.DeviceIDs) == 0 || slices.Contains(s.DeviceIDs, credential.DeviceID))
+}
+
 type Match struct {
 	Domains    []string `json:"domains,omitempty"`
 	Suffixes   []string `json:"suffixes,omitempty"`

@@ -96,6 +96,29 @@ func TestEgressListXrayConflictsInboundPolicy(t *testing.T) {
 	}
 }
 
+func TestEgressListXrayConflictsOnlyForInboundPolicyScope(t *testing.T) {
+	s := conflictState()
+	s.Inbounds[0].CredentialIDs = []string{"alice"}
+	s.Inbounds = append(s.Inbounds, Inbound{ID: "in2", Enabled: true, CredentialIDs: []string{"bob"}})
+	s.Credentials = []Credential{
+		{ID: "alice", UserID: "alice", DeviceID: "phone"},
+		{ID: "bob", UserID: "bob", DeviceID: "laptop"},
+	}
+	xray := map[string]bool{"in1": true}
+	for _, scope := range []Scope{{UserIDs: []string{"bob"}}, {DeviceIDs: []string{"laptop"}}, {
+		UserIDs: []string{"alice"}, DeviceIDs: []string{"laptop"},
+	}} {
+		s.Policies[0].Scope = scope
+		if err := EgressListXrayConflicts(s, true, xray); err != nil {
+			t.Fatalf("policy scope %+v does not include in1: %v", scope, err)
+		}
+	}
+	s.Policies[0].Scope = Scope{UserIDs: []string{"alice"}, DeviceIDs: []string{"phone"}}
+	if got := conflictsOf(t, EgressListXrayConflicts(s, true, xray)); len(got) != 1 || got[0].InboundID != "in1" {
+		t.Fatalf("scoped policy conflict = %+v", got)
+	}
+}
+
 func TestEgressListXrayConflictsExceptWithNodeList(t *testing.T) {
 	s := conflictState()
 	s.Policies = nil

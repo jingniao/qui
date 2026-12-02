@@ -54,15 +54,13 @@ func inboundListReferences(ctx context.Context, tx *sql.Tx, serviceID string) ([
 }
 
 // hostListCompatibleTx refuses an egress list rule set referenced by a server
-// host list once it carries suffix or keyword entries or external sources: the
-// host list is matched by nftables, which knows exact domains and CIDRs only.
+// host list once it contains entries the host list cannot flatten.
 func hostListCompatibleTx(ctx context.Context, tx *sql.Tx, serviceID string, servers []NodeReference) error {
-	var incompatible int
-	if err := tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM service_set_entries WHERE service_id=? AND kind IN ('suffix','keyword'))
-		+ (SELECT count(*) FROM service_set_sources WHERE service_id=?)`, serviceID, serviceID).Scan(&incompatible); err != nil {
+	compatible, err := node.HostListServiceSetCompatibleTx(ctx, tx, serviceID)
+	if err != nil {
 		return err
 	}
-	if incompatible == 0 {
+	if compatible {
 		return nil
 	}
 	names := make([]string, 0, len(servers))

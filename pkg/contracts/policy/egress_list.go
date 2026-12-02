@@ -7,11 +7,21 @@ import (
 	"strings"
 )
 
-// ValidateEgressList checks and normalizes an egress destination list in place.
+// ValidateEgressList checks and normalizes an expanded egress list in place.
 // Host lists accept only exact domains and IP/CIDR entries within the host
-// limits; node lists also accept suffixes, keywords and native rule sets within
-// the expanded policy limits.
+// limits. Other lists also accept wildcard domains from rule sets, suffixes,
+// keywords and native rule sets within the expanded policy limits.
 func ValidateEgressList(list *desiredstate.EgressList, host bool) error {
+	return validateEgressList(list, host, !host)
+}
+
+// ValidateInlineEgressList validates hand-written core and inbound list
+// entries. Wildcards can be supplied through a rule set.
+func ValidateInlineEgressList(list *desiredstate.EgressList) error {
+	return validateEgressList(list, false, false)
+}
+
+func validateEgressList(list *desiredstate.EgressList, host, wildcard bool) error {
 	if list == nil {
 		return errors.New("egress list is required")
 	}
@@ -36,7 +46,7 @@ func ValidateEgressList(list *desiredstate.EgressList, host bool) error {
 		}
 	}
 	for index, value := range list.Domains {
-		domain, err := Domain(value, false)
+		domain, err := Domain(value, wildcard)
 		if err != nil {
 			return err
 		}

@@ -28,7 +28,7 @@ func NormalizeEgressList(list StoredEgressList, label string) (StoredEgressList,
 	if desired.Count() > desiredstate.MaxPolicyMatchers {
 		return StoredEgressList{}, settingsError(label + "手写条目不能超过 2000 条")
 	}
-	if err := sharedpolicy.ValidateEgressList(desired, false); err != nil {
+	if err := sharedpolicy.ValidateInlineEgressList(desired); err != nil {
 		return StoredEgressList{}, settingsError(label + "无效：" + err.Error())
 	}
 	return StoredEgressList{
@@ -61,16 +61,26 @@ func ValidateEgressServiceSetsTx(ctx context.Context, tx *sql.Tx, ids []string, 
 		if !host {
 			continue
 		}
-		var incompatible int
-		if err := tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM service_set_entries WHERE service_id=? AND kind IN ('suffix','keyword'))
-			+ (SELECT count(*) FROM service_set_sources WHERE service_id=?)`, serviceID, serviceID).Scan(&incompatible); err != nil {
+		compatible, err := HostListServiceSetCompatibleTx(ctx, tx, serviceID)
+		if err != nil {
 			return err
 		}
-		if incompatible > 0 {
-			return settingsError(fmt.Sprintf("规则集「%s」含后缀、关键字或外部来源，服务器出站名单只支持精确域名和 IP", name))
+		if !compatible {
+			return settingsError(fmt.Sprintf("规则集「%s」含通配符域名、后缀、关键字或外部来源，服务器出站名单只支持精确域名和 IP", name))
 		}
 	}
 	return nil
+}
+
+// HostListServiceSetCompatibleTx checks that a rule set can be flattened into
+// the exact domains and CIDRs accepted by a server host list.
+func HostListServiceSetCompatibleTx(ctx context.Context, tx *sql.Tx, serviceID string) (bool, error) {
+	var compatible bool
+	err := tx.QueryRowContext(ctx, `SELECT NOT EXISTS (
+			SELECT 1 FROM service_set_entries WHERE service_id=?
+				AND (kind IN ('suffix','keyword') OR (kind='domain' AND instr(value,'*') > 0))
+		) AND NOT EXISTS (SELECT 1 FROM service_set_sources WHERE service_id=?)`, serviceID, serviceID).Scan(&compatible)
+	return compatible, err
 }
 
 // checkHostListTx applies the host list limits to the hand-written entries

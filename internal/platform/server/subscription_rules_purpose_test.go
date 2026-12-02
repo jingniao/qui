@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"proxycontrol/internal/panel/node"
 	"proxycontrol/internal/panel/policy"
 	"proxycontrol/internal/panel/subscription"
+	"proxycontrol/internal/panel/subscription/rules"
 	"proxycontrol/internal/testutil/dbtest"
 )
 
@@ -27,8 +29,10 @@ func TestRuleProviderHidesEgressListSet(t *testing.T) {
 	if _, err := (serviceRules{policies: policies}).ServiceRule(ctx, set.ID); !errors.Is(err, subscription.ErrServiceRuleNotFound) {
 		t.Fatalf("egress list set served as a rule provider: %v", err)
 	}
-	if (ruleLookup{policies: policies}).ServiceSetExists(ctx, set.ID, true) {
-		t.Fatal("egress list set accepted by a client rule")
+	template := rules.Default()
+	template.Rules = append([]rules.Rule{{ID: "egress", Type: rules.RuleSet, Payload: rules.ServicePrefix + set.ID, Target: rules.TargetDirect, Enabled: true, Priority: 1}}, template.Rules...)
+	if err := rules.Validate(ctx, template, ruleLookup{policies: policies}); !errors.Is(err, node.ErrServicePurposeMismatch) || !strings.Contains(err.Error(), "「出口」") {
+		t.Fatalf("client rule purpose error = %v", err)
 	}
 	if _, err := (serviceRules{policies: policies}).ServiceRule(ctx, "service-netflix"); err != nil {
 		t.Fatalf("routing set: %v", err)

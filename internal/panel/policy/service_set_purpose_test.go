@@ -90,9 +90,14 @@ func TestSaveServiceRejectsHostListIncompatible(t *testing.T) {
 	if _, err := service.Repository.Database.Exec("UPDATE nodes SET name='HK',host_source_ipv4='198.51.100.4',host_source_mode='only_listed',host_source_list_json=? WHERE id=?", `{"domains":[],"cidrs":[],"serviceIds":["`+set.ID+`"]}`, nodeID); err != nil {
 		t.Fatal(err)
 	}
-	_, err := service.Repository.SaveService(ctx, set.ID, ServiceInput{Name: set.Name, Enabled: true, Domains: []string{"netflix.com"}, Suffixes: []string{"nflxvideo.net"}})
-	if !errors.Is(err, node.ErrServiceSetHostListIncompatible) || !strings.Contains(err.Error(), "「HK」") {
-		t.Fatalf("got %v", err)
+	for _, input := range []ServiceInput{
+		{Name: set.Name, Enabled: true, Domains: []string{"netflix.com"}, Suffixes: []string{"nflxvideo.net"}},
+		{Name: set.Name, Enabled: true, Domains: []string{"*.example.com"}},
+	} {
+		_, err := service.Repository.SaveService(ctx, set.ID, input)
+		if !errors.Is(err, node.ErrServiceSetHostListIncompatible) || !strings.Contains(err.Error(), "「HK」") {
+			t.Fatalf("got %v for %+v", err, input)
+		}
 	}
 }
 
@@ -133,15 +138,33 @@ func TestSnapshotExpandsInboundList(t *testing.T) {
 	}
 }
 
+func TestResolveInboundEgressListExpandsWildcardRuleSet(t *testing.T) {
+	service, nodeID, _, _, _ := fixture(t)
+	ctx := context.Background()
+	set := egressSet(t, service, "通配符", ServiceInput{Domains: []string{"*.example.com"}})
+	server, err := service.Nodes.Get(ctx, nodeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := service.ResolveInboundEgressList(ctx, server, node.StoredEgressList{ServiceIDs: []string{set.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(list.Domains, []string{"*.example.com"}) {
+		t.Fatalf("expanded domains = %v", list.Domains)
+	}
+}
+
 func TestDescribeEgressConflictNamesStoredEntries(t *testing.T) {
 	service, nodeID, _, _, _ := fixture(t)
 	ctx := context.Background()
 	set := egressSet(t, service, "流媒体", ServiceInput{Domains: []string{"netflix.com"}})
+	ipSet := egressSet(t, service, "仅含 IP", ServiceInput{CIDRs: []string{"192.0.2.0/24"}})
 	var inboundID string
 	if err := service.Repository.Database.QueryRow("SELECT id FROM inbounds WHERE node_id=?", nodeID).Scan(&inboundID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Repository.Database.Exec("UPDATE inbounds SET name='HK-01',egress_source_ip='192.0.2.7',egress_source_mode='only_listed',egress_source_list_json=? WHERE id=?", `{"domains":["openai.com"],"suffixes":[],"keywords":[],"cidrs":[],"serviceIds":["`+set.ID+`"]}`, inboundID); err != nil {
+	if _, err := service.Repository.Database.Exec("UPDATE inbounds SET name='HK-01',egress_source_ip='192.0.2.7',egress_source_mode='only_listed',egress_source_list_json=? WHERE id=?", `{"domains":["openai.com"],"suffixes":[],"keywords":[],"cidrs":[],"serviceIds":["`+ipSet.ID+`","`+set.ID+`"]}`, inboundID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.Repository.Database.Exec("UPDATE nodes SET name='HK' WHERE id=?", nodeID); err != nil {

@@ -18,10 +18,21 @@ type ruleLookup struct {
 	policies *policy.Repository
 }
 
-func (l ruleLookup) ServiceSetExists(ctx context.Context, id string, requireEnabled bool) bool {
-	// Egress list rule sets never serve client rules or rule providers.
+func (l ruleLookup) ValidateServiceSet(ctx context.Context, id string, requireEnabled bool) error {
 	service, err := l.policies.Service(ctx, id)
-	return err == nil && service.Purpose == node.ServicePurposeRouting && (!requireEnabled || service.Enabled)
+	if errors.Is(err, policy.ErrNotFound) {
+		return rules.ErrServiceSetUnavailable
+	}
+	if err != nil {
+		return err
+	}
+	if service.Purpose != node.ServicePurposeRouting {
+		return node.ServicePurposeMismatch(service.Name, service.Purpose)
+	}
+	if requireEnabled && !service.Enabled {
+		return rules.ErrServiceSetUnavailable
+	}
+	return nil
 }
 
 func (l ruleLookup) NodeGroupExists(ctx context.Context, id string) bool {

@@ -18,19 +18,27 @@ func (s *Service) DescribeEgressConflict(ctx context.Context, nodeID string, con
 	if err != nil {
 		return err
 	}
-	setNames := func(ids []string) ([]string, error) {
+	native := s.nodeNative(ctx, nodeID)
+	setNames := func(class string, ids []string) ([]string, error) {
 		names := make([]string, 0, len(ids))
 		for _, id := range ids {
 			set, err := s.Repository.Service(ctx, id)
 			if err != nil {
 				return nil, fmt.Errorf("rule set %s: %w", id, err)
 			}
-			names = append(names, set.Name)
+			var expanded desiredstate.EgressList
+			if err := s.appendServiceSet(ctx, set, native, &expanded); err != nil {
+				return nil, fmt.Errorf("rule set %s: %w", id, err)
+			}
+			domains, ips := expanded.ConditionClasses()
+			if (class == desiredstate.EgressConflictDomain && domains) || (class == desiredstate.EgressConflictIP && ips) {
+				names = append(names, set.Name)
+			}
 		}
 		return names, nil
 	}
 	listItems := func(class string, list node.StoredEgressList) ([]string, error) {
-		names, err := setNames(list.ServiceIDs)
+		names, err := setNames(class, list.ServiceIDs)
 		if err != nil {
 			return nil, err
 		}
@@ -71,7 +79,7 @@ func (s *Service) DescribeEgressConflict(ctx context.Context, nodeID string, con
 				return fmt.Errorf("policy %s: %w", c.PolicyID, err)
 			}
 			d.PolicyName = record.Name
-			names, err := setNames(record.Match.ServiceIDs)
+			names, err := setNames(c.Class, record.Match.ServiceIDs)
 			if err != nil {
 				return err
 			}

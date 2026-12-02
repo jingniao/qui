@@ -125,7 +125,7 @@ func EgressListXrayConflicts(state State, nodeList bool, xrayInbounds map[string
 	var nodeDomain, nodeIP bool
 	nodeTargets := setOf(state.ListedDirectOutbounds())
 	if nodeListed {
-		nodeDomain, nodeIP = egressListConditionClasses(*state.Network.OutboundSourceList)
+		nodeDomain, nodeIP = state.Network.OutboundSourceList.ConditionClasses()
 		if len(nodeTargets) > 0 {
 			for _, p := range policies {
 				policyDomain, policyIP := matchConditionClasses(p.Match)
@@ -137,15 +137,20 @@ func EgressListXrayConflicts(state State, nodeList bool, xrayInbounds map[string
 	}
 
 	inboundTargets := setOf(state.InboundListedDirectOutbounds())
+	credentials := make(map[string]Credential, len(state.Credentials))
+	for _, credential := range state.Credentials {
+		credentials[credential.ID] = credential
+	}
 	for _, in := range state.Inbounds {
 		if !in.Enabled || !in.EgressListed() || !xrayInbounds[in.ID] || in.EgressSourceList == nil {
 			continue
 		}
-		listDomain, listIP := egressListConditionClasses(*in.EgressSourceList)
+		listDomain, listIP := in.EgressSourceList.ConditionClasses()
 		if len(inboundTargets) > 0 {
 			for _, p := range policies {
 				policyDomain, policyIP := matchConditionClasses(p.Match)
-				if (listDomain && policyDomain || listIP && policyIP) && reach.policyReaches(p, inboundTargets) {
+				if (listDomain && policyDomain || listIP && policyIP) &&
+					policyMatchesInbound(p.Scope, in, credentials) && reach.policyReaches(p, inboundTargets) {
 					add(in.ID, p.ID, listDomain, listIP, policyDomain, policyIP)
 				}
 			}
@@ -167,6 +172,18 @@ func EgressListXrayConflicts(state State, nodeList bool, xrayInbounds map[string
 		return strings.Compare(a.Class, b.Class)
 	})
 	return &EgressListXrayConflictError{Conflicts: conflicts}
+}
+
+func policyMatchesInbound(scope Scope, in Inbound, credentials map[string]Credential) bool {
+	if len(scope.UserIDs) == 0 && len(scope.DeviceIDs) == 0 {
+		return true
+	}
+	for _, id := range in.CredentialIDs {
+		if credential, ok := credentials[id]; ok && scope.MatchesCredential(credential) {
+			return true
+		}
+	}
+	return false
 }
 
 func setOf(ids []string) map[string]bool {
@@ -297,7 +314,8 @@ func stripTargetPrefix(value string) string {
 	return strings.TrimPrefix(value, "chain:")
 }
 
-func egressListConditionClasses(list EgressList) (hasDomain, hasIP bool) {
+// ConditionClasses reports the address classes an expanded list matches.
+func (list EgressList) ConditionClasses() (hasDomain, hasIP bool) {
 	hasDomain = len(list.Domains) > 0 || len(list.Suffixes) > 0 || len(list.Keywords) > 0
 	hasIP = len(list.CIDRs) > 0
 	for _, set := range list.RuleSets {

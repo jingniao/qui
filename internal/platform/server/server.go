@@ -478,7 +478,9 @@ func newServer(c config.Panel, database *sql.DB, files fs.FS, logger *slog.Logge
 	// The client rule template is written through the writer connection and
 	// checked against the node and policy modules, which own what it refers to.
 	ruleStore := &rules.Store{Database: database, Lookup: ruleLookup{nodes: nodeRepository, policies: policyService.Repository}}
-	subscriptionService.ServiceSetEnabled = func(ctx context.Context, id string) bool { return ruleStore.Lookup.ServiceSetExists(ctx, id, true) }
+	subscriptionService.ServiceSetEnabled = func(ctx context.Context, id string) bool {
+		return ruleStore.Lookup.ValidateServiceSet(ctx, id, true) == nil
+	}
 	subscriptionService.ServiceSetSources = func(ctx context.Context, id string) []format.ExternalProvider {
 		svc, err := policyService.Repository.Service(ctx, id)
 		if err != nil {

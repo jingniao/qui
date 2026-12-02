@@ -35,15 +35,17 @@ type NetworkResolver interface {
 }
 
 // ResolveNodeNetwork returns the network settings a node's published state
-// carries. Only a node egress list that references service sets needs the
-// resolver to expand them; every other setting is fully described by the
-// stored values (validated and normalized when they were saved).
+// carries. Only a core outbound list or server host list that references
+// service sets needs the resolver to expand them; every other setting is fully
+// described by the stored values (validated and normalized when they were saved).
 func ResolveNodeNetwork(ctx context.Context, resolver NetworkResolver, n node.Node) (*desiredstate.Network, error) {
-	if n.OutboundSourceMode == desiredstate.EgressModeAll || len(n.OutboundSourceList.ServiceIDs) == 0 {
+	outboundSets := n.OutboundSourceMode != desiredstate.EgressModeAll && len(n.OutboundSourceList.ServiceIDs) > 0
+	hostSets := n.HostSourceMode != desiredstate.EgressModeAll && len(n.HostSourceList.ServiceIDs) > 0
+	if !outboundSets && !hostSets {
 		return desiredstate.NetworkOrNil(n.Network()), nil
 	}
 	if resolver == nil {
-		return nil, errors.New("network resolver unavailable: the node egress list references service sets")
+		return nil, errors.New("network resolver unavailable: a node egress list references service sets")
 	}
 	return resolver.ResolveNetwork(ctx, n)
 }

@@ -287,7 +287,8 @@ func (s *Service) expandServiceSet(ctx context.Context, id string, native bool, 
 
 // ResolveNetwork builds the node's desiredstate.Network, expanding any service
 // sets referenced by its core outbound destination list using the same native
-// and external source rules as policy expansion.
+// and external source rules as policy expansion, and those referenced by its
+// server host list.
 func (s *Service) ResolveNetwork(ctx context.Context, n node.Node) (*desiredstate.Network, error) {
 	network := n.Network()
 	if network.OutboundListed() {
@@ -308,6 +309,24 @@ func (s *Service) ResolveNetwork(ctx context.Context, n node.Node) (*desiredstat
 			return nil, ErrEgressListEmpty
 		}
 		if err := shared.ValidateEgressList(list, false); err != nil {
+			return nil, err
+		}
+	}
+	if network.HostListed() && len(n.HostSourceList.ServiceIDs) > 0 {
+		// Host list rule sets hold only exact domains and CIDRs (checked when the
+		// list and the set are saved); an entry also written by hand counts once.
+		list := network.HostSourceList
+		for _, id := range n.HostSourceList.ServiceIDs {
+			if err := s.expandServiceSet(ctx, id, false, list); err != nil {
+				return nil, err
+			}
+		}
+		list.Domains = uniqueStrings(list.Domains)
+		list.CIDRs = uniqueStrings(list.CIDRs)
+		if list.Empty() {
+			return nil, ErrEgressListEmpty
+		}
+		if err := shared.ValidateEgressList(list, true); err != nil {
 			return nil, err
 		}
 	}

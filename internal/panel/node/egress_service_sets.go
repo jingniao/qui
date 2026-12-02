@@ -1,0 +1,119 @@
+package node
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"proxycontrol/pkg/contracts/desiredstate"
+	sharedpolicy "proxycontrol/pkg/contracts/policy"
+)
+
+// NormalizeEgressList validates and normalizes a core outbound or inbound
+// egress list: at most 2000 hand-written entries, entries valid for a node
+// list, at most 32 distinct rule sets, and not empty. label names the list in
+// the error message.
+func NormalizeEgressList(list StoredEgressList, label string) (StoredEgressList, error) {
+	serviceIDs, err := normalizeServiceIDs(list.ServiceIDs)
+	if err != nil {
+		return StoredEgressList{}, err
+	}
+	desired := list.desired()
+	if desired.Count() == 0 && len(serviceIDs) == 0 {
+		return StoredEgressList{}, settingsError(label + "至少填写一条规则或选择一个规则集")
+	}
+	if desired.Count() > desiredstate.MaxPolicyMatchers {
+		return StoredEgressList{}, settingsError(label + "手写条目不能超过 2000 条")
+	}
+	if err := sharedpolicy.ValidateEgressList(desired, false); err != nil {
+		return StoredEgressList{}, settingsError(label + "无效：" + err.Error())
+	}
+	return StoredEgressList{
+		Domains:    desired.Domains,
+		Suffixes:   desired.Suffixes,
+		Keywords:   desired.Keywords,
+		CIDRs:      desired.CIDRs,
+		ServiceIDs: serviceIDs,
+	}.normalized(), nil
+}
+
+// ValidateEgressServiceSetsTx requires every referenced rule set to exist, be
+// enabled and serve egress lists. For the server host list (host) a set must
+// also carry only exact domains and CIDRs and no external source, because the
+// host list is matched by nftables.
+func ValidateEgressServiceSetsTx(ctx context.Context, tx *sql.Tx, ids []string, host bool) error {
+	for _, serviceID := range ids {
+		var name, purpose string
+		var enabled bool
+		err := tx.QueryRowContext(ctx, "SELECT name,purpose,enabled FROM service_sets WHERE id=?", serviceID).Scan(&name, &purpose, &enabled)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && !enabled) {
+			return settingsError("名单引用的规则集不存在或已停用")
+		}
+		if err != nil {
+			return err
+		}
+		if purpose != ServicePurposeEgressList {
+			return ServicePurposeMismatch(name, purpose)
+		}
+		if !host {
+			continue
+		}
+		var incompatible int
+		if err := tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM service_set_entries WHERE service_id=? AND kind IN ('suffix','keyword'))
+			+ (SELECT count(*) FROM service_set_sources WHERE service_id=?)`, serviceID, serviceID).Scan(&incompatible); err != nil {
+			return err
+		}
+		if incompatible > 0 {
+			return settingsError(fmt.Sprintf("规则集「%s」含后缀、关键字或外部来源，服务器出站名单只支持精确域名和 IP", name))
+		}
+	}
+	return nil
+}
+
+// checkHostListTx applies the host list limits to the hand-written entries
+// together with every referenced rule set's entries, counted once each.
+func checkHostListTx(ctx context.Context, tx *sql.Tx, list StoredEgressList) error {
+	domains := make(map[string]bool, len(list.Domains))
+	cidrs := make(map[string]bool, len(list.CIDRs))
+	for _, value := range list.Domains {
+		domains[value] = true
+	}
+	for _, value := range list.CIDRs {
+		cidrs[value] = true
+	}
+	if len(list.ServiceIDs) > 0 {
+		ids, err := json.Marshal(list.ServiceIDs)
+		if err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, "SELECT kind,value FROM service_set_entries WHERE kind IN ('domain','cidr') AND service_id IN (SELECT value FROM json_each(?))", string(ids))
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var kind, value string
+			if err := rows.Scan(&kind, &value); err != nil {
+				return err
+			}
+			if kind == "domain" {
+				domains[strings.ToLower(value)] = true
+			} else {
+				cidrs[value] = true
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+	}
+	if len(domains)+len(cidrs) > desiredstate.MaxHostListEntries {
+		return settingsError("服务器出站名单（含规则集）不能超过 1000 条")
+	}
+	if len(domains) > desiredstate.MaxHostListDomains {
+		return settingsError("服务器出站名单（含规则集）域名不能超过 256 个")
+	}
+	return nil
+}

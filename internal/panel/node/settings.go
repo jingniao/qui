@@ -133,27 +133,11 @@ func networkSettings(stored storedNetwork, input SettingsInput) (storedNetwork, 
 		if stored.OutboundSourceIP == "" {
 			return storedNetwork{}, settingsError("名单模式需要先填写核心出站源 IP")
 		}
-		serviceIDs, err := normalizeServiceIDs(stored.OutboundSourceList.ServiceIDs)
+		list, err := NormalizeEgressList(stored.OutboundSourceList, "核心出站名单")
 		if err != nil {
 			return storedNetwork{}, err
 		}
-		list := stored.OutboundSourceList.desired()
-		if list.Count() == 0 && len(serviceIDs) == 0 {
-			return storedNetwork{}, settingsError("核心出站名单至少填写一条规则或选择一个规则集")
-		}
-		if list.Count() > desiredstate.MaxPolicyMatchers {
-			return storedNetwork{}, settingsError("核心出站名单手写条目不能超过 2000 条")
-		}
-		if err := sharedpolicy.ValidateEgressList(list, false); err != nil {
-			return storedNetwork{}, settingsError("核心出站名单无效：" + err.Error())
-		}
-		stored.OutboundSourceList = StoredEgressList{
-			Domains:    list.Domains,
-			Suffixes:   list.Suffixes,
-			Keywords:   list.Keywords,
-			CIDRs:      list.CIDRs,
-			ServiceIDs: serviceIDs,
-		}.normalized()
+		stored.OutboundSourceList = list
 	}
 	if !validEgressMode(stored.HostSourceMode) {
 		return storedNetwork{}, settingsError("服务器出站 IP 使用方式无效")
@@ -164,12 +148,16 @@ func networkSettings(stored storedNetwork, input SettingsInput) (storedNetwork, 
 		if stored.HostSourceIPv4 == "" && stored.HostSourceIPv6 == "" {
 			return storedNetwork{}, settingsError("名单模式需要先填写服务器强制出站 IP")
 		}
-		if len(stored.HostSourceList.ServiceIDs) > 0 || len(stored.HostSourceList.Suffixes) > 0 || len(stored.HostSourceList.Keywords) > 0 {
+		if len(stored.HostSourceList.Suffixes) > 0 || len(stored.HostSourceList.Keywords) > 0 {
 			return storedNetwork{}, settingsError("服务器名单只能写域名和 IP/CIDR")
 		}
+		serviceIDs, err := normalizeServiceIDs(stored.HostSourceList.ServiceIDs)
+		if err != nil {
+			return storedNetwork{}, err
+		}
 		list := stored.HostSourceList.desired()
-		if list.Count() == 0 {
-			return storedNetwork{}, settingsError("服务器出站名单不能为空")
+		if list.Count() == 0 && len(serviceIDs) == 0 {
+			return storedNetwork{}, settingsError("服务器出站名单至少填写一条规则或选择一个规则集")
 		}
 		if list.Count() > desiredstate.MaxHostListEntries {
 			return storedNetwork{}, settingsError("服务器出站名单不能超过 1000 条")
@@ -186,28 +174,17 @@ func networkSettings(stored storedNetwork, input SettingsInput) (storedNetwork, 
 			return storedNetwork{}, settingsError("服务器出站名单无效：" + err.Error())
 		}
 		stored.HostSourceList = StoredEgressList{
-			Domains: list.Domains,
-			CIDRs:   list.CIDRs,
+			Domains:    list.Domains,
+			CIDRs:      list.CIDRs,
+			ServiceIDs: serviceIDs,
 		}.normalized()
 	}
-	// Every rule of desiredstate.Network.Validate was checked above. A node list
-	// that only references service sets is completed when they are expanded at
-	// publication time, so the merged value is not run through Validate here.
+	// Every rule of desiredstate.Network.Validate was checked above. A list that
+	// references service sets is completed when they are expanded at
+	// publication time, so the merged value is not run through Validate here. The
+	// host list's limits including its rule sets are checked by
+	// checkHostListTx in the saving transaction.
 	return stored, nil
-}
-
-func validateEnabledServiceSetsTx(ctx context.Context, tx *sql.Tx, ids []string) error {
-	for _, serviceID := range ids {
-		var enabled bool
-		err := tx.QueryRowContext(ctx, "SELECT enabled FROM service_sets WHERE id=?", serviceID).Scan(&enabled)
-		if errors.Is(err, sql.ErrNoRows) || (err == nil && !enabled) {
-			return settingsError("名单引用的规则集不存在或已停用")
-		}
-		if err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // Optional fields are merged with the transaction's current values, not a
@@ -299,8 +276,16 @@ func (r *Repository) UpdateSettings(ctx context.Context, id string, input Settin
 	if network, err = networkSettings(network, input); err != nil {
 		return err
 	}
-	if network.OutboundSourceMode != desiredstate.EgressModeAll && len(network.OutboundSourceList.ServiceIDs) > 0 {
-		if err := validateEnabledServiceSetsTx(ctx, tx, network.OutboundSourceList.ServiceIDs); err != nil {
+	if network.OutboundSourceMode != desiredstate.EgressModeAll {
+		if err := ValidateEgressServiceSetsTx(ctx, tx, network.OutboundSourceList.ServiceIDs, false); err != nil {
+			return err
+		}
+	}
+	if network.HostSourceMode != desiredstate.EgressModeAll {
+		if err := ValidateEgressServiceSetsTx(ctx, tx, network.HostSourceList.ServiceIDs, true); err != nil {
+			return err
+		}
+		if err := checkHostListTx(ctx, tx, network.HostSourceList); err != nil {
 			return err
 		}
 	}

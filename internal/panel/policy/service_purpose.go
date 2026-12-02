@@ -69,3 +69,16 @@ func hostListCompatibleTx(ctx context.Context, tx *sql.Tx, serviceID string, ser
 	}
 	return &node.CapabilityError{Err: node.ErrServiceSetHostListIncompatible, Message: fmt.Sprintf("服务器%s的出站名单引用了这个规则集，服务器出站名单只支持精确域名和 IP", strings.Join(names, "、"))}
 }
+
+// uniqueStrings drops repeated values, keeping the first occurrence's order.
+func uniqueStrings(values []string) []string {
+	seen := make(map[string]bool, len(values))
+	out := values[:0]
+	for _, value := range values {
+		if !seen[value] {
+			seen[value] = true
+			out = append(out, value)
+		}
+	}
+	return out
+}

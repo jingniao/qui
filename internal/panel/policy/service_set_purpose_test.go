@@ -3,6 +3,8 @@ package policy
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 
 	"proxycontrol/internal/panel/node"
@@ -77,5 +79,38 @@ func TestServicesFilterByPurpose(t *testing.T) {
 		if item.ID == set.ID || item.Purpose != node.ServicePurposeRouting {
 			t.Fatalf("routing view listed %+v", item)
 		}
+	}
+}
+
+func TestSaveServiceRejectsHostListIncompatible(t *testing.T) {
+	service, nodeID, _, _, _ := fixture(t)
+	ctx := context.Background()
+	set := egressSet(t, service, "精确", ServiceInput{Domains: []string{"netflix.com"}})
+	if _, err := service.Repository.Database.Exec("UPDATE nodes SET name='HK',host_source_ipv4='198.51.100.4',host_source_mode='only_listed',host_source_list_json=? WHERE id=?", `{"domains":[],"cidrs":[],"serviceIds":["`+set.ID+`"]}`, nodeID); err != nil {
+		t.Fatal(err)
+	}
+	_, err := service.Repository.SaveService(ctx, set.ID, ServiceInput{Name: set.Name, Enabled: true, Domains: []string{"netflix.com"}, Suffixes: []string{"nflxvideo.net"}})
+	if !errors.Is(err, node.ErrServiceSetHostListIncompatible) || !strings.Contains(err.Error(), "「HK」") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestResolveNetworkExpandsHostList(t *testing.T) {
+	service, nodeID, _, _, _ := fixture(t)
+	ctx := context.Background()
+	set := egressSet(t, service, "精确", ServiceInput{Domains: []string{"netflix.com", "a.com"}, CIDRs: []string{"192.0.2.0/24"}})
+	if _, err := service.Repository.Database.Exec("UPDATE nodes SET host_source_ipv4='198.51.100.4',host_source_mode='only_listed',host_source_list_json=? WHERE id=?", `{"domains":["a.com"],"cidrs":[],"serviceIds":["`+set.ID+`"]}`, nodeID); err != nil {
+		t.Fatal(err)
+	}
+	n, err := service.Nodes.Get(ctx, nodeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	network, err := service.ResolveNetwork(ctx, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := network.HostSourceList; !slices.Equal(got.Domains, []string{"a.com", "netflix.com"}) || !slices.Equal(got.CIDRs, []string{"192.0.2.0/24"}) {
+		t.Fatalf("host list %+v", got)
 	}
 }

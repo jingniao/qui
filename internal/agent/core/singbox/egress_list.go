@@ -57,97 +57,13 @@ func applyEgressList(doc *document, state desiredstate.State, options renderOpti
 		return err
 	}
 	listCond := buildEgressListCondition(compiledList, invert)
-
-	existingOutTags := make(map[string]bool, len(doc.Outbounds)+len(doc.Endpoints))
-	groupsByTag := make(map[string]outbound)
-	for _, out := range doc.Outbounds {
-		existingOutTags[out.Tag] = true
-		if out.egressSourceIP == "" && (out.Type == "urltest" || out.Type == "selector") {
-			groupsByTag[out.Tag] = out
-		}
-	}
-	for _, ep := range doc.Endpoints {
-		existingOutTags[ep.Tag] = true
-	}
-
 	bindNetwork := desiredstate.Network{
 		OutboundSourceIP:  state.Network.OutboundSourceIP,
 		OutboundInterface: state.Network.OutboundInterface,
 	}
-	markBound := state.Network.HostSourceIPv4 != "" || state.Network.HostSourceIPv6 != ""
-
-	boundOutbounds := make(map[string]string)
-	var addedOutbounds []outbound
-	for _, out := range doc.Outbounds {
-		if out.egressSourceIP != "" || out.Type != "direct" || !listed[out.Tag] {
-			continue
-		}
-		cloneTag := out.Tag + egressListBoundSuffix
-		if existingOutTags[cloneTag] {
-			return fmt.Errorf("egress list outbound tag collision: %s", cloneTag)
-		}
-		existingOutTags[cloneTag] = true
-		clone := out
-		clone.Tag = cloneTag
-		if err := applyOutboundNetwork(&clone, bindNetwork); err != nil {
-			return err
-		}
-		if markBound {
-			clone.RoutingMark = hostnet.ListEgressMark
-		}
-		addedOutbounds = append(addedOutbounds, clone)
-		boundOutbounds[out.Tag] = cloneTag
-	}
-	doc.Outbounds = append(doc.Outbounds, addedOutbounds...)
-
-	boundGroups := make(map[string]string)
-	var addedGroups []outbound
-	ensureBoundGroup := func(tag string) (string, bool, error) {
-		if bound, ok := boundGroups[tag]; ok {
-			return bound, true, nil
-		}
-		grp, ok := groupsByTag[tag]
-		if !ok {
-			return "", false, nil
-		}
-		changed := false
-		members := make([]string, len(grp.Outbounds))
-		for i, member := range grp.Outbounds {
-			if boundMember, ok := boundOutbounds[member]; ok {
-				members[i] = boundMember
-				changed = true
-			} else {
-				members[i] = member
-			}
-		}
-		if !changed {
-			return "", false, nil
-		}
-		cloneTag := grp.Tag + egressListBoundSuffix
-		if existingOutTags[cloneTag] {
-			return "", false, fmt.Errorf("egress list group tag collision: %s", cloneTag)
-		}
-		existingOutTags[cloneTag] = true
-		clone := grp
-		clone.Tag = cloneTag
-		clone.Outbounds = members
-		addedGroups = append(addedGroups, clone)
-		boundGroups[tag] = cloneTag
-		return cloneTag, true, nil
-	}
-
-	resolveBoundTarget := func(outboundTag string) (string, bool, bool, error) {
-		if boundTag, ok := boundOutbounds[outboundTag]; ok {
-			return boundTag, false, true, nil
-		}
-		boundTag, ok, err := ensureBoundGroup(outboundTag)
-		if err != nil {
-			return "", false, false, err
-		}
-		if ok {
-			return boundTag, true, true, nil
-		}
-		return "", false, false, nil
+	binder, err := newEgressBinder(doc, listed, egressListBoundSuffix, bindNetwork, hostSourceForced(state))
+	if err != nil {
+		return err
 	}
 
 	rules := make([]route, 0, len(doc.Route.Rules))
@@ -156,57 +72,41 @@ func applyEgressList(doc *document, state desiredstate.State, options renderOpti
 			rules = append(rules, r)
 			continue
 		}
-		boundTag, isGroup, matched, err := resolveBoundTarget(r.Outbound)
+		boundTag, err := binder.boundTarget(r.Outbound)
 		if err != nil {
 			return err
 		}
-		if !matched {
+		if boundTag == "" {
 			rules = append(rules, r)
 			continue
 		}
-		boundOrigin := r.origin
-		boundOrigin.NativeTag = boundTag
-		var boundCandidates map[string]collector.Exit
-		if isGroup && r.candidates != nil {
-			boundCandidates = make(map[string]collector.Exit, len(r.candidates))
-			for memberTag, memberOrigin := range r.candidates {
-				if boundMember, ok := boundOutbounds[memberTag]; ok {
-					memberOrigin.NativeTag = boundMember
-					boundCandidates[boundMember] = memberOrigin
-				} else {
-					boundCandidates[memberTag] = memberOrigin
-				}
-			}
-		}
+		boundOrigin, boundCandidates := binder.boundOrigins(r, boundTag)
 		inserted := buildEgressListRule(r, listCond, boundTag, boundOrigin, boundCandidates)
 		rules = append(rules, inserted, r)
 	}
 
 	if doc.Route.Final != "" {
-		boundTag, isGroup, matched, err := resolveBoundTarget(doc.Route.Final)
+		boundTag, err := binder.boundTarget(doc.Route.Final)
 		if err != nil {
 			return err
 		}
-		if matched {
+		if boundTag != "" {
 			var finalOrigin collector.Exit
 			var finalCandidates map[string]collector.Exit
-			if isGroup {
+			if grp, ok := binder.groupsByTag[doc.Route.Final]; ok {
 				groupID := strings.TrimPrefix(doc.Route.Final, "_panel_group_")
 				finalOrigin = collector.Exit{ID: groupID, NativeTag: boundTag, Protocol: collector.EgressGroupProtocol, LogDomain: true}
-				if grp, ok := groupsByTag[doc.Route.Final]; ok {
-					finalCandidates = make(map[string]collector.Exit, len(grp.Outbounds))
-					outProto := make(map[string]string, len(state.Outbounds))
-					for _, out := range state.Outbounds {
-						outProto[out.ID] = out.Protocol
+				finalCandidates = make(map[string]collector.Exit, len(grp.Outbounds))
+				outProto := make(map[string]string, len(state.Outbounds))
+				for _, out := range state.Outbounds {
+					outProto[out.ID] = out.Protocol
+				}
+				for _, memberTag := range grp.Outbounds {
+					tag := memberTag
+					if boundMember := binder.outbounds[memberTag]; boundMember != "" {
+						tag = boundMember
 					}
-					for _, memberTag := range grp.Outbounds {
-						proto := outProto[memberTag]
-						if boundMember, ok := boundOutbounds[memberTag]; ok {
-							finalCandidates[boundMember] = collector.Exit{ID: memberTag, NativeTag: boundMember, Protocol: proto, LogDomain: true}
-						} else {
-							finalCandidates[memberTag] = collector.Exit{ID: memberTag, NativeTag: memberTag, Protocol: proto, LogDomain: true}
-						}
-					}
+					finalCandidates[tag] = collector.Exit{ID: memberTag, NativeTag: tag, Protocol: outProto[memberTag], LogDomain: true}
 				}
 			} else {
 				finalOrigin = collector.Exit{ID: doc.Route.Final, NativeTag: boundTag, Protocol: "direct", LogDomain: true}
@@ -217,8 +117,109 @@ func applyEgressList(doc *document, state desiredstate.State, options renderOpti
 	}
 
 	doc.Route.Rules = rules
-	doc.Outbounds = append(doc.Outbounds, addedGroups...)
 	return nil
+}
+
+func hostSourceForced(state desiredstate.State) bool {
+	return state.Network != nil && (state.Network.HostSourceIPv4 != "" || state.Network.HostSourceIPv6 != "")
+}
+
+type egressBinder struct {
+	doc         *document
+	suffix      string
+	source      string
+	tags        map[string]bool
+	outbounds   map[string]string
+	groupsByTag map[string]outbound
+	boundGroups map[string]string
+}
+
+func newEgressBinder(doc *document, targets map[string]bool, suffix string, network desiredstate.Network, mark bool) (*egressBinder, error) {
+	b := &egressBinder{
+		doc: doc, suffix: suffix, source: network.OutboundSourceIP,
+		tags: make(map[string]bool), outbounds: make(map[string]string),
+		groupsByTag: make(map[string]outbound), boundGroups: make(map[string]string),
+	}
+	for _, out := range doc.Outbounds {
+		b.tags[out.Tag] = true
+		if out.egressSourceIP == "" && (out.Type == "urltest" || out.Type == "selector") {
+			b.groupsByTag[out.Tag] = out
+		}
+	}
+	for _, ep := range doc.Endpoints {
+		b.tags[ep.Tag] = true
+	}
+	for _, out := range doc.Outbounds {
+		if out.egressSourceIP != "" || out.Type != "direct" || !targets[out.Tag] {
+			continue
+		}
+		clone := out
+		clone.Tag += suffix
+		clone.egressSourceIP = b.source
+		if b.tags[clone.Tag] {
+			return nil, fmt.Errorf("egress list outbound tag collision: %s", clone.Tag)
+		}
+		if err := applyOutboundNetwork(&clone, network); err != nil {
+			return nil, err
+		}
+		if mark {
+			clone.RoutingMark = hostnet.ListEgressMark
+		}
+		b.tags[clone.Tag] = true
+		b.outbounds[out.Tag] = clone.Tag
+		doc.Outbounds = append(doc.Outbounds, clone)
+	}
+	return b, nil
+}
+
+func (b *egressBinder) boundTarget(tag string) (string, error) {
+	if bound := b.outbounds[tag]; bound != "" {
+		return bound, nil
+	}
+	if bound := b.boundGroups[tag]; bound != "" {
+		return bound, nil
+	}
+	group, ok := b.groupsByTag[tag]
+	if !ok {
+		return "", nil
+	}
+	members := append([]string(nil), group.Outbounds...)
+	changed := false
+	for i, member := range members {
+		if bound := b.outbounds[member]; bound != "" {
+			members[i] = bound
+			changed = true
+		}
+	}
+	if !changed {
+		return "", nil
+	}
+	group.Tag += b.suffix
+	group.egressSourceIP = b.source
+	group.Outbounds = members
+	if b.tags[group.Tag] {
+		return "", fmt.Errorf("egress list group tag collision: %s", group.Tag)
+	}
+	b.tags[group.Tag] = true
+	b.boundGroups[tag] = group.Tag
+	b.doc.Outbounds = append(b.doc.Outbounds, group)
+	return group.Tag, nil
+}
+
+func (b *egressBinder) boundOrigins(r route, tag string) (collector.Exit, map[string]collector.Exit) {
+	origin := r.origin
+	origin.NativeTag = tag
+	if r.candidates == nil {
+		return origin, nil
+	}
+	candidates := make(map[string]collector.Exit, len(r.candidates))
+	for member, exit := range r.candidates {
+		if bound := b.outbounds[member]; bound != "" {
+			member, exit.NativeTag = bound, bound
+		}
+		candidates[member] = exit
+	}
+	return origin, candidates
 }
 
 // buildEgressListCondition combines each non-empty address matcher category

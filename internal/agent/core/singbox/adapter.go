@@ -708,6 +708,7 @@ func detect(ctx context.Context, path string) (*pb.Capabilities, error) {
 	capabilities.InboundEgressSourceSupported = true
 	capabilities.OutboundSourceSupported = true
 	capabilities.EgressListSupported = true
+	capabilities.InboundEgressListSupported = true
 	capabilities.DeviceGateSupported = SupportsClashAPI(capabilities)
 	if capabilities.DeviceGateSupported {
 		capabilities.ObservationContractVersion = 2

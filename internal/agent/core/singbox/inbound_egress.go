@@ -23,7 +23,7 @@ func applyInboundEgress(doc *document, state, original desiredstate.State, crede
 		scopedState.Inbounds = nil
 		var inboundTags []string
 		for _, in := range state.Inbounds {
-			if in.Enabled && in.EgressSourceIP == source {
+			if in.Enabled && in.EgressSourceIP == source && !in.EgressListed() {
 				scopedState.Inbounds = append(scopedState.Inbounds, in)
 				inboundTags = append(inboundTags, in.ID)
 			}

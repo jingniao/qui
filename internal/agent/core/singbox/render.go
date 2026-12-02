@@ -361,6 +361,9 @@ func renderWithOptions(ctx context.Context, state desiredstate.State, at time.Ti
 	if err := applyOutboundSource(&doc, state); err != nil {
 		return result, err
 	}
+	if err := applyInboundEgressList(&doc, state, options); err != nil {
+		return result, err
+	}
 	if err := applyEgressList(&doc, state, options); err != nil {
 		return result, err
 	}

@@ -1,0 +1,206 @@
+{
+  "log": {
+    "disabled": true
+  },
+  "inbounds": [
+    {
+      "type": "socks",
+      "tag": "entry",
+      "listen": "127.0.0.1",
+      "listen_port": 1080,
+      "users": [
+        {
+          "username": "golden-user",
+          "password": "golden-socks-secret"
+        }
+      ]
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "direct",
+      "tag": "direct"
+    },
+    {
+      "type": "http",
+      "tag": "egress-proxy",
+      "server": "198.51.100.20",
+      "server_port": 8080
+    },
+    {
+      "type": "direct",
+      "tag": "_panel_terminal_"
+    },
+    {
+      "type": "direct",
+      "tag": "direct~egress~0",
+      "inet4_bind_address": "192.0.2.10",
+      "domain_resolver": {
+        "server": "_panel_dns_",
+        "strategy": "ipv4_only"
+      }
+    },
+    {
+      "type": "http",
+      "tag": "egress-proxy~egress~0",
+      "server": "198.51.100.20",
+      "server_port": 8080,
+      "inet4_bind_address": "192.0.2.10",
+      "domain_resolver": {
+        "server": "_panel_dns_",
+        "strategy": "ipv4_only"
+      }
+    }
+  ],
+  "route": {
+    "rules": [
+      {
+        "port": [
+          15402
+        ],
+        "action": "reject"
+      },
+      {
+        "inbound": [
+          "entry"
+        ],
+        "domain": [
+          "localhost"
+        ],
+        "ip_cidr": [
+          "203.0.113.0/24"
+        ],
+        "action": "resolve",
+        "server": "_panel_loopback_"
+      },
+      {
+        "inbound": [
+          "entry"
+        ],
+        "ip_cidr": [
+          "203.0.113.0/24"
+        ],
+        "action": "route",
+        "outbound": "direct~egress~0"
+      },
+      {
+        "inbound": [
+          "entry"
+        ],
+        "domain": [
+          "localhost"
+        ],
+        "ip_cidr": [
+          "198.18.0.0/15"
+        ],
+        "action": "resolve",
+        "server": "_panel_loopback_"
+      },
+      {
+        "inbound": [
+          "entry"
+        ],
+        "ip_cidr": [
+          "198.18.0.0/15"
+        ],
+        "action": "route",
+        "outbound": "direct~egress~0"
+      },
+      {
+        "inbound": [
+          "entry"
+        ],
+        "domain": [
+          "localhost"
+        ],
+        "action": "resolve",
+        "server": "_panel_loopback_"
+      },
+      {
+        "inbound": [
+          "entry"
+        ],
+        "action": "route",
+        "outbound": "direct~egress~0"
+      },
+      {
+        "domain": [
+          "localhost"
+        ],
+        "ip_cidr": [
+          "203.0.113.0/24"
+        ],
+        "action": "resolve",
+        "server": "_panel_loopback_"
+      },
+      {
+        "ip_cidr": [
+          "203.0.113.0/24"
+        ],
+        "action": "route",
+        "outbound": "direct"
+      },
+      {
+        "domain": [
+          "localhost"
+        ],
+        "ip_cidr": [
+          "198.18.0.0/15"
+        ],
+        "action": "resolve",
+        "server": "_panel_loopback_"
+      },
+      {
+        "ip_cidr": [
+          "198.18.0.0/15"
+        ],
+        "action": "route",
+        "outbound": "direct"
+      },
+      {
+        "inbound": [
+          "entry"
+        ],
+        "domain": [
+          "localhost"
+        ],
+        "action": "resolve",
+        "server": "_panel_loopback_"
+      },
+      {
+        "inbound": [
+          "entry"
+        ],
+        "action": "route",
+        "outbound": "direct"
+      }
+    ],
+    "final": "_panel_terminal_",
+    "default_domain_resolver": "_panel_dns_"
+  },
+  "dns": {
+    "servers": [
+      {
+        "type": "local",
+        "tag": "_panel_dns_"
+      },
+      {
+        "type": "hosts",
+        "tag": "_panel_loopback_",
+        "predefined": {
+          "localhost": [
+            "127.0.0.1",
+            "::1"
+          ]
+        }
+      }
+    ],
+    "final": "_panel_dns_"
+  },
+  "experimental": {
+    "clash_api": {
+      "external_controller": "127.0.0.1:15402",
+      "secret": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  }
+}

@@ -269,3 +269,84 @@ func TestRealSingboxInboundEgressProbesDriveSelection(t *testing.T) {
 		t.Fatal("failed source served traffic", body)
 	}
 }
+
+func TestRealSingBoxInboundEgressList(t *testing.T) {
+	binary := schedulerBinary(t)
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var source string
+	for _, addr := range addrs {
+		ip, _, err := net.ParseCIDR(addr.String())
+		if err == nil && ip.To4() != nil && ip.IsGlobalUnicast() {
+			source = ip.String()
+			break
+		}
+	}
+	if source == "" {
+		t.Fatal("the source test needs a local non-loopback IPv4 address")
+	}
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, r.RemoteAddr)
+	})
+	ordinary := httptest.NewServer(handler)
+	defer ordinary.Close()
+	selected := httptest.NewUnstartedServer(handler)
+	if err := selected.Listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	selected.Listener, err = net.Listen("tcp4", net.JoinHostPort(source, "0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected.Start()
+	defer selected.Close()
+	for _, tc := range []struct{ mode, cidr string }{
+		{desiredstate.EgressModeOnlyListed, source + "/32"},
+		{desiredstate.EgressModeExceptListed, "127.0.0.1/32"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			port := freePort(t)
+			state := stateFixture(t, "http", port)
+			state.Inbounds[0].EgressSourceIP = source
+			state.Inbounds[0].EgressSourceMode = tc.mode
+			state.Inbounds[0].EgressSourceList = &desiredstate.EgressList{CIDRs: []string{tc.cidr}}
+			adapter := &Adapter{Path: binary, Directory: t.TempDir(), NodeID: state.NodeID}
+			defer adapter.Close()
+			ctx := context.Background()
+			config, err := adapter.Render(ctx, state)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Pin the ordinary route in the native test configuration so the
+			// selected connection must use a distinguishable non-loopback source.
+			var doc document
+			if err := json.Unmarshal(config.Data, &doc); err != nil {
+				t.Fatal(err)
+			}
+			i := slices.IndexFunc(doc.Outbounds, func(out outbound) bool { return out.Tag == "direct" })
+			if i < 0 {
+				t.Fatal("ordinary direct outbound missing")
+			}
+			doc.Outbounds[i].Inet4BindAddress = "127.0.0.1"
+			config.Data, err = json.Marshal(doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result, err := adapter.Apply(ctx, config); err != nil || !result.Success {
+				t.Fatal(result, err)
+			}
+			for _, want := range []struct{ url, ip string }{{selected.URL, source}, {ordinary.URL, "127.0.0.1"}} {
+				body, err := groupBody(port, want.url)
+				if err != nil {
+					t.Fatal(err)
+				}
+				ip, _, err := net.SplitHostPort(body)
+				if err != nil || ip != want.ip {
+					t.Fatalf("source for %s: %q, want %s", want.url, body, want.ip)
+				}
+			}
+		})
+	}
+}

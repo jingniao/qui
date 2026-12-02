@@ -1,0 +1,238 @@
+{
+  "log": {
+    "disabled": true
+  },
+  "inbounds": [
+    {
+      "type": "socks",
+      "tag": "entry",
+      "listen": "127.0.0.1",
+      "listen_port": 1080,
+      "users": [
+        {
+          "username": "golden-user",
+          "password": "golden-socks-secret"
+        }
+      ]
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "direct",
+      "tag": "direct"
+    },
+    {
+      "type": "http",
+      "tag": "egress-proxy",
+      "server": "198.51.100.20",
+      "server_port": 8080
+    },
+    {
+      "type": "direct",
+      "tag": "_panel_terminal_"
+    },
+    {
+      "type": "direct",
+      "tag": "direct_list_bound",
+      "inet4_bind_address": "192.0.2.2",
+      "routing_mark": 1364543746,
+      "domain_resolver": {
+        "server": "_panel_dns_",
+        "strategy": "ipv4_only"
+      }
+    }
+  ],
+  "route": {
+    "rules": [
+      {
+        "port": [
+          15402
+        ],
+        "action": "reject"
+      },
+      {
+        "domain": [
+          "localhost"
+        ],
+        "ip_cidr": [
+          "203.0.113.0/24"
+        ],
+        "action": "resolve",
+        "server": "_panel_loopback_"
+      },
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "ip_cidr": [
+              "203.0.113.0/24"
+            ]
+          },
+          {
+            "type": "logical",
+            "mode": "or",
+            "rules": [
+              {
+                "domain": [
+                  "listed.example"
+                ]
+              },
+              {
+                "domain_suffix": [
+                  "listed.example.net"
+                ]
+              },
+              {
+                "domain_keyword": [
+                  "listedword"
+                ]
+              }
+            ],
+            "invert": true
+          }
+        ],
+        "action": "route",
+        "outbound": "direct_list_bound"
+      },
+      {
+        "ip_cidr": [
+          "203.0.113.0/24"
+        ],
+        "action": "route",
+        "outbound": "direct"
+      },
+      {
+        "domain": [
+          "localhost"
+        ],
+        "ip_cidr": [
+          "198.18.0.0/15"
+        ],
+        "action": "resolve",
+        "server": "_panel_loopback_"
+      },
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "ip_cidr": [
+              "198.18.0.0/15"
+            ]
+          },
+          {
+            "type": "logical",
+            "mode": "or",
+            "rules": [
+              {
+                "domain": [
+                  "listed.example"
+                ]
+              },
+              {
+                "domain_suffix": [
+                  "listed.example.net"
+                ]
+              },
+              {
+                "domain_keyword": [
+                  "listedword"
+                ]
+              }
+            ],
+            "invert": true
+          }
+        ],
+        "action": "route",
+        "outbound": "direct_list_bound"
+      },
+      {
+        "ip_cidr": [
+          "198.18.0.0/15"
+        ],
+        "action": "route",
+        "outbound": "direct"
+      },
+      {
+        "inbound": [
+          "entry"
+        ],
+        "domain": [
+          "localhost"
+        ],
+        "action": "resolve",
+        "server": "_panel_loopback_"
+      },
+      {
+        "type": "logical",
+        "mode": "and",
+        "rules": [
+          {
+            "inbound": [
+              "entry"
+            ]
+          },
+          {
+            "type": "logical",
+            "mode": "or",
+            "rules": [
+              {
+                "domain": [
+                  "listed.example"
+                ]
+              },
+              {
+                "domain_suffix": [
+                  "listed.example.net"
+                ]
+              },
+              {
+                "domain_keyword": [
+                  "listedword"
+                ]
+              }
+            ],
+            "invert": true
+          }
+        ],
+        "action": "route",
+        "outbound": "direct_list_bound"
+      },
+      {
+        "inbound": [
+          "entry"
+        ],
+        "action": "route",
+        "outbound": "direct"
+      }
+    ],
+    "final": "_panel_terminal_",
+    "default_domain_resolver": "_panel_dns_"
+  },
+  "dns": {
+    "servers": [
+      {
+        "type": "local",
+        "tag": "_panel_dns_"
+      },
+      {
+        "type": "hosts",
+        "tag": "_panel_loopback_",
+        "predefined": {
+          "localhost": [
+            "127.0.0.1",
+            "::1"
+          ]
+        }
+      }
+    ],
+    "final": "_panel_dns_"
+  },
+  "experimental": {
+    "clash_api": {
+      "external_controller": "127.0.0.1:15402",
+      "secret": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  }
+}

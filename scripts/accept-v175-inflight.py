@@ -26,6 +26,7 @@ UPDATER = "/usr/local/bin/qui-update"
 RELEASES = "https://github.com/jingniao/qui/releases/download"
 ENROLLMENT_VERSION = "1.7.4"
 INITIAL_AGENT = "1.7.5"
+TARGET_AGENT = "1.14.0"
 REDACT = []
 
 
@@ -160,6 +161,12 @@ def stored_request(mode, command_id):
         return row[0]
 
 
+def confirmed_revision(node):
+    with sqlite3.connect(f"{DATABASE.as_uri()}?mode=ro") as db:
+        revision, = db.execute("SELECT revision FROM node_runtime_state WHERE node_id=?", (node,)).fetchone()
+        return revision
+
+
 def upgrade_panel(panel, directory, version):
     run(UPDATER, "--component", "panel", "--yes", *offline_args(directory, version))
     require(run("/usr/local/bin/proxy-panel", "--version") == f"proxy-panel {version}",
@@ -253,13 +260,13 @@ def exercise(mode, candidate, sha, candidate_version, evidence, work):
     wait_for("Agent to confirm baseline revision",
              lambda: panel.node(node)["heartbeat"].get("successful_revision") == revision)
     payload = {"nodeId": node, "confirmNodeId": node, "revision": revision}
+    target = TARGET_AGENT
     if mode == "worker":
-        target = "1.7.6"
+        # The old importer accepts only the newest published formal release.
         entries = panel.request(f"/agent-releases/{target}/import", {})
         signed, = [entry for entry in entries if entry["signed"]["manifest"]["architecture"] == "amd64"]
         payload["releaseId"] = signed["id"]
     else:
-        target = "1.14.0"
         payload["targetVersion"] = target
 
     with hold_agent() if mode == "worker" else hold_bridge():
@@ -300,16 +307,18 @@ def exercise(mode, candidate, sha, candidate_version, evidence, work):
     result = wait_for("successful receipt on the original attempt", completed_task, timeout=360)
     attempt = panel.attempt(result)
     require(attempt["status"] == "success" and attempt["generation"] == 1, f"Wrong attempt result: {attempt}")
-    wait_for(f"running Agent v{target} at its original configuration revision", lambda:
-             (current := panel.node(node))["agentVersion"] == target
-             and current["heartbeat"].get("successful_revision") == revision)
+    save(evidence, "panel-receipt", {"task": result, "attempt": attempt})
+    require(confirmed_revision(node) == revision, "The panel's confirmed configuration revision changed")
     run("systemctl", "is-active", "proxy-agent.service")
+    running = run("runuser", "-u", "proxy-agent", "--", "/usr/local/bin/proxy-agent",
+                  "--config", "/etc/proxy-agent/config.yaml", "--local-agent-status")
+    require(running == f"proxy-agent-local-v1 running {target} ready", f"Actual Agent is not ready: {running}")
 
     if mode == "system":
         receipt = result["systemResult"]
         on_disk = json.loads((Path("/var/lib/proxy-agent-update") / command / "result.json").read_text())
         require(receipt == attempt["systemResult"] == on_disk, "Root bridge and panel disagree on the receipt")
-        require(receipt["taskId"] == task["id"] and receipt["attemptId"] == command
+        require(receipt["taskId"] == task["id"] and receipt["attemptId"] == command and receipt["revision"] == revision
                 and receipt["status"] == "success" and receipt["exitCode"] == 0
                 and receipt["targetVersion"] == target
                 and all(receipt[field]["version"] == target for field in ("bootstrapVersion", "installedVersion", "runningVersion")),
@@ -319,6 +328,7 @@ def exercise(mode, candidate, sha, candidate_version, evidence, work):
         receipt = result["result"]
         manifest = signed["signed"]["manifest"]
         require(receipt == attempt["result"] and receipt["id"] == command and receipt["node_id"] == node
+                and receipt["revision"] == revision
                 and receipt["status"] == "success" and receipt["installed_version"] == target
                 and receipt["installed_digest"] == manifest["sha256"]
                 and receipt["installed_sequence"] == manifest["sequence"],
@@ -326,9 +336,11 @@ def exercise(mode, candidate, sha, candidate_version, evidence, work):
         require(run("/usr/local/bin/proxy-agent", "--version") == f"proxy-agent {INITIAL_AGENT}",
                 "Historical worker task unexpectedly replaced the bootstrap")
 
+    reported_node = panel.node(node)
     save(evidence, "success", {
         "sourceSHA": sha, "panelVersion": candidate_version, "panelMigration": migration_head(),
-        "runningAgent": target, "task": result, "attempt": attempt,
+        "runningAgent": target, "task": result, "attempt": attempt, "confirmedRevision": confirmed_revision(node),
+        "panelAgentVersion": reported_node["agentVersion"], "panelHeartbeatRevision": reported_node["heartbeat"].get("successful_revision"),
     })
 
 

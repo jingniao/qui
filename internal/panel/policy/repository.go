@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"proxycontrol/internal/panel/node"
 	"proxycontrol/internal/platform/id"
 	"proxycontrol/internal/platform/vault"
 	"proxycontrol/pkg/contracts/desiredstate"
@@ -47,10 +48,32 @@ type ServiceReferences struct {
 	NodePolicies   []NodePolicyReference    `json:"nodePolicies"`
 	ClientProfiles []ClientProfileReference `json:"clientProfiles"`
 	Nodes          []NodeReference          `json:"nodes"`
+	HostLists      []NodeReference          `json:"hostLists"`
+	Inbounds       []InboundReference       `json:"inbounds"`
 }
-type ServiceReferencedError struct{ References ServiceReferences }
+
+// InboundReference is an inbound whose egress list references a rule set.
+type InboundReference struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	NodeID   string `json:"nodeId"`
+	NodeName string `json:"nodeName"`
+}
+
+// Any reports whether anything references the rule set.
+func (r ServiceReferences) Any() bool {
+	return len(r.NodePolicies) > 0 || len(r.ClientProfiles) > 0 || len(r.Nodes) > 0 || len(r.HostLists) > 0 || len(r.Inbounds) > 0
+}
+
+type ServiceReferencedError struct {
+	References    ServiceReferences
+	PurposeChange bool
+}
 
 func (e *ServiceReferencedError) Error() string {
+	if e.PurposeChange {
+		return "规则集仍被引用，请先移除引用后再修改用途"
+	}
 	return "规则集仍被引用，请先移除引用后再删除"
 }
 
@@ -79,6 +102,7 @@ type ServiceSet struct {
 	ID          string             `json:"id"`
 	Name        string             `json:"name"`
 	Builtin     bool               `json:"builtin"`
+	Purpose     string             `json:"purpose"`
 	Version     int                `json:"version"`
 	Enabled     bool               `json:"enabled"`
 	Description string             `json:"description"`
@@ -95,6 +119,7 @@ type ServiceSet struct {
 }
 type ServiceInput struct {
 	Name        string         `json:"name"`
+	Purpose     string         `json:"purpose"`
 	Enabled     bool           `json:"enabled"`
 	Description string         `json:"description"`
 	Domains     []string       `json:"domains"`
@@ -227,7 +252,7 @@ func (r *Repository) Delete(ctx context.Context, ruleID string) error {
 }
 func (r *Repository) Service(ctx context.Context, serviceID string) (ServiceSet, error) {
 	service := ServiceSet{Domains: []string{}, Suffixes: []string{}, Keywords: []string{}, CIDRs: []string{}, Sources: []ExternalSource{}}
-	err := r.Database.QueryRowContext(ctx, "SELECT id,name,builtin,version,enabled,description,created_at,updated_at FROM service_sets WHERE id=?", serviceID).Scan(&service.ID, &service.Name, &service.Builtin, &service.Version, &service.Enabled, &service.Description, &service.CreatedAt, &service.UpdatedAt)
+	err := r.Database.QueryRowContext(ctx, "SELECT id,name,builtin,purpose,version,enabled,description,created_at,updated_at FROM service_sets WHERE id=?", serviceID).Scan(&service.ID, &service.Name, &service.Builtin, &service.Purpose, &service.Version, &service.Enabled, &service.Description, &service.CreatedAt, &service.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return service, ErrNotFound
 	}
@@ -286,12 +311,14 @@ func (r *Repository) Service(ctx context.Context, serviceID string) (ServiceSet,
 	err = r.Database.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM service_sets s WHERE s.id=? AND s.enabled=1 AND "+referencedByEnabledPolicy+")", serviceID).Scan(&service.AutoRefresh)
 	return service, err
 }
-func (r *Repository) Services(ctx context.Context, page, size int) ([]ServiceSet, int, error) {
+
+// Services lists rule sets; purpose "" lists both purposes.
+func (r *Repository) Services(ctx context.Context, purpose string, page, size int) ([]ServiceSet, int, error) {
 	var count int
-	if err := r.Database.QueryRowContext(ctx, "SELECT count(*) FROM service_sets").Scan(&count); err != nil {
+	if err := r.Database.QueryRowContext(ctx, "SELECT count(*) FROM service_sets WHERE ?='' OR purpose=?", purpose, purpose).Scan(&count); err != nil {
 		return nil, 0, err
 	}
-	rows, err := r.Database.QueryContext(ctx, "SELECT id FROM service_sets ORDER BY builtin DESC,name,id LIMIT ? OFFSET ?", size, (page-1)*size)
+	rows, err := r.Database.QueryContext(ctx, "SELECT id FROM service_sets WHERE ?='' OR purpose=? ORDER BY builtin DESC,name,id LIMIT ? OFFSET ?", purpose, purpose, size, (page-1)*size)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -336,6 +363,9 @@ func (r *Repository) SaveService(ctx context.Context, serviceID string, input Se
 			return ServiceSet{}, err
 		}
 	}
+	if input.Purpose != "" && input.Purpose != node.ServicePurposeRouting && input.Purpose != node.ServicePurposeEgressList {
+		return ServiceSet{}, errors.New("invalid service set purpose")
+	}
 	create := serviceID == ""
 	entriesCount := len(rule.Match.Domains) + len(rule.Match.Suffixes) + len(rule.Match.CIDRs) + len(input.Keywords)
 	sourcesCount := 0
@@ -353,9 +383,23 @@ func (r *Repository) SaveService(ctx context.Context, serviceID string, input Se
 		if err != nil {
 			return ServiceSet{}, err
 		}
-	} else {
-		if _, err := r.Service(ctx, serviceID); err != nil {
+		if input.Purpose == "" {
+			input.Purpose = node.ServicePurposeRouting
+		}
+	}
+	purposeChanged := false
+	if !create {
+		existing, err := r.Service(ctx, serviceID)
+		if err != nil {
 			return ServiceSet{}, err
+		}
+		// An update that omits the purpose keeps it.
+		if input.Purpose == "" {
+			input.Purpose = existing.Purpose
+		}
+		purposeChanged = input.Purpose != existing.Purpose
+		if purposeChanged && existing.Builtin {
+			return ServiceSet{}, errors.New("内置规则集的用途不能修改")
 		}
 	}
 	tx, err := r.Database.BeginTx(ctx, nil)
@@ -363,11 +407,20 @@ func (r *Repository) SaveService(ctx context.Context, serviceID string, input Se
 		return ServiceSet{}, err
 	}
 	defer tx.Rollback()
+	if purposeChanged {
+		refs, err := r.serviceReferences(ctx, tx, serviceID)
+		if err != nil {
+			return ServiceSet{}, err
+		}
+		if refs.Any() {
+			return ServiceSet{}, &ServiceReferencedError{References: refs, PurposeChange: true}
+		}
+	}
 	now := timestamp()
 	if create {
-		_, err = tx.ExecContext(ctx, "INSERT INTO service_sets(id,name,builtin,enabled,description,created_at,updated_at) VALUES(?,?,0,?,?,?,?)", serviceID, input.Name, input.Enabled, input.Description, now, now)
+		_, err = tx.ExecContext(ctx, "INSERT INTO service_sets(id,name,builtin,purpose,enabled,description,created_at,updated_at) VALUES(?,?,0,?,?,?,?,?)", serviceID, input.Name, input.Purpose, input.Enabled, input.Description, now, now)
 	} else {
-		_, err = tx.ExecContext(ctx, "UPDATE service_sets SET name=?,enabled=?,description=?,version=version+1,updated_at=? WHERE id=?", input.Name, input.Enabled, input.Description, now, serviceID)
+		_, err = tx.ExecContext(ctx, "UPDATE service_sets SET name=?,purpose=?,enabled=?,description=?,version=version+1,updated_at=? WHERE id=?", input.Name, input.Purpose, input.Enabled, input.Description, now, serviceID)
 	}
 	if err != nil {
 		return ServiceSet{}, errors.New("service name already exists")
@@ -399,12 +452,17 @@ func (r *Repository) SaveService(ctx context.Context, serviceID string, input Se
 	if err != nil {
 		return ServiceSet{}, err
 	}
+	if input.Purpose == node.ServicePurposeEgressList && len(refs.HostLists) > 0 {
+		if err := hostListCompatibleTx(ctx, tx, serviceID, refs.HostLists); err != nil {
+			return ServiceSet{}, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return ServiceSet{}, err
 	}
 	service, err := r.Service(ctx, serviceID)
 	service.References = &refs
-	if !service.Enabled && (len(refs.NodePolicies) > 0 || len(refs.ClientProfiles) > 0 || len(refs.Nodes) > 0) {
+	if !service.Enabled && refs.Any() {
 		service.Warning = DisabledServiceWarning
 	}
 	return service, err
@@ -424,7 +482,7 @@ func (r *Repository) ServiceReferences(ctx context.Context, serviceID string) (S
 	return r.serviceReferences(ctx, tx, serviceID)
 }
 func (r *Repository) serviceReferences(ctx context.Context, tx *sql.Tx, serviceID string) (ServiceReferences, error) {
-	refs := ServiceReferences{NodePolicies: []NodePolicyReference{}, ClientProfiles: []ClientProfileReference{}, Nodes: []NodeReference{}}
+	refs := ServiceReferences{NodePolicies: []NodePolicyReference{}, ClientProfiles: []ClientProfileReference{}, Nodes: []NodeReference{}, HostLists: []NodeReference{}, Inbounds: []InboundReference{}}
 	rows, err := tx.QueryContext(ctx, "SELECT "+columns+" FROM policies ORDER BY priority,id")
 	if err != nil {
 		return refs, err
@@ -447,33 +505,38 @@ func (r *Repository) serviceReferences(ctx context.Context, tx *sql.Tx, serviceI
 	if err != nil {
 		return refs, err
 	}
-	nodeRows, err := tx.QueryContext(ctx, "SELECT id,name,outbound_source_list_json FROM nodes WHERE coalesce(deleted_at,'')='' ORDER BY created_at,id")
+	nodeRows, err := tx.QueryContext(ctx, "SELECT id,name,outbound_source_list_json,host_source_list_json FROM nodes WHERE coalesce(deleted_at,'')='' ORDER BY created_at,id")
 	if err != nil {
 		return refs, err
 	}
 	for nodeRows.Next() {
-		var nodeID, nodeName, listJSON string
-		if err := nodeRows.Scan(&nodeID, &nodeName, &listJSON); err != nil {
+		var nodeID, nodeName, listJSON, hostJSON string
+		if err := nodeRows.Scan(&nodeID, &nodeName, &listJSON, &hostJSON); err != nil {
 			nodeRows.Close()
 			return refs, err
 		}
-		var list struct {
-			ServiceIDs []string `json:"serviceIds"`
-		}
-		if err := json.Unmarshal([]byte(listJSON), &list); err != nil {
+		listed, err := listReferences(listJSON, serviceID)
+		if err != nil {
 			nodeRows.Close()
 			return refs, err
 		}
-		for _, id := range list.ServiceIDs {
-			if id == serviceID {
-				refs.Nodes = append(refs.Nodes, NodeReference{ID: nodeID, Name: nodeName})
-				break
-			}
+		if listed {
+			refs.Nodes = append(refs.Nodes, NodeReference{ID: nodeID, Name: nodeName})
+		}
+		if listed, err = listReferences(hostJSON, serviceID); err != nil {
+			nodeRows.Close()
+			return refs, err
+		}
+		if listed {
+			refs.HostLists = append(refs.HostLists, NodeReference{ID: nodeID, Name: nodeName})
 		}
 	}
 	err = nodeRows.Err()
 	nodeRows.Close()
 	if err != nil {
+		return refs, err
+	}
+	if refs.Inbounds, err = inboundListReferences(ctx, tx, serviceID); err != nil {
 		return refs, err
 	}
 	if r.ClientReferences != nil {
@@ -497,7 +560,7 @@ func (r *Repository) DeleteService(ctx context.Context, serviceID string) error 
 	if err != nil {
 		return err
 	}
-	if len(refs.NodePolicies) > 0 || len(refs.ClientProfiles) > 0 || len(refs.Nodes) > 0 {
+	if refs.Any() {
 		return &ServiceReferencedError{References: refs}
 	}
 	// Concurrent profile saves validate through a separate module read and can race with deletion.

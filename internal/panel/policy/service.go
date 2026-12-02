@@ -80,8 +80,12 @@ func (s *Service) Save(ctx context.Context, ruleID string, input Input) (Record,
 		}
 	}
 	for _, id := range input.Match.ServiceIDs {
-		if _, err := s.Repository.Service(ctx, id); err != nil {
+		set, err := s.Repository.Service(ctx, id)
+		if err != nil {
 			return Record{}, errors.New("service rule not found")
+		}
+		if set.Purpose != node.ServicePurposeRouting {
+			return Record{}, node.ServicePurposeMismatch(set.Name, set.Purpose)
 		}
 	}
 	if input.Timezone == "" {

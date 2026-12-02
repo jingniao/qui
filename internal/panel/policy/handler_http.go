@@ -93,7 +93,12 @@ func (h *Handler) services(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	items, total, err := h.Service.Repository.Services(r.Context(), page, size)
+	purpose := r.URL.Query().Get("purpose")
+	if purpose != "" && purpose != node.ServicePurposeRouting && purpose != node.ServicePurposeEgressList {
+		httpapi.Error(w, 400, "invalid_request", "invalid service set purpose")
+		return
+	}
+	items, total, err := h.Service.Repository.Services(r.Context(), purpose, page, size)
 	if err != nil {
 		h.internal(w, err)
 		return
@@ -172,7 +177,12 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 	}
 	var referenced *ServiceReferencedError
 	if errors.As(err, &referenced) {
-		httpapi.ErrorDetails(w, 409, "service_set_in_use", err.Error(), map[string]any{"nodePolicies": referenced.References.NodePolicies, "clientProfiles": referenced.References.ClientProfiles, "nodes": referenced.References.Nodes})
+		httpapi.ErrorDetails(w, 409, "service_set_in_use", err.Error(), map[string]any{"nodePolicies": referenced.References.NodePolicies, "clientProfiles": referenced.References.ClientProfiles, "nodes": referenced.References.Nodes, "hostLists": referenced.References.HostLists, "inbounds": referenced.References.Inbounds})
+		return
+	}
+	var capability *node.CapabilityError
+	if errors.As(err, &capability) {
+		httpapi.Error(w, 400, capability.Code(), capability.Message)
 		return
 	}
 	if errors.Is(err, ErrNotFound) {

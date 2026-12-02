@@ -293,10 +293,12 @@ func (r *Repository) SourceEntries(ctx context.Context, serviceID string) (Parse
 }
 
 // referencedByEnabledPolicy is an SQL condition on an alias s of service_sets:
-// at least one enabled node policy or non-deleted node's egress list names the
-// set. Only node-side rules use the panel's parsed cache; a client rule hands
-// the source URL to the client.
-const referencedByEnabledPolicy = `(EXISTS (SELECT 1 FROM policies p, json_each(p.match_json, '$.service_ids') j WHERE p.enabled=1 AND j.value=s.id) OR EXISTS (SELECT 1 FROM nodes n, json_each(n.outbound_source_list_json, '$.serviceIds') j WHERE coalesce(n.deleted_at,'')='' AND n.outbound_source_mode<>'all' AND j.value=s.id))`
+// at least one enabled node policy, non-deleted node's core outbound list or
+// listed inbound egress list names the set. Server host lists are left out:
+// the sets they reference cannot carry external sources. Only node-side rules
+// use the panel's parsed cache; a client rule hands the source URL to the
+// client.
+const referencedByEnabledPolicy = `(EXISTS (SELECT 1 FROM policies p, json_each(p.match_json, '$.service_ids') j WHERE p.enabled=1 AND j.value=s.id) OR EXISTS (SELECT 1 FROM nodes n, json_each(n.outbound_source_list_json, '$.serviceIds') j WHERE coalesce(n.deleted_at,'')='' AND n.outbound_source_mode<>'all' AND j.value=s.id) OR EXISTS (SELECT 1 FROM inbounds i JOIN nodes n ON n.id=i.node_id, json_each(i.egress_source_list_json, '$.serviceIds') j WHERE coalesce(n.deleted_at,'')='' AND i.egress_source_mode<>'all' AND j.value=s.id))`
 
 type SourceRefresher struct {
 	Repository *Repository

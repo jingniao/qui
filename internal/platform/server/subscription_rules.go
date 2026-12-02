@@ -19,8 +19,9 @@ type ruleLookup struct {
 }
 
 func (l ruleLookup) ServiceSetExists(ctx context.Context, id string, requireEnabled bool) bool {
+	// Egress list rule sets never serve client rules or rule providers.
 	service, err := l.policies.Service(ctx, id)
-	return err == nil && (!requireEnabled || service.Enabled)
+	return err == nil && service.Purpose == node.ServicePurposeRouting && (!requireEnabled || service.Enabled)
 }
 
 func (l ruleLookup) NodeGroupExists(ctx context.Context, id string) bool {
@@ -40,7 +41,7 @@ type serviceRules struct {
 
 func (s serviceRules) ServiceRule(ctx context.Context, id string) (subscription.ServiceRule, error) {
 	service, err := s.policies.Service(ctx, id)
-	if errors.Is(err, policy.ErrNotFound) {
+	if errors.Is(err, policy.ErrNotFound) || err == nil && service.Purpose != node.ServicePurposeRouting {
 		return subscription.ServiceRule{}, subscription.ErrServiceRuleNotFound
 	}
 	if err != nil {

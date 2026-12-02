@@ -1,0 +1,81 @@
+package policy
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"proxycontrol/internal/panel/node"
+	"proxycontrol/pkg/contracts/desiredstate"
+)
+
+func egressSet(t *testing.T, service *Service, name string, input ServiceInput) ServiceSet {
+	t.Helper()
+	input.Name, input.Enabled, input.Purpose = name, true, node.ServicePurposeEgressList
+	set, err := service.Repository.SaveService(context.Background(), "", input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set.Purpose != node.ServicePurposeEgressList {
+		t.Fatalf("purpose %q", set.Purpose)
+	}
+	return set
+}
+
+func TestServicePurposeChangeBlockedWhenReferenced(t *testing.T) {
+	service, nodeID, _, _, _ := fixture(t)
+	ctx := context.Background()
+	set := egressSet(t, service, "流媒体", ServiceInput{Domains: []string{"netflix.com"}})
+	var inboundID, inboundName string
+	if err := service.Repository.Database.QueryRow("SELECT id,name FROM inbounds WHERE node_id=?", nodeID).Scan(&inboundID, &inboundName); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Repository.Database.Exec("UPDATE inbounds SET egress_source_ip='192.0.2.7',egress_source_mode='only_listed',egress_source_list_json=? WHERE id=?", `{"serviceIds":["`+set.ID+`"]}`, inboundID); err != nil {
+		t.Fatal(err)
+	}
+	_, err := service.Repository.SaveService(ctx, set.ID, ServiceInput{Name: set.Name, Purpose: node.ServicePurposeRouting, Enabled: true, Domains: []string{"netflix.com"}})
+	var referenced *ServiceReferencedError
+	if !errors.As(err, &referenced) || !referenced.PurposeChange {
+		t.Fatalf("purpose change of a referenced set: %v", err)
+	}
+	if len(referenced.References.Inbounds) != 1 || referenced.References.Inbounds[0].ID != inboundID || referenced.References.Inbounds[0].NodeID != nodeID {
+		t.Fatalf("references %+v", referenced.References.Inbounds)
+	}
+	// Omitting the purpose keeps it, and an unchanged purpose may be saved.
+	if saved, err := service.Repository.SaveService(ctx, set.ID, ServiceInput{Name: set.Name, Enabled: true, Domains: []string{"netflix.com", "nflxvideo.net"}}); err != nil || saved.Purpose != node.ServicePurposeEgressList {
+		t.Fatalf("update keeping purpose: %+v %v", saved.Purpose, err)
+	}
+	if err := service.Repository.DeleteService(ctx, set.ID); !errors.As(err, &referenced) {
+		t.Fatalf("delete of an inbound-referenced set: %v", err)
+	}
+	if _, err := service.Repository.SaveService(ctx, "service-netflix", ServiceInput{Name: "Netflix", Purpose: node.ServicePurposeEgressList, Enabled: true, Domains: []string{"netflix.com"}}); err == nil {
+		t.Fatal("builtin purpose change accepted")
+	}
+}
+
+func TestPolicyRejectsEgressListServiceSet(t *testing.T) {
+	service, _, _, _, _ := fixture(t)
+	set := egressSet(t, service, "出口", ServiceInput{Domains: []string{"netflix.com"}})
+	_, err := service.Save(context.Background(), "", Input{Name: "uses egress set", Enabled: true, Match: desiredstate.Match{ServiceIDs: []string{set.ID}}, Action: desiredstate.Action{Type: "Block"}})
+	if !errors.Is(err, ErrServicePurposeMismatch) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestServicesFilterByPurpose(t *testing.T) {
+	service, _, _, _, _ := fixture(t)
+	set := egressSet(t, service, "出口", ServiceInput{Domains: []string{"netflix.com"}})
+	items, total, err := service.Repository.Services(context.Background(), node.ServicePurposeEgressList, 1, 100)
+	if err != nil || total != 1 || len(items) != 1 || items[0].ID != set.ID {
+		t.Fatalf("egress view: %d %+v %v", total, items, err)
+	}
+	items, _, err = service.Repository.Services(context.Background(), node.ServicePurposeRouting, 1, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range items {
+		if item.ID == set.ID || item.Purpose != node.ServicePurposeRouting {
+			t.Fatalf("routing view listed %+v", item)
+		}
+	}
+}

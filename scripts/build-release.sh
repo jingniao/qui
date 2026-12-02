@@ -69,8 +69,30 @@ for architecture in "${architectures[@]}"; do
   printf 'Built %s\n' "$output/$bundle.tar.gz"
 done
 
-OUTPUT_DIRECTORY="$output" bash "$root/scripts/build-singbox.sh"
-OUTPUT_DIRECTORY="$output" bash "$root/scripts/build-nginx.sh"
+# The sing-box and Nginx builds share nothing but distinct file names in the
+# output directory (each works in its own temporary directory), so they run side
+# by side. Each one logs to its own file, printed whole once it ends so the two
+# logs do not interleave; either failing fails the release build.
+logs=$(mktemp -d)
+trap 'rm -rf -- "$logs"' EXIT
+OUTPUT_DIRECTORY="$output" bash "$root/scripts/build-singbox.sh" > "$logs/sing-box.log" 2>&1 &
+singbox_pid=$!
+OUTPUT_DIRECTORY="$output" bash "$root/scripts/build-nginx.sh" > "$logs/nginx.log" 2>&1 &
+nginx_pid=$!
+failed=0
+for build in sing-box nginx; do
+  pid=$singbox_pid
+  [[ $build == nginx ]] && pid=$nginx_pid
+  status=0
+  wait "$pid" || status=$?
+  printf '== %s build log (exit %s)\n' "$build" "$status"
+  cat -- "$logs/$build.log"
+  if (( status != 0 )); then
+    printf 'The %s build failed with exit status %s.\n' "$build" "$status" >&2
+    failed=1
+  fi
+done
+(( failed == 0 )) || exit 1
 cd -- "$output"
 : > SHA256SUMS
 for archive in proxy-control-*.tar.gz sing-box-*-qui.*-linux-*.tar.gz sing-box-*-qui.*-linux-*.provenance.txt \

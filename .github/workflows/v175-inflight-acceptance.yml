@@ -62,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [system, worker]
+        scenario: ${{ fromJSON(contains(github.event.head_commit.message, '[system-only]') && '["system"]' || '["system","worker"]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v4

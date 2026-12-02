@@ -149,7 +149,7 @@ func (s *Service) snapshotIntent(ctx context.Context, nodeID string, users Acces
 		state.Outbounds = append(state.Outbounds, outbound)
 	}
 	for _, record := range inbounds {
-		inbound, err := renderInboundBase(n, record)
+		inbound, err := s.renderInbound(ctx, n, record)
 		if err != nil {
 			return state, enabled, err
 		}

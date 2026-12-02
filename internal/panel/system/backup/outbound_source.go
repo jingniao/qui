@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"google.golang.org/protobuf/encoding/protojson"
 	pb "proxycontrol/pkg/contracts/agentpb"
 	"proxycontrol/pkg/contracts/desiredstate"
@@ -63,6 +64,43 @@ func validateInboundEgress(ctx context.Context, database *sql.DB) error {
 		}
 		canonical, err := desiredstate.CanonicalEgressSource(ip)
 		if err != nil || canonical != ip || core == desiredstate.CoreGost && ip != "" {
+			return ErrArchive
+		}
+	}
+	if rows.Err() != nil {
+		return ErrArchive
+	}
+	return validateInboundEgressLists(ctx, database)
+}
+
+// validateInboundEgressLists skips archives that predate the inbound egress
+// list columns. A list mode needs an egress source IP and a list that decodes.
+func validateInboundEgressLists(ctx context.Context, database *sql.DB) error {
+	var applied bool
+	if err := database.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = ?)", "0170_inbound_egress_lists.sql").Scan(&applied); err != nil {
+		return ErrArchive
+	}
+	if !applied {
+		return nil
+	}
+	rows, err := database.QueryContext(ctx, "SELECT egress_source_ip,egress_source_mode,egress_source_list_json FROM inbounds")
+	if err != nil {
+		return ErrArchive
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var ip, mode, listJSON string
+		if rows.Scan(&ip, &mode, &listJSON) != nil {
+			return ErrArchive
+		}
+		var list struct {
+			Domains    []string `json:"domains"`
+			Suffixes   []string `json:"suffixes"`
+			Keywords   []string `json:"keywords"`
+			CIDRs      []string `json:"cidrs"`
+			ServiceIDs []string `json:"serviceIds"`
+		}
+		if json.Unmarshal([]byte(listJSON), &list) != nil || mode != "all" && ip == "" {
 			return ErrArchive
 		}
 	}

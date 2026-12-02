@@ -32,6 +32,8 @@ type CanvasEntryGroups interface {
 // egress list service sets, into the published desiredstate.Network.
 type NetworkResolver interface {
 	ResolveNetwork(ctx context.Context, n node.Node) (*desiredstate.Network, error)
+	// ResolveInboundEgressList expands an inbound egress list's rule sets on the node.
+	ResolveInboundEgressList(ctx context.Context, n node.Node, list node.StoredEgressList) (*desiredstate.EgressList, error)
 }
 
 // ResolveNodeNetwork returns the network settings a node's published state
@@ -155,8 +157,18 @@ func (s *Service) writeInbound(ctx context.Context, id string, input InboundInpu
 	if err := ValidateInboundCore(n.Capabilities, input.Core, input.Protocol); err != nil {
 		return Inbound{}, err
 	}
+	egressMode, egressList, err := s.effectiveInboundEgress(ctx, id, input)
+	if err != nil {
+		return Inbound{}, err
+	}
 	if input.EgressSourceIP != "" {
-		if err := node.RequireOutboundSourceSupport(desiredstate.State{NodeID: n.ID, Inbounds: []desiredstate.Inbound{{Core: input.Core, EgressSourceIP: input.EgressSourceIP, Enabled: input.Enabled}}, Network: desiredstate.NetworkOrNil(n.Network())}, n.Capabilities, n.Name); err != nil {
+		// Only the capabilities are known at save time: the hand-written entries
+		// stand in for the list, whose rule sets expand at publication.
+		probe := desiredstate.Inbound{Core: input.Core, EgressSourceIP: input.EgressSourceIP, Enabled: input.Enabled}
+		if egressMode != desiredstate.EgressModeAll {
+			probe.EgressSourceMode, probe.EgressSourceList = egressMode, egressList.Desired()
+		}
+		if err := node.RequireOutboundSourceSupport(desiredstate.State{NodeID: n.ID, Inbounds: []desiredstate.Inbound{probe}, Network: desiredstate.NetworkOrNil(n.Network())}, n.Capabilities, n.Name); err != nil {
 			return Inbound{}, err
 		}
 	}

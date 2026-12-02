@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"proxycontrol/internal/panel/node"
+	"proxycontrol/pkg/contracts/desiredstate"
+	shared "proxycontrol/pkg/contracts/policy"
 )
 
 var ErrServicePurposeMismatch = node.ErrServicePurposeMismatch
@@ -81,4 +83,26 @@ func uniqueStrings(values []string) []string {
 		}
 	}
 	return out
+}
+
+// ResolveInboundEgressList expands an inbound egress list the way
+// ResolveNetwork expands the core outbound list: hand-written entries plus each
+// rule set, with native sources when every user core of the node reads them.
+func (s *Service) ResolveInboundEgressList(ctx context.Context, n node.Node, stored node.StoredEgressList) (*desiredstate.EgressList, error) {
+	list := stored.Desired()
+	if len(stored.ServiceIDs) > 0 {
+		native := s.nodeNative(ctx, n.ID)
+		for _, id := range stored.ServiceIDs {
+			if err := s.expandServiceSet(ctx, id, native, list); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if list.Empty() {
+		return nil, ErrEgressListEmpty
+	}
+	if err := shared.ValidateEgressList(list, false); err != nil {
+		return nil, err
+	}
+	return list, nil
 }

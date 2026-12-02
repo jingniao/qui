@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"proxycontrol/internal/panel/node"
+	"proxycontrol/internal/panel/proxy"
 	"proxycontrol/pkg/contracts/desiredstate"
 )
 
@@ -112,5 +113,22 @@ func TestResolveNetworkExpandsHostList(t *testing.T) {
 	}
 	if got := network.HostSourceList; !slices.Equal(got.Domains, []string{"a.com", "netflix.com"}) || !slices.Equal(got.CIDRs, []string{"192.0.2.0/24"}) {
 		t.Fatalf("host list %+v", got)
+	}
+}
+
+func TestSnapshotExpandsInboundList(t *testing.T) {
+	service, nodeID, _, _, _ := fixture(t)
+	ctx := context.Background()
+	set := egressSet(t, service, "流媒体", ServiceInput{Domains: []string{"netflix.com", "nflxvideo.net"}})
+	if _, err := service.Repository.Database.Exec("UPDATE inbounds SET egress_source_ip='192.0.2.7',egress_source_mode='except_listed',egress_source_list_json=? WHERE node_id=?", `{"domains":["a.com"],"suffixes":[],"keywords":[],"cidrs":[],"serviceIds":["`+set.ID+`"]}`, nodeID); err != nil {
+		t.Fatal(err)
+	}
+	draft, _, err := (&proxy.Service{Repository: service.Proxies.(*proxy.Repository), Nodes: service.Nodes.(*node.Repository), Networks: service}).InboundDraft(ctx, nodeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(draft.Inbounds) != 1 || draft.Inbounds[0].EgressSourceMode != "except_listed" || draft.Inbounds[0].EgressSourceList == nil ||
+		!slices.Equal(draft.Inbounds[0].EgressSourceList.Domains, []string{"a.com", "netflix.com", "nflxvideo.net"}) {
+		t.Fatalf("draft inbound list %+v", draft.Inbounds)
 	}
 }

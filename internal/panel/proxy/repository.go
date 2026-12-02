@@ -97,7 +97,8 @@ func (r *Repository) storedInbound(ctx context.Context, q tunnelDatabase, inboun
 	var inbound Inbound
 	var encoded []byte
 	var users string
-	err := q.QueryRowContext(ctx, "SELECT id,name,node_id,protocol,listen,port,enabled,subscription_visible,internal_relay,default_outbound,allowed_users_json,encrypted_settings,relay_credential_id,created_at,core,tls_source,coalesce(certificate_id,''),egress_source_ip FROM inbounds WHERE id=?", inboundID).Scan(&inbound.ID, &inbound.Name, &inbound.NodeID, &inbound.Protocol, &inbound.Listen, &inbound.Port, &inbound.Enabled, &inbound.SubscriptionVisible, &inbound.InternalRelay, &inbound.DefaultOutbound, &users, &encoded, &inbound.RelayCredentialID, &inbound.CreatedAt, &inbound.Core, &inbound.TLSSource, &inbound.CertificateID, &inbound.EgressSourceIP)
+	var egressMode, egressList string
+	err := q.QueryRowContext(ctx, "SELECT id,name,node_id,protocol,listen,port,enabled,subscription_visible,internal_relay,default_outbound,allowed_users_json,encrypted_settings,relay_credential_id,created_at,core,tls_source,coalesce(certificate_id,''),egress_source_ip,egress_source_mode,egress_source_list_json FROM inbounds WHERE id=?", inboundID).Scan(&inbound.ID, &inbound.Name, &inbound.NodeID, &inbound.Protocol, &inbound.Listen, &inbound.Port, &inbound.Enabled, &inbound.SubscriptionVisible, &inbound.InternalRelay, &inbound.DefaultOutbound, &users, &encoded, &inbound.RelayCredentialID, &inbound.CreatedAt, &inbound.Core, &inbound.TLSSource, &inbound.CertificateID, &inbound.EgressSourceIP, &egressMode, &egressList)
 	if errors.Is(err, sql.ErrNoRows) {
 		return inbound, ErrNotFound
 	}
@@ -105,6 +106,10 @@ func (r *Repository) storedInbound(ctx context.Context, q tunnelDatabase, inboun
 		return inbound, err
 	}
 	if err := json.Unmarshal([]byte(users), &inbound.AllowedUserIDs); err != nil {
+		return inbound, err
+	}
+	inbound.EgressSourceMode = node.DBToEgressMode(egressMode)
+	if inbound.EgressSourceList, err = node.DecodeStoredEgressList(egressList); err != nil {
 		return inbound, err
 	}
 	inbound.Settings, err = r.decode(encoded)
@@ -289,6 +294,7 @@ func (r *Repository) saveInbound(ctx context.Context, inboundID string, input In
 	create := inboundID == ""
 	relayCredential := ""
 	created := timestamp()
+	egressMode, egressList := desiredstate.EgressModeAll, node.EmptyStoredEgressList()
 	if create {
 		var err error
 		inboundID, err = id.New()
@@ -305,6 +311,26 @@ func (r *Repository) saveInbound(ctx context.Context, inboundID string, input In
 		}
 		relayCredential = old.RelayCredentialID
 		created = old.CreatedAt
+		egressMode, egressList = old.EgressSourceMode, old.EgressSourceList
+	}
+	if input.EgressSourceMode != nil {
+		egressMode = strings.TrimSpace(*input.EgressSourceMode)
+	}
+	if input.EgressSourceList != nil {
+		egressList = *input.EgressSourceList
+	}
+	if !node.ValidEgressMode(egressMode) {
+		return Inbound{}, errors.New("invalid inbound egress source mode")
+	}
+	// The list belongs to the egress source IP: clearing the IP resets it.
+	if input.EgressSourceIP == "" || egressMode == desiredstate.EgressModeAll {
+		egressMode, egressList = desiredstate.EgressModeAll, node.EmptyStoredEgressList()
+	} else if egressList, err = node.NormalizeEgressList(egressList, "节点出口名单"); err != nil {
+		return Inbound{}, err
+	}
+	egressListEncoded, err := node.EncodeStoredEgressList(egressMode, egressList)
+	if err != nil {
+		return Inbound{}, err
 	}
 	encoded, err := r.encode(storedSettings(input))
 	if err != nil {
@@ -317,6 +343,9 @@ func (r *Repository) saveInbound(ctx context.Context, inboundID string, input In
 	}
 	defer tx.Rollback()
 	if err := r.validateInboundPorts(ctx, tx, inboundID, input); err != nil {
+		return Inbound{}, err
+	}
+	if err := node.ValidateEgressServiceSetsTx(ctx, tx, egressList.ServiceIDs, false); err != nil {
 		return Inbound{}, err
 	}
 	if input.Protocol == "wireguard" {
@@ -340,9 +369,9 @@ func (r *Repository) saveInbound(ctx context.Context, inboundID string, input In
 		relayCredential = credential.ID
 	}
 	if create {
-		_, err = tx.ExecContext(ctx, "INSERT INTO inbounds(id,name,node_id,protocol,listen,port,enabled,subscription_visible,internal_relay,default_outbound,allowed_users_json,encrypted_settings,relay_credential_id,created_at,core,tls_source,certificate_id,egress_source_ip) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", inboundID, input.Name, input.NodeID, input.Protocol, input.Listen, input.Port, input.Enabled, input.SubscriptionVisible, input.InternalRelay, input.DefaultOutbound, string(users), encoded, relayCredential, created, input.Core, input.TLSSource, nullable(input.CertificateID), input.EgressSourceIP)
+		_, err = tx.ExecContext(ctx, "INSERT INTO inbounds(id,name,node_id,protocol,listen,port,enabled,subscription_visible,internal_relay,default_outbound,allowed_users_json,encrypted_settings,relay_credential_id,created_at,core,tls_source,certificate_id,egress_source_ip,egress_source_mode,egress_source_list_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", inboundID, input.Name, input.NodeID, input.Protocol, input.Listen, input.Port, input.Enabled, input.SubscriptionVisible, input.InternalRelay, input.DefaultOutbound, string(users), encoded, relayCredential, created, input.Core, input.TLSSource, nullable(input.CertificateID), input.EgressSourceIP, node.EgressModeToDB(egressMode), egressListEncoded)
 	} else {
-		_, err = tx.ExecContext(ctx, "UPDATE inbounds SET name=?,listen=?,port=?,enabled=?,subscription_visible=?,default_outbound=?,allowed_users_json=?,encrypted_settings=?,core=?,tls_source=?,certificate_id=?,egress_source_ip=? WHERE id=?", input.Name, input.Listen, input.Port, input.Enabled, input.SubscriptionVisible, input.DefaultOutbound, string(users), encoded, input.Core, input.TLSSource, nullable(input.CertificateID), input.EgressSourceIP, inboundID)
+		_, err = tx.ExecContext(ctx, "UPDATE inbounds SET name=?,listen=?,port=?,enabled=?,subscription_visible=?,default_outbound=?,allowed_users_json=?,encrypted_settings=?,core=?,tls_source=?,certificate_id=?,egress_source_ip=?,egress_source_mode=?,egress_source_list_json=? WHERE id=?", input.Name, input.Listen, input.Port, input.Enabled, input.SubscriptionVisible, input.DefaultOutbound, string(users), encoded, input.Core, input.TLSSource, nullable(input.CertificateID), input.EgressSourceIP, node.EgressModeToDB(egressMode), egressListEncoded, inboundID)
 	}
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE constraint") {

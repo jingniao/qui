@@ -18,6 +18,9 @@ type Handler struct {
 	// the node page.
 	Users        AccessReader
 	RelayProxies RelayProxies
+	// OnEgressServiceSets notifies the policy source refresher when a saved
+	// inbound egress list starts naming rule sets.
+	OnEgressServiceSets func(ids ...string)
 }
 
 func (h *Handler) Register(mux *http.ServeMux) {
@@ -107,6 +110,9 @@ func (h *Handler) saveInbound(w http.ResponseWriter, r *http.Request) {
 	if err := h.Audit.Record(r.Context(), auth.Actor(r.Context()).Username, "保存入站配置", inbound.Name, "成功", r.RemoteAddr); err != nil {
 		h.internal(w, err)
 		return
+	}
+	if h.OnEgressServiceSets != nil && inbound.EgressSourceMode != desiredstate.EgressModeAll && len(inbound.EgressSourceList.ServiceIDs) > 0 {
+		h.OnEgressServiceSets(inbound.EgressSourceList.ServiceIDs...)
 	}
 	status := 200
 	if r.Method == http.MethodPost {

@@ -117,3 +117,26 @@ func checkHostListTx(ctx context.Context, tx *sql.Tx, list StoredEgressList) err
 	}
 	return nil
 }
+
+// The proxy module stores inbound egress lists in the same shape and mode
+// encoding as the node's lists.
+
+func EmptyStoredEgressList() StoredEgressList { return emptyStoredEgressList() }
+
+func DecodeStoredEgressList(raw string) (StoredEgressList, error) {
+	return decodeStoredEgressList(raw)
+}
+
+func EncodeStoredEgressList(mode string, list StoredEgressList) (string, error) {
+	return encodeStoredEgressList(mode, list)
+}
+
+func DBToEgressMode(raw string) string { return dbToEgressMode(raw) }
+
+func EgressModeToDB(mode string) string { return egressModeToDB(mode) }
+
+func ValidEgressMode(mode string) bool { return validEgressMode(mode) }
+
+// Desired returns the hand-written entries; referenced rule sets are expanded
+// by the policy module.
+func (l StoredEgressList) Desired() *desiredstate.EgressList { return l.desired() }

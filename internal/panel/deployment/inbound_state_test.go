@@ -221,3 +221,33 @@ func TestInboundStatesReadWithoutAccessDirectory(t *testing.T) {
 		t.Fatalf("edited listener: %+v, %v", items, err)
 	}
 }
+
+// A listed inbound's draft must equal what was published, or the inbound
+// would stay "modified" after a successful publish (the v1.12.3 egress IP bug).
+func TestInboundStatesListedInboundEffective(t *testing.T) {
+	f := newUserAccessFixture(t)
+	ctx := context.Background()
+	if _, _, err := f.handler.EnsureUserAccess(ctx, UserAccessInput{NodeID: f.nodeID, Summary: "user access", Protocol: "socks5", Listen: "0.0.0.0", Port: 1080}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.nodes.Database.ExecContext(ctx, "UPDATE nodes SET capabilities_json=? WHERE id=?", `{"coreName":"xray","multiCoreSupported":true,"cores":[{"name":"xray","inboundEgressSourceSupported":true,"inboundEgressListSupported":true}]}`, f.nodeID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.nodes.Database.ExecContext(ctx, `UPDATE inbounds SET egress_source_ip='192.0.2.7',egress_source_mode='only_listed',egress_source_list_json='{"domains":["netflix.com"],"suffixes":[],"keywords":[],"cidrs":[],"serviceIds":[]}' WHERE node_id=?`, f.nodeID); err != nil {
+		t.Fatal(err)
+	}
+	state, intent, err := f.handler.Proxy.SnapshotIntent(ctx, f.nodeID, f.handler.Users)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in := stateInbound(t, state, "socks5"); in.EgressSourceMode != "only_listed" || in.EgressSourceList == nil || in.EgressSourceList.Domains[0] != "netflix.com" {
+		t.Fatalf("published inbound %+v", in)
+	}
+	revisions := &inboundStateFixture{ctx: ctx, nodeID: f.nodeID, repository: &Repository{Database: f.nodes.Database, Vault: f.proxies.Vault}}
+	revisions.revision(t, state, intent, "success", "", true)
+	f.handler.Repository = revisions.repository
+	items, err := f.handler.readInboundStates(ctx, f.nodeID)
+	if err != nil || len(items) != 1 || items[0].State != InboundEffective {
+		t.Fatalf("listed inbound after publish: %+v, %v", items, err)
+	}
+}

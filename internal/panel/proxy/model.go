@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"proxycontrol/internal/panel/node"
 	"proxycontrol/pkg/contracts/desiredstate"
 	"proxycontrol/pkg/contracts/scheduler"
 	"strings"
@@ -13,6 +14,8 @@ var ErrNotFound = errors.New("proxy configuration not found")
 
 type Inbound struct {
 	EgressSourceIP       string                        `json:"egressSourceIp"`
+	EgressSourceMode     string                        `json:"egressSourceMode"`
+	EgressSourceList     node.StoredEgressList         `json:"egressSourceList"`
 	RouteSummary         *InboundRouteSummary          `json:"routeSummary,omitempty"`
 	ManagedBy            *PortOwner                    `json:"managedBy,omitempty"`
 	UserTrafficSupported *bool                         `json:"userTrafficSupported"`
@@ -41,7 +44,11 @@ type Inbound struct {
 	HasRealityKey        bool                          `json:"hasRealityKey"`
 }
 type InboundInput struct {
-	EgressSourceIP        string                        `json:"egressSourceIp"`
+	EgressSourceIP string `json:"egressSourceIp"`
+	// A nil mode or list keeps the stored value; an empty egress source IP
+	// always resets both.
+	EgressSourceMode      *string                       `json:"egressSourceMode,omitempty"`
+	EgressSourceList      *node.StoredEgressList        `json:"egressSourceList,omitempty"`
 	RotateRealityKey      bool                          `json:"rotateRealityKey,omitempty"`
 	RegenerateCertificate bool                          `json:"regenerateCertificate,omitempty"`
 	Core                  string                        `json:"core"`

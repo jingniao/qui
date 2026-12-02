@@ -388,6 +388,7 @@ func newServer(c config.Panel, database *sql.DB, files fs.FS, logger *slog.Logge
 	nodeHandler.OnEgressServiceSets = s.sourceRefresher.Kick
 	(&policy.Handler{Service: policyService, Refresher: s.sourceRefresher, Auth: authHandler, Audit: systemRepository}).Register(mux)
 	proxyHandler := &proxy.Handler{Service: proxyService, Auth: authHandler, Audit: systemRepository, Users: users}
+	proxyHandler.OnEgressServiceSets = s.sourceRefresher.Kick
 	proxyHandler.Register(mux)
 	proxyHandler.RegisterGroups(mux)
 	// Every user has exactly one access identity with one credential per allowed

@@ -18,7 +18,7 @@ function page(path, bindings, names) {
   const script = sfc.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1];
   const source = ts.createSourceFile('page.ts', script, ts.ScriptTarget.Latest, true);
   const setup = source.statements.filter(node => !ts.isImportDeclaration(node)).map(node => node.getText(source)).join('\n');
-  const scope = { ref: Vue.ref, computed: Vue.computed, watch: Vue.watch, reactive: Vue.reactive, onMounted() {}, onUnmounted() {}, useRoute: () => ({ path: '', query: {} }), ...bindings };
+  const scope = { ref: Vue.ref, computed: Vue.computed, watch: Vue.watch, reactive: Vue.reactive, onMounted() {}, onUnmounted() {}, useRoute: () => ({ path: '', query: {} }), useRouter: () => ({ replace: async () => {} }), ...bindings };
   const code = ts.transpileModule(setup, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   return new Function(...Object.keys(scope), code + '\nreturn { ' + names + ' };')(...Object.values(scope));
 }

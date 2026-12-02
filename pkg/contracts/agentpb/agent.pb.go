@@ -1171,6 +1171,7 @@ type Capabilities struct {
 	CoreOptionalSupported          bool                   `protobuf:"varint,34,opt,name=core_optional_supported,json=coreOptionalSupported,proto3" json:"core_optional_supported,omitempty"`
 	EgressListSupported            bool                   `protobuf:"varint,35,opt,name=egress_list_supported,json=egressListSupported,proto3" json:"egress_list_supported,omitempty"`
 	HostSourceListSupported        bool                   `protobuf:"varint,36,opt,name=host_source_list_supported,json=hostSourceListSupported,proto3" json:"host_source_list_supported,omitempty"`
+	InboundEgressListSupported     bool                   `protobuf:"varint,37,opt,name=inbound_egress_list_supported,json=inboundEgressListSupported,proto3" json:"inbound_egress_list_supported,omitempty"`
 	unknownFields                  protoimpl.UnknownFields
 	sizeCache                      protoimpl.SizeCache
 }
@@ -1457,6 +1458,13 @@ func (x *Capabilities) GetHostSourceListSupported() bool {
 	return false
 }
 
+func (x *Capabilities) GetInboundEgressListSupported() bool {
+	if x != nil {
+		return x.InboundEgressListSupported
+	}
+	return false
+}
+
 type CoreCapability struct {
 	state                         protoimpl.MessageState `protogen:"open.v1"`
 	Name                          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -1477,6 +1485,7 @@ type CoreCapability struct {
 	OutboundSourceSupported       bool                   `protobuf:"varint,16,opt,name=outbound_source_supported,json=outboundSourceSupported,proto3" json:"outbound_source_supported,omitempty"`
 	InboundEgressSourceSupported  bool                   `protobuf:"varint,17,opt,name=inbound_egress_source_supported,json=inboundEgressSourceSupported,proto3" json:"inbound_egress_source_supported,omitempty"`
 	EgressListSupported           bool                   `protobuf:"varint,18,opt,name=egress_list_supported,json=egressListSupported,proto3" json:"egress_list_supported,omitempty"`
+	InboundEgressListSupported    bool                   `protobuf:"varint,19,opt,name=inbound_egress_list_supported,json=inboundEgressListSupported,proto3" json:"inbound_egress_list_supported,omitempty"`
 	unknownFields                 protoimpl.UnknownFields
 	sizeCache                     protoimpl.SizeCache
 }
@@ -1633,6 +1642,13 @@ func (x *CoreCapability) GetInboundEgressSourceSupported() bool {
 func (x *CoreCapability) GetEgressListSupported() bool {
 	if x != nil {
 		return x.EgressListSupported
+	}
+	return false
+}
+
+func (x *CoreCapability) GetInboundEgressListSupported() bool {
+	if x != nil {
+		return x.InboundEgressListSupported
 	}
 	return false
 }
@@ -6767,7 +6783,7 @@ const file_agent_proto_rawDesc = "" +
 	"\tdirection\x18\x02 \x01(\tR\tdirection\x12\x1a\n" +
 	"\bsecurity\x18\x03 \x01(\tR\bsecurity\x12\x1c\n" +
 	"\ttransport\x18\x04 \x01(\tR\ttransport\x12\x12\n" +
-	"\x04flow\x18\x05 \x01(\tR\x04flow\"\xe9\x10\n" +
+	"\x04flow\x18\x05 \x01(\tR\x04flow\"\xac\x11\n" +
 	"\fCapabilities\x12\x1b\n" +
 	"\tcore_name\x18\x01 \x01(\tR\bcoreName\x12!\n" +
 	"\fcore_version\x18\x02 \x01(\tR\vcoreVersion\x12G\n" +
@@ -6805,7 +6821,8 @@ const file_agent_proto_rawDesc = "" +
 	"\x1finbound_egress_source_supported\x18! \x01(\bR\x1cinboundEgressSourceSupported\x126\n" +
 	"\x17core_optional_supported\x18\" \x01(\bR\x15coreOptionalSupported\x122\n" +
 	"\x15egress_list_supported\x18# \x01(\bR\x13egressListSupported\x12;\n" +
-	"\x1ahost_source_list_supported\x18$ \x01(\bR\x17hostSourceListSupported\"\xae\b\n" +
+	"\x1ahost_source_list_supported\x18$ \x01(\bR\x17hostSourceListSupported\x12A\n" +
+	"\x1dinbound_egress_list_supported\x18% \x01(\bR\x1ainboundEgressListSupported\"\xf1\b\n" +
 	"\x0eCoreCapability\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12G\n" +
@@ -6825,7 +6842,8 @@ const file_agent_proto_rawDesc = "" +
 	"\x1anative_rule_sets_supported\x18\x0f \x01(\bR\x17nativeRuleSetsSupported\x12:\n" +
 	"\x19outbound_source_supported\x18\x10 \x01(\bR\x17outboundSourceSupported\x12E\n" +
 	"\x1finbound_egress_source_supported\x18\x11 \x01(\bR\x1cinboundEgressSourceSupported\x122\n" +
-	"\x15egress_list_supported\x18\x12 \x01(\bR\x13egressListSupportedB\n" +
+	"\x15egress_list_supported\x18\x12 \x01(\bR\x13egressListSupported\x12A\n" +
+	"\x1dinbound_egress_list_supported\x18\x13 \x01(\bR\x1ainboundEgressListSupportedB\n" +
 	"\n" +
 	"\b_healthy\"\xf8\x01\n" +
 	"\x11GuardTargetStatus\x12\x1f\n" +

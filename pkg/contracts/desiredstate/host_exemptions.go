@@ -36,7 +36,9 @@ func ExtraHostExemptions(state State) (v4, v6 []string) {
 			addresses[ip.String()] = true
 		}
 		for _, inbound := range state.Inbounds {
-			if !inbound.Enabled || inbound.EgressSourceIP == "" {
+			// A listed inbound's selected connections carry ListEgressMark and
+			// pass the enforcement by mark, not by source address.
+			if !inbound.Enabled || inbound.EgressSourceIP == "" || inbound.EgressListed() {
 				continue
 			}
 			ip := net.ParseIP(inbound.EgressSourceIP)

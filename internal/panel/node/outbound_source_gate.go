@@ -114,19 +114,8 @@ func RequireOutboundSourceSupport(state desiredstate.State, c *pb.Capabilities, 
 		return err
 	}
 	if state.Network != nil && state.Network.OutboundListed() && hasEnabledCore(c, desiredstate.CoreXray) {
-		if err := desiredstate.EgressListXrayConflict(state); err != nil {
-			label := ""
-			var conflict *desiredstate.EgressListXrayConflictError
-			if errors.As(err, &conflict) {
-				label = conflict.PolicyName
-				if label == "" {
-					label = conflict.PolicyID
-				}
-			}
-			return &CapabilityError{
-				Err:     ErrEgressListXrayConflict,
-				Message: fmt.Sprintf("Xray 核心上，按名单选择出口 IP 不能与按同类条件匹配的直连策略「%s」同时使用", label),
-			}
+		if err := desiredstate.EgressListXrayConflicts(state, true, nil); err != nil {
+			return &CapabilityError{Err: ErrEgressListXrayConflict, Message: err.Error()}
 		}
 	}
 	return nil

@@ -69,6 +69,8 @@ type Credential struct {
 }
 type Inbound struct {
 	EgressSourceIP      string           `json:"egress_source_ip,omitempty"`
+	EgressSourceMode    string           `json:"egress_source_mode,omitempty"`
+	EgressSourceList    *EgressList      `json:"egress_source_list,omitempty"`
 	Core                string           `json:"core,omitempty"`
 	ID                  string           `json:"id"`
 	Protocol            string           `json:"protocol"`
@@ -452,6 +454,22 @@ func (s State) Validate() error {
 		}
 		if inbound.Core == CoreGost && inbound.EgressSourceIP != "" {
 			return errors.New("inbound_egress_unsupported_core")
+		}
+		if !validEgressMode(inbound.EgressSourceMode) {
+			return errors.New("invalid inbound egress source mode")
+		}
+		if inbound.EgressListed() {
+			if inbound.Core == CoreGost {
+				return errors.New("inbound_egress_list_unsupported_core")
+			}
+			if inbound.EgressSourceIP == "" {
+				return errors.New("inbound egress list mode requires an egress source IP")
+			}
+			if inbound.EgressSourceList == nil || inbound.EgressSourceList.Empty() {
+				return errors.New("inbound egress list mode requires a non-empty list")
+			}
+		} else if inbound.EgressSourceList != nil {
+			return errors.New("inbound egress list requires a list mode")
 		}
 		if inbound.Core != "" && inbound.Core != CoreXray && inbound.Core != CoreSingBox && inbound.Core != CoreGost {
 			return errors.New("unsupported inbound core")

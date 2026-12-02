@@ -107,6 +107,25 @@ func (s State) ListedDirectOutbounds() []string {
 	return outbounds
 }
 
+// EgressListed reports whether the inbound's egress source IP applies only to
+// direct connections selected by its egress list.
+func (in Inbound) EgressListed() bool {
+	return in.EgressSourceMode != EgressModeAll
+}
+
+// InboundListedDirectOutbounds returns the direct outbounds an inbound egress
+// list clones. Unlike ListedDirectOutbounds it keeps a direct outbound with its
+// own source binding, because an inbound egress IP overrides that binding.
+func (s State) InboundListedDirectOutbounds() []string {
+	var outbounds []string
+	for _, outbound := range s.Outbounds {
+		if outbound.Enabled && outbound.Protocol == "direct" && !outbound.UseHostNetwork {
+			outbounds = append(outbounds, outbound.ID)
+		}
+	}
+	return outbounds
+}
+
 // HostNetworkOutbounds identifies enabled outbounds whose source is chosen by
 // the host. An internal relay bound to one of these leaves the server
 // immediately, without going through the server's ordinary user policies.

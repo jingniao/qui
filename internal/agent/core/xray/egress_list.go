@@ -177,10 +177,11 @@ func applyEgressList(doc *configDocument, state desiredstate.State, options Rend
 			continue
 		}
 		if len(listDomains) > 0 && len(r.Domain) > 0 || len(listIPs) > 0 && len(r.IP) > 0 {
-			return &desiredstate.EgressListXrayConflictError{
-				PolicyID:   r.RuleTag,
-				PolicyName: policyNames[r.RuleTag],
+			class := desiredstate.EgressConflictDomain
+			if !(len(listDomains) > 0 && len(r.Domain) > 0) {
+				class = desiredstate.EgressConflictIP
 			}
+			return &desiredstate.EgressListXrayConflictError{Conflicts: []desiredstate.EgressListConflict{{PolicyID: r.RuleTag, Class: class}}}
 		}
 		var listedTarget, fallbackTarget target
 		switch state.Network.OutboundSourceMode {

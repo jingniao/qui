@@ -24,6 +24,7 @@ CERTIFICATE = "/etc/proxy-panel/tls/server.crt"
 ORIGIN = "https://127.0.0.1:22550"
 UPDATER = "/usr/local/bin/qui-update"
 RELEASES = "https://github.com/jingniao/qui/releases/download"
+ENROLLMENT_VERSION = "1.7.4"
 INITIAL_AGENT = "1.7.5"
 REDACT = []
 
@@ -215,9 +216,13 @@ def verify_before_after(panel, mode, task, request_digest, revision, evidence):
 
 
 def exercise(mode, candidate, sha, candidate_version, evidence, work):
-    start_panel = "1.7.4" if mode == "worker" else INITIAL_AGENT
-    panel_release = download_release(work, start_panel)
-    agent_release = download_release(work, INITIAL_AGENT) if mode == "worker" else panel_release
+    # The v1.7.5 first-install script creates system-update before enrollment,
+    # but that version's enrollment checks reject the directory. Build the
+    # v1.7.5 starting point via the supported upgrade of an enrolled Agent.
+    enrollment_release = download_release(work, ENROLLMENT_VERSION)
+    agent_release = download_release(work, INITIAL_AGENT)
+    start_panel = ENROLLMENT_VERSION if mode == "worker" else INITIAL_AGENT
+    panel_release = enrollment_release if mode == "worker" else agent_release
     run("bash", str(installer(panel_release, start_panel, "panel-install.sh")), "--yes",
         "--address", "127.0.0.1", "--http-port", "22550", "--grpc-port", "18880",
         *offline_args(panel_release, start_panel))
@@ -229,10 +234,11 @@ def exercise(mode, candidate, sha, candidate_version, evidence, work):
     node = enrollment["node"]["id"]
     token = enrollment["enrollmentToken"]
     REDACT.append(token)
-    run("bash", str(installer(agent_release, INITIAL_AGENT, "node-install.sh")),
-        *offline_args(agent_release, INITIAL_AGENT), "--panel", "127.0.0.1", "--grpc-host", "127.0.0.1",
+    run("bash", str(installer(enrollment_release, ENROLLMENT_VERSION, "node-install.sh")),
+        *offline_args(enrollment_release, ENROLLMENT_VERSION), "--panel", "127.0.0.1", "--grpc-host", "127.0.0.1",
         "--http-port", "22550", "--grpc-port", str(enrollment["install"]["grpcPort"]),
-        "--ca-sha256", enrollment["install"]["caSha256"], "--token", token, "--core", "xray", "--web-upgrade")
+        "--ca-sha256", enrollment["install"]["caSha256"], "--token", token, "--core", "xray")
+    run(UPDATER, "--component", "agent", "--yes", *offline_args(agent_release, INITIAL_AGENT))
     require(run("/usr/local/bin/proxy-agent", "--version") == f"proxy-agent {INITIAL_AGENT}",
             "Incorrect starting Agent version")
 

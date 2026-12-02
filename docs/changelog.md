@@ -2,6 +2,8 @@
 
 本页按倒序保留 v1.7.5 起的版本摘要；更早记录全文见[历史归档](archive/changelog-before-1.7.5.md)。各版门禁、失败及附件核验见对应发布说明，带日期的阶段结论按当时状态读取。当前规则见[项目说明书](project-spec.md)，验收边界见[实施决定](implementation-decisions.md)，生产运行状态见[运维手册](operations.md#当前生产环境)。
 
+**v1.14.0（2026-12-02 UTC，tag → `4964353`，新增迁移 0169）** 「核心出站源 IP」和「服务器强制出站 IP」各自新增名单模式：所有流量、只有名单里的、除了名单里的。服务器名单由 Agent 每 5 分钟解析域名，写入 nft 集合；节点名单在 sing-box 用 `logical` 规则，在 Xray 拼进直连规则，同类条件冲突时拒绝发布（迁移 0169，`egress_list_supported`、`host_source_list_supported`、`Heartbeat.host_list_status`、helper `host_list`）。续期通知写明续到哪天。守卫告警写明服务器和入站，错误译成中文，同一握手目标 24 小时最多提醒一次并补发恢复通知。修复「入站出口 IP」入站的 Xray 访问记录丢失。GitHub Check 真实核心有一个端口占用偶发失败，重跑一次通过。生产未升级。[发布说明](releases/release-notes-1.14.0.md)
+
 **v1.13.2（2026-11-30 UTC，tag → `94d2ab0`，迁移头 0168，无新迁移）** 补发 v1.13.0 漏传的 qui Nginx 守卫归档（发布任务改为只按 `SHA256SUMS` 上传全部文件；`v1.13.1` 标签因 Agent 二进制重复上传未能生成 Release），节点编辑抽屉中的 Nginx 安装确认框不再被抽屉遮挡。
 
 **v1.13.0（2026-11-30 UTC，tag → `39b1d6f`，新增迁移 0167、0168）** 服务集支持文件夹分组，新增节点策略发布状态接口（迁移 0167）。Reality 入站新增「防偷流量（SNI 守卫）」：握手目标可用开启 CDN 的自有域名，节点经 qui 自建静态 Nginx（新核心 `nginx`，amd64/arm64）按 SNI 白名单透传握手，其余 SNI 回 TLS alert；守卫只听回环私有端口，上游延迟每分钟探测并告警。新增迁移 0168（`nodes.nginx_core_supported`，核心任务表允许 nginx）、`Hello.nginx_core_supported`（22）与 `CoreStatus.guard_targets`（6）。Nginx 1.30.8 / OpenSSL 3.5.9 静态构建与守卫真实核心测试在 GitHub Check（含真实核心）通过；v1.13.0 的 GitHub Release 漏传 Nginx 归档，请使用 v1.13.2。t3 实机验证（设计 §7）待 Owner 提供 CDN 域名，生产未升级。

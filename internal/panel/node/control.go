@@ -70,6 +70,9 @@ type Control struct {
 	// GuardTargetAlert sends one alert message for a node whose Reality handshake
 	// target keeps failing through the Nginx guard. Optional and nil-safe.
 	GuardTargetAlert func(nodeID, message string)
+	// GuardTargetRecovered sends the recovery notice of a route whose failure was
+	// alerted. Optional: without it recovery notices are not sent.
+	GuardTargetRecovered func(nodeID, message string)
 	// GuardTargetDescribe names the server and inbounds of a failing guard route
 	// for the alert text. Optional: without it the alert names only the route.
 	GuardTargetDescribe GuardTargetDescriber
@@ -780,8 +783,13 @@ func (c *Control) Connect(stream grpc.BidiStreamingServer[pb.AgentMessage, pb.Se
 			}
 		}
 		if heartbeat := message.GetHeartbeat(); heartbeat != nil && c.GuardTargetAlert != nil && message.Sequence > lastSequence {
-			for _, alert := range c.guardAlerts.ObserveWith(id, heartbeat.Cores, c.GuardTargetDescribe) {
-				c.GuardTargetAlert(id, alert)
+			for _, notice := range c.guardAlerts.ObserveWith(id, heartbeat.Cores, c.GuardTargetDescribe) {
+				switch {
+				case !notice.Recovered:
+					c.GuardTargetAlert(id, notice.Text)
+				case c.GuardTargetRecovered != nil:
+					c.GuardTargetRecovered(id, notice.Text)
+				}
 			}
 		}
 		if message.GetHeartbeat() != nil {

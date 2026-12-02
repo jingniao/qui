@@ -206,12 +206,18 @@ func (w *Worker) Alert(ctx context.Context, data any) {
 		title = "设备上限触发"
 	case "sni_guard_target":
 		title = "Reality 握手目标异常"
+	case "sni_guard_target_recovered":
+		title = "Reality 握手目标已恢复"
 	}
 
+	severity := "warning"
+	if alertKind == "sni_guard_target_recovered" {
+		severity = "resolved"
+	}
 	notif := Notification{
 		At:       time.Now().UTC().Format(time.RFC3339Nano),
 		Kind:     "system_alert",
-		Severity: "warning",
+		Severity: severity,
 		Title:    title,
 		Body:     message,
 		NodeID:   nodeID,

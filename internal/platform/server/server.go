@@ -189,6 +189,9 @@ func newServer(c config.Panel, database *sql.DB, files fs.FS, logger *slog.Logge
 		GuardTargetAlert: func(id, message string) {
 			eventBus.Publish("system.alert", map[string]string{"alert": "sni_guard_target", "nodeId": id, "message": message})
 		},
+		GuardTargetRecovered: func(id, message string) {
+			eventBus.Publish("system.alert", map[string]string{"alert": "sni_guard_target_recovered", "nodeId": id, "message": message})
+		},
 		GuardTargetDescribe: guardTargetDescriber(displayNodes, &proxy.Repository{Database: s.readPool, Vault: configurationVault}, s.Logger),
 		Logger:              s.Logger, Deployment: deployments, DeploymentNotify: func(revision int64) { eventBus.Publish("deployment_status", map[string]int64{"revision": revision}) }}
 	nodeRepository.IdentityInvalidated = control.Disconnect

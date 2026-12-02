@@ -118,7 +118,7 @@ func parseXrayAccessLine(line string) (XrayEvent, error) {
 	if len(tags) != 3 || tags[1] != "->" && tags[1] != "==>" && tags[1] != ">>" {
 		return event, errors.New("unsupported access route format")
 	}
-	if !tag(tags[0]) || !tag(tags[2]) {
+	if !routeTag(tags[0]) || !routeTag(tags[2]) {
 		return event, errors.New("invalid access route identifier")
 	}
 	event.InboundID, event.OutboundTag = tags[0], tags[2]
@@ -134,11 +134,22 @@ func parseXrayAccessLine(line string) (XrayEvent, error) {
 }
 
 func tag(value string) bool {
+	return identifier(value, false)
+}
+
+// routeTag also accepts '~': the renderer separates an inbound egress clone
+// from the outbound it copies with "~egress~<k>" (core/xray/inbound_egress.go),
+// and those clones carry their own access origin.
+func routeTag(value string) bool {
+	return identifier(value, true)
+}
+
+func identifier(value string, tilde bool) bool {
 	if value == "" || len(value) > 1024 {
 		return false
 	}
 	for _, r := range value {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' || r == '.') {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' || r == '.' || tilde && r == '~') {
 			return false
 		}
 	}

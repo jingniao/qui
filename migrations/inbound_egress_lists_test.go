@@ -61,7 +61,7 @@ func seed0169(t *testing.T, database *sql.DB, extra ...string) {
 	t.Helper()
 	statements := append([]string{
 		"INSERT INTO nodes(id,name,status,created_at) VALUES('n','HK','offline','now')",
-		"INSERT INTO service_sets(id,name,builtin,version,enabled,description,created_at,updated_at) VALUES('s','流媒体',0,3,1,'desc','t','t')",
+		"INSERT INTO service_sets(id,name,builtin,version,enabled,description,created_at,updated_at) VALUES('s','自建流媒体',0,3,1,'desc','t','t')",
 		"INSERT INTO service_set_entries(service_id,kind,value) VALUES('s','domain','netflix.com'),('s','suffix','nflxvideo.net')",
 		"INSERT INTO service_set_sources(id,service_id,url,format,behavior,position,last_status,entry_count,encrypted_cache,created_at,updated_at) VALUES('src','s','https://example.test/list.yaml','yaml','domain',0,'ok',7,x'0102','t','t')",
 		`UPDATE nodes SET outbound_source_ip='192.0.2.8',outbound_source_mode='only_listed',outbound_source_list_json='{"domains":["a.com"],"suffixes":[],"keywords":[],"cidrs":[],"serviceIds":["s","missing"]}' WHERE id='n'`,
@@ -103,7 +103,7 @@ func TestMigration0170CopiesReferencedServiceSets(t *testing.T) {
 	applyMigrations(t, database, rest)
 
 	id, name := copiedSet(t, database)
-	if name != "流媒体（出口名单）" {
+	if name != "自建流媒体（出口名单）" {
 		t.Fatalf("copy name %q", name)
 	}
 	var purpose, description string
@@ -157,10 +157,10 @@ func TestMigration0170CopiesReferencedServiceSets(t *testing.T) {
 func TestMigration0170NameCollision(t *testing.T) {
 	database, rest := databaseBefore(t, "0170")
 	defer database.Close()
-	seed0169(t, database, "INSERT INTO service_sets(id,name,builtin,version,enabled,description,created_at,updated_at) VALUES('taken','流媒体（出口名单）',0,1,1,'','t','t')")
+	seed0169(t, database, "INSERT INTO service_sets(id,name,builtin,version,enabled,description,created_at,updated_at) VALUES('taken','自建流媒体（出口名单）',0,1,1,'','t','t')")
 	applyMigrations(t, database, rest)
 	id, name := copiedSet(t, database)
-	if want := "流媒体（出口名单 " + id[:6] + "）"; name != want {
+	if want := "自建流媒体（出口名单 " + id[:6] + "）"; name != want {
 		t.Fatalf("copy name %q, want %q", name, want)
 	}
 }

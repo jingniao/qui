@@ -28,7 +28,7 @@ func egressSet(t *testing.T, service *Service, name string, input ServiceInput) 
 func TestServicePurposeChangeBlockedWhenReferenced(t *testing.T) {
 	service, nodeID, _, _, _ := fixture(t)
 	ctx := context.Background()
-	set := egressSet(t, service, "流媒体", ServiceInput{Domains: []string{"netflix.com"}})
+	set := egressSet(t, service, "流媒体名单", ServiceInput{Domains: []string{"netflix.com"}})
 	var inboundID, inboundName string
 	if err := service.Repository.Database.QueryRow("SELECT id,name FROM inbounds WHERE node_id=?", nodeID).Scan(&inboundID, &inboundName); err != nil {
 		t.Fatal(err)
@@ -124,7 +124,7 @@ func TestResolveNetworkExpandsHostList(t *testing.T) {
 func TestSnapshotExpandsInboundList(t *testing.T) {
 	service, nodeID, _, _, _ := fixture(t)
 	ctx := context.Background()
-	set := egressSet(t, service, "流媒体", ServiceInput{Domains: []string{"netflix.com", "nflxvideo.net"}})
+	set := egressSet(t, service, "流媒体名单", ServiceInput{Domains: []string{"netflix.com", "nflxvideo.net"}})
 	if _, err := service.Repository.Database.Exec("UPDATE inbounds SET egress_source_ip='192.0.2.7',egress_source_mode='except_listed',egress_source_list_json=? WHERE node_id=?", `{"domains":["a.com"],"suffixes":[],"keywords":[],"cidrs":[],"serviceIds":["`+set.ID+`"]}`, nodeID); err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestResolveInboundEgressListExpandsWildcardRuleSet(t *testing.T) {
 func TestDescribeEgressConflictNamesStoredEntries(t *testing.T) {
 	service, nodeID, _, _, _ := fixture(t)
 	ctx := context.Background()
-	set := egressSet(t, service, "流媒体", ServiceInput{Domains: []string{"netflix.com"}})
+	set := egressSet(t, service, "流媒体名单", ServiceInput{Domains: []string{"netflix.com"}})
 	ipSet := egressSet(t, service, "仅含 IP", ServiceInput{CIDRs: []string{"192.0.2.0/24"}})
 	var inboundID string
 	if err := service.Repository.Database.QueryRow("SELECT id FROM inbounds WHERE node_id=?", nodeID).Scan(&inboundID); err != nil {
@@ -175,7 +175,7 @@ func TestDescribeEgressConflictNamesStoredEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = service.DescribeEgressConflict(ctx, nodeID, &desiredstate.EgressListXrayConflictError{Conflicts: []desiredstate.EgressListConflict{{InboundID: inboundID, PolicyID: rule.ID, Class: desiredstate.EgressConflictDomain}}})
-	want := "无法发布：服务器「HK」上节点「HK-01」的出口名单（只有名单里的）与分流策略「Netflix 直连」冲突。\n两者都按域名匹配，Xray 无法同时满足。\n节点名单：openai.com、规则集「流媒体」\n策略：suffix:nflxvideo.net\n"
+	want := "无法发布：服务器「HK」上节点「HK-01」的出口名单（只有名单里的）与分流策略「Netflix 直连」冲突。\n两者都按域名匹配，Xray 无法同时满足。\n节点名单：openai.com、规则集「流媒体名单」\n策略：suffix:nflxvideo.net\n"
 	if !errors.Is(err, node.ErrEgressListXrayConflict) || !strings.HasPrefix(err.Error(), want) {
 		t.Fatalf("got %q", err)
 	}

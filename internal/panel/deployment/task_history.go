@@ -118,7 +118,11 @@ func (r *Repository) TaskHistory(ctx context.Context, kind, status, keyword stri
 			continue
 		}
 		if len(data) > 0 {
-			result, err := release.DecodeUpdateResult(data)
+			decode := release.DecodeUpdateResult
+			if item.Source == "core" {
+				decode = release.DecodeCoreUpdateResult
+			}
+			result, err := decode(data)
 			if err != nil {
 				return nil, 0, err
 			}

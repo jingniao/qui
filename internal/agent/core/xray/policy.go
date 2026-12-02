@@ -61,13 +61,9 @@ func scopes(state desiredstate.State, rule desiredstate.Policy) []identityScope 
 	}
 	credentials := map[string]desiredstate.Credential{}
 	for _, credential := range state.Credentials {
-		if len(rule.Scope.UserIDs) > 0 && !inList(rule.Scope.UserIDs, credential.UserID) {
-			continue
+		if rule.Scope.MatchesCredential(credential) {
+			credentials[credential.ID] = credential
 		}
-		if len(rule.Scope.DeviceIDs) > 0 && !inList(rule.Scope.DeviceIDs, credential.DeviceID) {
-			continue
-		}
-		credentials[credential.ID] = credential
 	}
 	result := []identityScope{}
 	for _, inbound := range state.Inbounds {

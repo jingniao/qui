@@ -72,7 +72,7 @@ type Need struct {
 }
 
 // Needs lists the distinct files an enabled policy of state that applies to
-// this node or its outbound egress list needs for core ("sing-box" or "xray").
+// this node or one of its enabled egress lists needs for core ("sing-box" or "xray").
 // A file shared by several rule sets is listed once with the shortest refresh
 // interval.
 func Needs(coreName string, state desiredstate.State) []Need {
@@ -106,6 +106,13 @@ func Needs(coreName string, state desiredstate.State) []Need {
 	if state.Network != nil && state.Network.OutboundListed() && state.Network.OutboundSourceList != nil {
 		for _, set := range state.Network.OutboundSourceList.RuleSets {
 			add(set)
+		}
+	}
+	for _, inbound := range state.Inbounds {
+		if inbound.Enabled && inbound.EgressListed() && inbound.EgressSourceList != nil {
+			for _, set := range inbound.EgressSourceList.RuleSets {
+				add(set)
+			}
 		}
 	}
 	result := make([]Need, 0, len(order))

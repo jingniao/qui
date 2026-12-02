@@ -3,6 +3,7 @@ package xray
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -12,9 +13,83 @@ import (
 	"proxycontrol/pkg/contracts/desiredstate"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestRealXrayInboundEgressList(t *testing.T) {
+	binary := os.Getenv("XRAY_BINARY")
+	if binary == "" {
+		t.Skip("set XRAY_BINARY to run official Xray integration")
+	}
+	source := nonLoopbackIPv4()
+	if source == "" {
+		t.Fatal("the source test needs a local non-loopback IPv4 address")
+	}
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, r.RemoteAddr)
+	})
+	ordinary := httptest.NewServer(handler)
+	defer ordinary.Close()
+	selected := httptest.NewUnstartedServer(handler)
+	if err := selected.Listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	selected.Listener, err = net.Listen("tcp4", net.JoinHostPort(source, "0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected.Start()
+	defer selected.Close()
+	for _, tc := range []struct{ mode, cidr string }{
+		{desiredstate.EgressModeOnlyListed, source + "/32"},
+		{desiredstate.EgressModeExceptListed, "127.0.0.1/32"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			port := availablePort(t)
+			state := testState(port, 1)
+			state.Inbounds[0].EgressSourceIP = source
+			state.Inbounds[0].EgressSourceMode = tc.mode
+			state.Inbounds[0].EgressSourceList = &desiredstate.EgressList{CIDRs: []string{tc.cidr}}
+			adapter := &Adapter{Path: binary, Directory: t.TempDir(), NodeID: state.NodeID}
+			defer adapter.Close()
+			ctx := context.Background()
+			config, err := adapter.Render(ctx, state)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Pin the ordinary route to a distinguishable source in the
+			// native test configuration. The desired-state contract only
+			// permits non-loopback addresses for configured source IPs.
+			var doc configDocument
+			if err := json.Unmarshal(config.Data, &doc); err != nil {
+				t.Fatal(err)
+			}
+			i := slices.IndexFunc(doc.Outbounds, func(out outboundConfig) bool { return out.Tag == "direct" })
+			if i < 0 {
+				t.Fatal("ordinary direct outbound missing")
+			}
+			doc.Outbounds[i].SendThrough = "127.0.0.1"
+			config.Data, err = json.Marshal(doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result, err := adapter.Apply(ctx, config); err != nil || !result.Success {
+				t.Fatal(result, err)
+			}
+			for _, want := range []struct{ url, ip string }{{selected.URL, source}, {ordinary.URL, "127.0.0.1"}} {
+				response := socksRequest(t, port, want.url)
+				_, body, ok := strings.Cut(response, "\r\n\r\n")
+				ip, _, err := net.SplitHostPort(body)
+				if !ok || err != nil || ip != want.ip {
+					t.Fatalf("source for %s: %q, want %s", want.url, body, want.ip)
+				}
+			}
+		})
+	}
+}
 
 // TestRealXrayBindsConfiguredOutboundSource applies a rendered configuration
 // that pins the outbound source address to this host's own IPv4 address and

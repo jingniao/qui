@@ -215,6 +215,31 @@ func TestNeedsDeduplicatesSharedXrayFiles(t *testing.T) {
 	}
 }
 
+func TestNeedsIncludesInboundEgressRuleSets(t *testing.T) {
+	const xrayURL = "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat"
+	list := &desiredstate.EgressList{RuleSets: []desiredstate.RuleSet{
+		{ID: "slow", XrayURL: xrayURL, RefreshSeconds: 7200},
+		{ID: "fast", XrayURL: xrayURL, RefreshSeconds: 3600},
+	}}
+	state := desiredstate.State{Inbounds: []desiredstate.Inbound{
+		{ID: "listed", Core: desiredstate.CoreXray, Enabled: true, EgressSourceMode: desiredstate.EgressModeOnlyListed, EgressSourceList: list},
+		{ID: "disabled", Core: desiredstate.CoreXray, EgressSourceMode: desiredstate.EgressModeOnlyListed, EgressSourceList: &desiredstate.EgressList{RuleSets: []desiredstate.RuleSet{{ID: "off", XrayURL: "unused"}}}},
+		{ID: "other-core", Core: desiredstate.CoreSingBox, Enabled: true},
+	}}
+	xray := state.ForCore(desiredstate.CoreXray, desiredstate.CoreXray)
+	needs := Needs(desiredstate.CoreXray, xray)
+	if len(needs) != 1 || needs[0].URL != xrayURL || needs[0].RefreshSeconds != 3600 {
+		t.Fatalf("Xray needs = %+v", needs)
+	}
+	singbox := state.ForCore(desiredstate.CoreSingBox, desiredstate.CoreXray)
+	if needs := Needs(desiredstate.CoreSingBox, singbox); len(needs) != 0 {
+		t.Fatalf("sing-box needs = %+v", needs)
+	}
+	if !Keep(desiredstate.CoreXray, desiredstate.State{}, xray)[FileName(xrayURL, false)] {
+		t.Fatal("the retained revision's list file would be removed")
+	}
+}
+
 func TestCleanupKeepsReferencedFilesOnly(t *testing.T) {
 	runtime := t.TempDir()
 	directory := Dir(runtime)

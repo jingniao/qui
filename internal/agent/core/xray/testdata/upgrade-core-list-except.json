@@ -1,0 +1,181 @@
+{
+  "log": {
+    "access": "none",
+    "error": "none",
+    "loglevel": "none"
+  },
+  "inbounds": [
+    {
+      "tag": "entry",
+      "listen": "127.0.0.1",
+      "port": 1080,
+      "protocol": "socks",
+      "settings": {
+        "auth": "password",
+        "accounts": [
+          {
+            "user": "golden-user",
+            "pass": "golden-socks-secret"
+          }
+        ],
+        "udp": true
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": [
+          "http",
+          "tls"
+        ],
+        "routeOnly": true
+      }
+    }
+  ],
+  "outbounds": [
+    {
+      "tag": "direct",
+      "protocol": "freedom"
+    },
+    {
+      "tag": "block",
+      "protocol": "blackhole"
+    },
+    {
+      "settings": {
+        "servers": [
+          {
+            "address": "198.51.100.20",
+            "port": 8080
+          }
+        ]
+      },
+      "tag": "egress-proxy",
+      "protocol": "http"
+    },
+    {
+      "settings": {
+        "domainStrategy": "ForceIPv4"
+      },
+      "streamSettings": {
+        "network": "tcp",
+        "security": "none",
+        "sockopt": {
+          "mark": 1364543746
+        }
+      },
+      "tag": "direct_list_bound",
+      "protocol": "freedom",
+      "sendThrough": "192.0.2.2"
+    },
+    {
+      "settings": {},
+      "tag": "_stats_guard_block_",
+      "protocol": "blackhole"
+    }
+  ],
+  "routing": {
+    "domainStrategy": "AsIs",
+    "rules": [
+      {
+        "type": "field",
+        "inboundTag": [
+          "entry"
+        ],
+        "port": "15401",
+        "network": "tcp,udp",
+        "outboundTag": "_stats_guard_block_",
+        "ruleTag": "qui-rendered-0"
+      },
+      {
+        "type": "field",
+        "domain": [
+          "full:listed.example",
+          "domain:listed.example.net",
+          "keyword:listedword"
+        ],
+        "ip": [
+          "203.0.113.0/24"
+        ],
+        "network": "tcp,udp",
+        "outboundTag": "direct",
+        "ruleTag": "qui-rendered-1"
+      },
+      {
+        "type": "field",
+        "ip": [
+          "203.0.113.0/24"
+        ],
+        "network": "tcp,udp",
+        "outboundTag": "direct_list_bound",
+        "ruleTag": "qui-rendered-2"
+      },
+      {
+        "type": "field",
+        "domain": [
+          "full:listed.example",
+          "domain:listed.example.net",
+          "keyword:listedword"
+        ],
+        "ip": [
+          "198.18.0.0/15"
+        ],
+        "network": "tcp,udp",
+        "outboundTag": "direct",
+        "ruleTag": "qui-rendered-3"
+      },
+      {
+        "type": "field",
+        "ip": [
+          "198.18.0.0/15"
+        ],
+        "network": "tcp,udp",
+        "outboundTag": "direct_list_bound",
+        "ruleTag": "qui-rendered-4"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "entry"
+        ],
+        "domain": [
+          "full:listed.example",
+          "domain:listed.example.net",
+          "keyword:listedword"
+        ],
+        "outboundTag": "direct",
+        "ruleTag": "qui-rendered-5"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
+          "entry"
+        ],
+        "outboundTag": "direct_list_bound",
+        "ruleTag": "qui-rendered-6"
+      }
+    ]
+  },
+  "api": {
+    "tag": "_stats_api_",
+    "listen": "127.0.0.1:15401",
+    "services": [
+      "StatsService",
+      "RoutingService"
+    ]
+  },
+  "stats": {},
+  "policy": {
+    "levels": {
+      "0": {
+        "statsUserUplink": true,
+        "statsUserDownlink": true,
+        "statsUserOnline": true
+      }
+    },
+    "system": {
+      "statsInboundUplink": true,
+      "statsInboundDownlink": true,
+      "statsOutboundUplink": false,
+      "statsOutboundDownlink": false
+    }
+  }
+}

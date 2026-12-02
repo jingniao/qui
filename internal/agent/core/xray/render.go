@@ -156,6 +156,9 @@ func renderWithOptions(ctx context.Context, state desiredstate.State, at time.Ti
 	if err := applyInboundEgress(&document, state, original, credentials, at, options, aliases, probes, &rendered); err != nil {
 		return rendered, err
 	}
+	if err := applyInboundEgressList(&document, state); err != nil {
+		return rendered, err
+	}
 	if err := applyOutboundSource(&document, state); err != nil {
 		return rendered, err
 	}

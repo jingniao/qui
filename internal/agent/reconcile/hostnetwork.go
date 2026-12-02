@@ -26,6 +26,8 @@ import (
 // started later, so the same revision is retried.
 const hostNetworkFailedCode = "host_network_failed"
 
+var hostNetworkCheckMark = hostnet.CheckForcedEgressMark
+
 const (
 	// hostNetworkTimeout bounds the whole helper interaction. It is deliberately
 	// independent of the apply context: the helper must reach the state of the
@@ -321,19 +323,22 @@ func (r *Reconciler) buildHostNetworkDesiredWithList(ctx context.Context, direct
 		desired.HostListIPv4 = listV4
 		desired.HostListIPv6 = listV6
 	}
-	// In node outbound list mode with an enforced server source, selected direct
-	// connections are exempted by socket mark rather than source IP so unbound
-	// traffic that happens to share the system default source is still governed
-	// by the server rule (design section 5.4).
-	if network.OutboundListed() && (network.HostSourceIPv4 != "" || network.HostSourceIPv6 != "") {
+	// A list-bound connection carries its exemption on the socket so that
+	// ordinary connections sharing the address still follow the server rule.
+	listedInbound := slices.ContainsFunc(state.Inbounds, func(in desiredstate.Inbound) bool {
+		return in.Enabled && in.EgressListed()
+	})
+	if (network.OutboundListed() || listedInbound) && (network.HostSourceIPv4 != "" || network.HostSourceIPv6 != "") {
 		if err := requireHostListFeature(directory); err != nil {
 			return hostnet.Desired{}, false, err
 		}
-		if err := hostnet.CheckForcedEgressMark(); err != nil {
+		if err := hostNetworkCheckMark(); err != nil {
 			return hostnet.Desired{}, false, err
 		}
-		desired.ExemptIPv4 = ""
-		desired.ExemptIPv6 = ""
+		if network.OutboundListed() {
+			desired.ExemptIPv4 = ""
+			desired.ExemptIPv6 = ""
+		}
 		desired.ListEgressMark = true
 	}
 	// A helper that declares panel_exempt leaves connections to the panel

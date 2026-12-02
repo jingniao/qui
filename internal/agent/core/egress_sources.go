@@ -101,10 +101,13 @@ func ProbeFingerprint(state desiredstate.State, probe Probe) (string, error) {
 
 func (p Probe) Key() string { return ProbeKey(p.SourceIP, p.OutboundID) }
 
+// InboundEgressSources lists the egress IPs of enabled inbounds that send all
+// their traffic from the IP. A listed inbound (only part of its direct
+// connections) is rendered by the cores' inbound egress list step instead.
 func InboundEgressSources(state desiredstate.State) []string {
 	var sources []string
 	for _, inbound := range state.Inbounds {
-		if inbound.Enabled && inbound.EgressSourceIP != "" && !slices.Contains(sources, inbound.EgressSourceIP) {
+		if inbound.Enabled && inbound.EgressSourceIP != "" && !inbound.EgressListed() && !slices.Contains(sources, inbound.EgressSourceIP) {
 			sources = append(sources, inbound.EgressSourceIP)
 		}
 	}

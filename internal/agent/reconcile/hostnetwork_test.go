@@ -138,6 +138,39 @@ func TestHostNetworkExtraExempt(t *testing.T) {
 	})
 }
 
+func TestHostNetworkMarksInboundEgressList(t *testing.T) {
+	dir := t.TempDir()
+	state := desiredstate.State{
+		Network: &desiredstate.Network{HostSourceIPv4: "198.51.100.1", OutboundSourceIP: "198.51.100.9"},
+		Inbounds: []desiredstate.Inbound{
+			{ID: "listed", Enabled: true, EgressSourceIP: "198.51.100.2", EgressSourceMode: desiredstate.EgressModeOnlyListed},
+			{ID: "all", Enabled: true, EgressSourceIP: "198.51.100.2"},
+		},
+	}
+	writeFeatures := func(features ...string) {
+		t.Helper()
+		if err := hostnet.WriteStatus(dir, hostnet.Status{ID: "previous", OK: true, Features: features}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := &Reconciler{}
+	writeFeatures(hostnet.FeatureExtraExempt)
+	if _, _, err := r.buildHostNetworkDesiredWithList(context.Background(), dir, "next", state, nil, nil, nil); err == nil || !strings.Contains(err.Error(), "destination list support") {
+		t.Fatalf("old helper error = %v", err)
+	}
+	writeFeatures(hostnet.FeatureExtraExempt, hostnet.FeatureHostList)
+	previous := hostNetworkCheckMark
+	hostNetworkCheckMark = func() error { return nil }
+	t.Cleanup(func() { hostNetworkCheckMark = previous })
+	desired, _, err := r.buildHostNetworkDesiredWithList(context.Background(), dir, "next", state, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !desired.ListEgressMark || desired.ExemptIPv4 != "198.51.100.9" || !reflect.DeepEqual(desired.ExtraExemptIPv4, []string{"198.51.100.2"}) {
+		t.Fatalf("mark and exemptions = %+v", desired)
+	}
+}
+
 // allowHostNetwork makes the sync behave as on its only supported platform, so
 // the helper protocol is exercised on a development host as well.
 func allowHostNetwork(t *testing.T) {

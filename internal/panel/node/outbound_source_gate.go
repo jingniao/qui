@@ -10,6 +10,8 @@ import (
 
 var ErrInboundEgressUnsupported = errors.New("inbound_egress_unsupported")
 var ErrInboundEgressUnsupportedCore = errors.New("inbound_egress_unsupported_core")
+var ErrInboundEgressListUnsupported = errors.New("inbound_egress_list_unsupported")
+var ErrInboundEgressListUnsupportedCore = errors.New("inbound_egress_list_unsupported_core")
 
 var ErrOutboundSourceUnsupported = errors.New("outbound_source_unsupported")
 var ErrHostSourceExemptUnsupported = errors.New("host_source_exempt_unsupported")
@@ -86,11 +88,25 @@ func RequireOutboundSourceSupport(state desiredstate.State, c *pb.Capabilities, 
 			continue
 		}
 		core := SelectedCore(c, in.Core)
+		if in.EgressListed() && (in.Core == desiredstate.CoreGost || core != nil && core.Name == desiredstate.CoreGost) {
+			return &CapabilityError{Err: ErrInboundEgressListUnsupportedCore, Message: "GOST 入站不支持出口名单"}
+		}
 		if in.Core == desiredstate.CoreGost || core != nil && core.Name == desiredstate.CoreGost {
 			return &CapabilityError{Err: ErrInboundEgressUnsupportedCore, Message: "GOST 入站不支持指定出口 IP"}
 		}
 		if core == nil || !core.InboundEgressSourceSupported {
 			return &CapabilityError{Err: ErrInboundEgressUnsupported, Message: "该入站核心未上报出口 IP 能力，请升级 Agent"}
+		}
+		if !in.EgressListed() {
+			continue
+		}
+		if !core.InboundEgressListSupported {
+			return &CapabilityError{Err: ErrInboundEgressListUnsupported, Message: "该入站核心不支持出口名单，请升级 Agent"}
+		}
+		// Selected connections pass a server-wide enforced source by mark, which
+		// the helper supports together with the server host list.
+		if state.Network != nil && (state.Network.HostSourceIPv4 != "" || state.Network.HostSourceIPv6 != "") && !c.GetHostSourceListSupported() {
+			return &CapabilityError{Err: ErrHostSourceListUnsupported, Message: fmt.Sprintf("服务器「%s」的主机网络 helper 不支持服务器出站名单，请在该服务器上运行一次 qui-update --component agent", name)}
 		}
 	}
 	for _, out := range state.Outbounds {
@@ -113,10 +129,15 @@ func RequireOutboundSourceSupport(state desiredstate.State, c *pb.Capabilities, 
 	if err := requireEgressListSupport(state.Network, c, name); err != nil {
 		return err
 	}
-	if state.Network != nil && state.Network.OutboundListed() && hasEnabledCore(c, desiredstate.CoreXray) {
-		if err := desiredstate.EgressListXrayConflicts(state, true, nil); err != nil {
-			return &CapabilityError{Err: ErrEgressListXrayConflict, Message: err.Error()}
+	// A conflict is returned as is; the caller names the lists, policies and
+	// entries involved (proxy.DescribeGateError).
+	xrayInbounds := map[string]bool{}
+	for _, in := range state.Inbounds {
+		if in.Enabled && in.EgressListed() {
+			if core := SelectedCore(c, in.Core); core != nil && core.Name == desiredstate.CoreXray {
+				xrayInbounds[in.ID] = true
+			}
 		}
 	}
-	return nil
+	return desiredstate.EgressListXrayConflicts(state, hasEnabledCore(c, desiredstate.CoreXray), xrayInbounds)
 }

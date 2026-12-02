@@ -63,7 +63,7 @@ func (h *Handler) publishBaseline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := node.RequireOutboundSourceSupport(state, n.Capabilities, n.Name); err != nil {
-		h.fail(w, err)
+		h.fail(w, proxy.DescribeGateError(r.Context(), h.Networks, nodeID, err))
 		return
 	}
 	actor := auth.Actor(r.Context()).Username

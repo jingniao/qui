@@ -62,3 +62,14 @@ func (s *Service) renderInbound(ctx context.Context, n node.Node, record Inbound
 	inbound.EgressSourceMode, inbound.EgressSourceList, err = s.inboundEgress(ctx, n, record)
 	return inbound, err
 }
+
+// DescribeGateError replaces an Xray egress list conflict from
+// node.RequireOutboundSourceSupport with the resolver's explanation; any other
+// error is returned unchanged.
+func DescribeGateError(ctx context.Context, resolver NetworkResolver, nodeID string, err error) error {
+	var conflict *desiredstate.EgressListXrayConflictError
+	if resolver == nil || !errors.As(err, &conflict) {
+		return err
+	}
+	return resolver.DescribeEgressConflict(ctx, nodeID, conflict)
+}

@@ -73,7 +73,7 @@ func validateStateCoresTx(ctx context.Context, tx *sql.Tx, state desiredstate.St
 		return err
 	}
 	if err := node.RequireOutboundSourceSupport(state, c, name); err != nil {
-		return err
+		return describeStateEgressConflict(ctx, tx, state, name, err)
 	}
 	if err := node.RequireOutboundClientSupport(state, c, name); err != nil {
 		return err

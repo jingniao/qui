@@ -197,7 +197,7 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 	var capability *node.CapabilityError
 	if errors.As(err, &capability) {
 		status := 409
-		if errors.Is(err, node.ErrInboundEgressUnsupported) || errors.Is(err, node.ErrInboundEgressUnsupportedCore) {
+		if errors.Is(err, node.ErrInboundEgressUnsupported) || errors.Is(err, node.ErrInboundEgressUnsupportedCore) || errors.Is(err, node.ErrInboundEgressListUnsupported) || errors.Is(err, node.ErrInboundEgressListUnsupportedCore) {
 			status = 400
 		}
 		httpapi.Error(w, status, capability.Code(), capability.Message)

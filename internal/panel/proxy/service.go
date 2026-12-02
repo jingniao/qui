@@ -34,6 +34,8 @@ type NetworkResolver interface {
 	ResolveNetwork(ctx context.Context, n node.Node) (*desiredstate.Network, error)
 	// ResolveInboundEgressList expands an inbound egress list's rule sets on the node.
 	ResolveInboundEgressList(ctx context.Context, n node.Node, list node.StoredEgressList) (*desiredstate.EgressList, error)
+	// DescribeEgressConflict explains an Xray egress list conflict on the node.
+	DescribeEgressConflict(ctx context.Context, nodeID string, conflict *desiredstate.EgressListXrayConflictError) error
 }
 
 // ResolveNodeNetwork returns the network settings a node's published state
@@ -169,7 +171,7 @@ func (s *Service) writeInbound(ctx context.Context, id string, input InboundInpu
 			probe.EgressSourceMode, probe.EgressSourceList = egressMode, egressList.Desired()
 		}
 		if err := node.RequireOutboundSourceSupport(desiredstate.State{NodeID: n.ID, Inbounds: []desiredstate.Inbound{probe}, Network: desiredstate.NetworkOrNil(n.Network())}, n.Capabilities, n.Name); err != nil {
-			return Inbound{}, err
+			return Inbound{}, DescribeGateError(ctx, s.Networks, n.ID, err)
 		}
 	}
 	if err := ValidateInboundForwardOptions(n.Capabilities, input.Core, input.Settings); err != nil {
@@ -401,7 +403,7 @@ func (s *Service) saveOutbound(ctx context.Context, id string, input OutboundInp
 	}
 	sourceState := desiredstate.State{NodeID: input.NodeID, Network: desiredstate.NetworkOrNil(n.Network()), Outbounds: []desiredstate.Outbound{{ID: id, Enabled: input.Enabled, SourceIP: input.SourceIP, SourceInterface: input.SourceInterface}}}
 	if err := node.RequireOutboundSourceSupport(sourceState, n.Capabilities, n.Name); err != nil {
-		return Outbound{}, err
+		return Outbound{}, DescribeGateError(ctx, s.Networks, n.ID, err)
 	}
 	clientState := desiredstate.State{NodeID: input.NodeID, Outbounds: []desiredstate.Outbound{{ID: id, Protocol: input.Protocol, Settings: input.Settings}}}
 	if err := node.RequireOutboundClientSupport(clientState, n.Capabilities, n.Name); err != nil {

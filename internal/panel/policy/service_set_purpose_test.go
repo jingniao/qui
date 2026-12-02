@@ -132,3 +132,28 @@ func TestSnapshotExpandsInboundList(t *testing.T) {
 		t.Fatalf("draft inbound list %+v", draft.Inbounds)
 	}
 }
+
+func TestDescribeEgressConflictNamesStoredEntries(t *testing.T) {
+	service, nodeID, _, _, _ := fixture(t)
+	ctx := context.Background()
+	set := egressSet(t, service, "流媒体", ServiceInput{Domains: []string{"netflix.com"}})
+	var inboundID string
+	if err := service.Repository.Database.QueryRow("SELECT id FROM inbounds WHERE node_id=?", nodeID).Scan(&inboundID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Repository.Database.Exec("UPDATE inbounds SET name='HK-01',egress_source_ip='192.0.2.7',egress_source_mode='only_listed',egress_source_list_json=? WHERE id=?", `{"domains":["openai.com"],"suffixes":[],"keywords":[],"cidrs":[],"serviceIds":["`+set.ID+`"]}`, inboundID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Repository.Database.Exec("UPDATE nodes SET name='HK' WHERE id=?", nodeID); err != nil {
+		t.Fatal(err)
+	}
+	rule, err := service.Save(ctx, "", Input{Name: "Netflix 直连", Enabled: true, Match: desiredstate.Match{Suffixes: []string{"nflxvideo.net"}}, Action: desiredstate.Action{Type: "Direct"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = service.DescribeEgressConflict(ctx, nodeID, &desiredstate.EgressListXrayConflictError{Conflicts: []desiredstate.EgressListConflict{{InboundID: inboundID, PolicyID: rule.ID, Class: desiredstate.EgressConflictDomain}}})
+	want := "无法发布：服务器「HK」上节点「HK-01」的出口名单（只有名单里的）与分流策略「Netflix 直连」冲突。\n两者都按域名匹配，Xray 无法同时满足。\n节点名单：openai.com、规则集「流媒体」\n策略：suffix:nflxvideo.net\n"
+	if !errors.Is(err, node.ErrEgressListXrayConflict) || !strings.HasPrefix(err.Error(), want) {
+		t.Fatalf("got %q", err)
+	}
+}

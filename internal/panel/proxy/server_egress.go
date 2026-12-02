@@ -487,7 +487,7 @@ func (s *Service) serverEgressSnapshots(ctx context.Context, entryID string, use
 			return nil, err
 		}
 		if err := node.RequireOutboundSourceSupport(state, target.Capabilities, target.Name); err != nil {
-			return nil, err
+			return nil, DescribeGateError(ctx, s.Networks, target.ID, err)
 		}
 		snapshots = append(snapshots, NodeSnapshot{State: state, InboundIntent: intent, ExpandedOnly: true, ExpectedPreviousRevision: &expected})
 	}

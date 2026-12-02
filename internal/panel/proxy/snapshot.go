@@ -251,7 +251,7 @@ func (s *Service) snapshotIntent(ctx context.Context, nodeID string, users Acces
 	}
 	cores := node.EnabledCores(n.Capabilities)
 	if err := node.RequireOutboundSourceSupport(state, n.Capabilities, n.Name); err != nil {
-		return state, enabled, err
+		return state, enabled, DescribeGateError(ctx, s.Networks, nodeID, err)
 	}
 	if err := node.RequireOutboundClientSupport(state, n.Capabilities, n.Name); err != nil {
 		return state, enabled, err

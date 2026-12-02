@@ -93,7 +93,7 @@ curl -fsS -H "Authorization: Bearer $TOKEN" \
   "https://api.github.com/repos/jingniao/qui/actions/workflows/check.yml/runs?head_sha=$(git rev-parse HEAD)&per_page=5"
 ```
 
-- 改动涉及核心适配、协议、订阅导出或 Agent 渲染时将 `cores` 设为 `true`。
+- 改动涉及核心适配、协议、订阅导出或 Agent 渲染时将 `cores` 设为 `true`。真实核分三个任务并行：`cores (official)`（官方核心套件）、`cores (qui sing-box)`（qui sing-box 构建与套件）、`cores (release)`（发布试构建）。汇总任务 `cores` 要求三者通过，并比较试构建与 qui sing-box 任务的 sing-box 归档是否逐字节相同。缓存命中时总时长取决于发布试构建，约 16 分钟。
 - 已知偶发（如 `TestRealV14CompletionPaths/sing-box/P2-external`）只允许重跑一次并在发布说明中如实记录；其余失败按第 4.2 节处理。
 
 ### 4.2 偶发失败：只重跑失败的包一次

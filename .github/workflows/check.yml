@@ -5,10 +5,10 @@ name: Check
 # second opinion, not the per-change gate: `check` runs the same script on a
 # clean runner (as four parallel shards that the `check` job sums up), and it
 # runs per release commit (a manual dispatch) and weekly.
-# `cores` downloads the official Xray, sing-box and mihomo releases, verifies
-# their SHA-256 and runs the real-core integration tests (including `mihomo -t`
-# on every generated Clash profile); it runs weekly (schedule) or when a manual
-# dispatch sets the `cores` input, and stays off by default because the local
+# The `cores` jobs download the official Xray, sing-box and mihomo releases, verify
+# their SHA-256 and run the real-core integration tests (including `mihomo -t`
+# on every generated Clash profile); they run weekly (schedule) or when a manual
+# dispatch sets the `cores` input, and stay off by default because the local
 # gate already ran it. A push of a v* tag runs only `release`: it does not repeat
 # the gate but requires that an earlier run already passed `check` on exactly
 # that commit, then builds the archives and publishes them as a GitHub release.
@@ -33,6 +33,12 @@ on:
     - cron: '17 3 * * 0'
 permissions:
   contents: read
+# Pinned official core releases for the real-core jobs (.github/actions/real-cores).
+env:
+  XRAY_VERSION: '26.3.27'
+  SINGBOX_VERSION: '1.14.3'
+  MIHOMO_VERSION: '1.19.33'
+  GEODATA_COMMIT: '02ae05ac06e8c9287916fbabfe61ef5c8591407f'
 jobs:
   # The gate itself lives in scripts/check.sh, so these jobs only provide the
   # toolchain and the same script runs unchanged on the local Linux test machine,
@@ -98,18 +104,20 @@ jobs:
 
 
 
-  # Real-core job: weekly, or on a manual dispatch with `cores` set. Both
-  # releases are stable upstream releases and every archive is checked against
-  # its published SHA-256 before it is extracted.
-  cores:
+  # Real-core jobs: weekly, or on a manual dispatch with `cores` set. They run
+  # as three jobs side by side, each on its own runner, and `cores` sums them
+  # up the way `check` sums up its shards:
+  #   cores (official)     the real-core suites against the official cores;
+  #   cores (qui sing-box) the qui sing-box build and the suites against it;
+  #   cores (release)      the release dry-run, which builds every archive.
+  # The release dry-run rebuilds sing-box from source and `cores` compares that
+  # build with the qui sing-box job's build, so the reproducibility check stays
+  # while neither job waits for the other.
+  cores-official:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.cores == 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 150
-    env:
-      XRAY_VERSION: '26.3.27'
-      SINGBOX_VERSION: '1.14.3'
-      MIHOMO_VERSION: '1.19.33'
-      GEODATA_COMMIT: '02ae05ac06e8c9287916fbabfe61ef5c8591407f'
+    timeout-minutes: 90
+    name: cores (official)
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -124,121 +132,7 @@ jobs:
         run: npm --prefix web ci
       - name: Build the embedded web UI
         run: npm --prefix web run build
-      - name: Download and verify Xray
-        run: |
-          set -euo pipefail
-          asset="Xray-linux-64.zip"
-          base="https://github.com/XTLS/Xray-core/releases/download/v${XRAY_VERSION}"
-          mkdir -p cores
-          curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --tlsv1.2 -o "cores/${asset}" "${base}/${asset}"
-          curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --tlsv1.2 -o "cores/${asset}.dgst" "${base}/${asset}.dgst"
-          expected=$(grep -i -E '(sha2[-_]?256|sha256)[[:space:]]*=' "cores/${asset}.dgst" | grep -o -E '[0-9a-fA-F]{64}' | head -n 1 | tr 'A-F' 'a-f')
-          test -n "${expected}"
-          printf '%s  %s\n' "${expected}" "cores/${asset}" | sha256sum --check --strict
-          unzip -q -d cores/xray "cores/${asset}"
-          test -x cores/xray/xray
-          printf 'XRAY_BINARY=%s/cores/xray/xray\n' "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
-      - name: Download and verify sing-box
-        run: |
-          set -euo pipefail
-          asset="sing-box-${SINGBOX_VERSION}-linux-amd64.tar.gz"
-          base="https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_VERSION}"
-          mkdir -p cores
-          curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --tlsv1.2 -o "cores/${asset}" "${base}/${asset}"
-          curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --tlsv1.2 -o cores/singbox-release.json "https://api.github.com/repos/SagerNet/sing-box/releases/tags/v${SINGBOX_VERSION}"
-          expected=$(ASSET="${asset}" node -e '
-            const fs = require("fs");
-            const release = JSON.parse(fs.readFileSync("cores/singbox-release.json", "utf8"));
-            const asset = (release.assets || []).find((item) => item.name === process.env.ASSET);
-            if (!asset || typeof asset.digest !== "string" || !asset.digest.startsWith("sha256:")) {
-              console.error("release asset carries no sha256 digest");
-              process.exit(1);
-            }
-            console.log(asset.digest.slice("sha256:".length).toLowerCase());
-          ')
-          test -n "${expected}"
-          printf '%s  %s\n' "${expected}" "cores/${asset}" | sha256sum --check --strict
-          mkdir -p cores/singbox
-          tar -xzf "cores/${asset}" -C cores/singbox
-          test -x "cores/singbox/sing-box-${SINGBOX_VERSION}-linux-amd64/sing-box"
-          printf 'SINGBOX_BINARY=%s/cores/singbox/sing-box-%s-linux-amd64/sing-box\n' "$GITHUB_WORKSPACE" "$SINGBOX_VERSION" >> "$GITHUB_ENV"
-      # GOST is pinned to the reviewed release and archive digest the Agent's
-      # core-update allowlist accepts (pkg/contracts/release).
-      - name: Download and verify GOST
-        run: |
-          set -euo pipefail
-          asset="gost_3.3.2_linux_amd64.tar.gz"
-          mkdir -p cores/gost
-          curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --tlsv1.2 -o "cores/${asset}" "https://github.com/go-gost/gost/releases/download/v3.3.2/${asset}"
-          printf '%s  %s\n' 162feb43b1c284dbea599cdfe898169931af875233060dedc19432c7a9d18274 "cores/${asset}" | sha256sum --check --strict
-          tar -xzf "cores/${asset}" -C cores/gost gost
-          test -x cores/gost/gost
-          printf 'GOST_BINARY=%s/cores/gost/gost\n' "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
-      # mihomo checks every generated Clash profile with `mihomo -t`. `-t` loads
-      # GeoIP, GeoSite and the MMDB and downloads them on first use, so the home
-      # directory is seeded with files from a pinned meta-rules-dat commit whose
-      # SHA-256 values are fixed here (the rolling `latest` release replaces its
-      # assets daily and cannot be pinned).
-      - name: Download and verify mihomo and its geodata
-        run: |
-          set -euo pipefail
-          asset="mihomo-linux-amd64-compatible-v${MIHOMO_VERSION}.gz"
-          base="https://github.com/MetaCubeX/mihomo/releases/download/v${MIHOMO_VERSION}"
-          mkdir -p cores/mihomo cores/mihomo-home
-          curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --tlsv1.2 -o "cores/${asset}" "${base}/${asset}"
-          curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --tlsv1.2 -o cores/mihomo-release.json "https://api.github.com/repos/MetaCubeX/mihomo/releases/tags/v${MIHOMO_VERSION}"
-          expected=$(ASSET="${asset}" node -e '
-            const fs = require("fs");
-            const release = JSON.parse(fs.readFileSync("cores/mihomo-release.json", "utf8"));
-            const asset = (release.assets || []).find((item) => item.name === process.env.ASSET);
-            if (!asset || typeof asset.digest !== "string" || !asset.digest.startsWith("sha256:")) {
-              console.error("release asset carries no sha256 digest");
-              process.exit(1);
-            }
-            console.log(asset.digest.slice("sha256:".length).toLowerCase());
-          ')
-          test -n "${expected}"
-          printf '%s  %s\n' "${expected}" "cores/${asset}" | sha256sum --check --strict
-          gunzip -c "cores/${asset}" > cores/mihomo/mihomo
-          chmod 0755 cores/mihomo/mihomo
-          geo="https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/${GEODATA_COMMIT}"
-          curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --tlsv1.2 -o cores/mihomo-home/GeoIP.dat "${geo}/geoip.dat"
-          curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --tlsv1.2 -o cores/mihomo-home/GeoSite.dat "${geo}/geosite.dat"
-          curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --tlsv1.2 -o cores/mihomo-home/Country.mmdb "${geo}/country.mmdb"
-          printf '%s  %s\n' \
-            a6271d3c96361d96156e6d3f7cf1550ef21b00d2f951deb772f464db91e89ac5 cores/mihomo-home/GeoIP.dat \
-            c57333596b44aa061e84c3c224e97a4475c759a5e3baab1fcda002e48b4dc313 cores/mihomo-home/GeoSite.dat \
-            ccec4d6fa69de3a79960a460c377ac9a23c1a90e5f9052dae3488921e56201df cores/mihomo-home/Country.mmdb | sha256sum --check --strict
-          cores/mihomo/mihomo -v
-          printf 'MIHOMO_BINARY=%s/cores/mihomo/mihomo\nMIHOMO_HOME=%s/cores/mihomo-home\n' "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
-      # The Nginx SNI guard has no upstream static build: scripts/build-nginx.sh
-      # compiles it, and its arm64 configure tests run under qemu-user. The build
-      # changes only with the pins in that script, so it is cached by its hash.
-      - name: Register qemu-aarch64 for the arm64 Nginx build
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-user-binfmt
-          sudo systemctl restart systemd-binfmt
-          test -e /proc/sys/fs/binfmt_misc/qemu-aarch64
-      - name: Cache the qui Nginx build
-        id: qui-nginx
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/nginx
-          key: qui-nginx-${{ hashFiles('scripts/build-nginx.sh') }}
-      - name: Build qui Nginx
-        if: ${{ steps.qui-nginx.outputs.cache-hit != 'true' }}
-        run: OUTPUT_DIRECTORY="$RUNNER_TEMP/nginx" bash scripts/build-nginx.sh
-      - name: Use the qui Nginx build
-        run: |
-          set -euo pipefail
-          archive=$(ls "$RUNNER_TEMP"/nginx/nginx-*-qui.*-linux-amd64.tar.gz)
-          mkdir -p cores/qui-nginx
-          tar -xzf "$archive" -C cores/qui-nginx
-          binary=$(ls "$GITHUB_WORKSPACE"/cores/qui-nginx/nginx-*-qui.*-linux-amd64/nginx)
-          "$binary" -V
-          printf 'NGINX_BINARY=%s\n' "$binary" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/real-cores
       # Every test step runs even when an earlier one failed, so one dispatch
       # reports all real-core failures instead of stopping at the first.
       # ci-real-core-test.sh fails a step whose real-core tests skipped for a
@@ -260,12 +154,34 @@ jobs:
       - name: Part I forward native config and TCP/UDP checks
         if: ${{ !cancelled() }}
         run: bash scripts/ci-real-core-test.sh -p 1 -count=1 -run 'TestForwardGolden|TestRealForward' ./internal/agent/core/xray ./internal/agent/core/singbox
+
+  cores-qui-singbox:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.cores == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    name: cores (qui sing-box)
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install web dependencies
+        run: npm --prefix web ci
+      - name: Build the embedded web UI
+        run: npm --prefix web run build
+      # The other cores stay official; only SINGBOX_BINARY moves to the qui build.
+      - uses: ./.github/actions/real-cores
       # The qui build is reproducible and changes only with the pinned inputs in
       # scripts/build-singbox.sh (tag, commit, toolchain, revision), so the two
       # builds and their output are cached under that file's hash. A miss runs
       # both builds and compares them - that comparison is the reproducibility
-      # evidence; a hit skips both and reuses the cached archives, which the
-      # release dry-run below compares its own build against.
+      # evidence; a hit skips both and reuses the cached archives, which `cores`
+      # compares with the release dry-run's own build.
       - name: Cache the qui sing-box builds
         id: qui-singbox
         uses: actions/cache@v4
@@ -273,7 +189,7 @@ jobs:
           path: ${{ runner.temp }}/singbox-first
           key: qui-singbox-${{ hashFiles('scripts/build-singbox.sh') }}
       - name: Build qui sing-box twice and verify reproducibility
-        if: ${{ !cancelled() && steps.qui-singbox.outputs.cache-hit != 'true' }}
+        if: ${{ steps.qui-singbox.outputs.cache-hit != 'true' }}
         run: |
           set -euo pipefail
           GOCACHE="$RUNNER_TEMP/singbox-cache-first" OUTPUT_DIRECTORY="$RUNNER_TEMP/singbox-first" bash scripts/build-singbox.sh
@@ -281,8 +197,14 @@ jobs:
           for file in "$RUNNER_TEMP"/singbox-first/*; do
             cmp "$file" "$RUNNER_TEMP/singbox-second/${file##*/}"
           done
+      - name: Keep the qui sing-box archives for the release comparison
+        uses: actions/upload-artifact@v4
+        with:
+          name: qui-singbox-reference
+          path: ${{ runner.temp }}/singbox-first/sing-box-1.14.4-qui.1-linux-*.tar.gz
+          if-no-files-found: error
+          retention-days: 3
       - name: Use the qui sing-box build, cached or fresh
-        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/singbox-first/sing-box-1.14.4-qui.1-linux-amd64.tar.gz"
@@ -296,10 +218,35 @@ jobs:
           grep -q go1.26.11 "$RUNNER_TEMP/qui-singbox-version.txt"
           printf 'SINGBOX_BINARY=%s\n' "$binary" >> "$GITHUB_ENV"
       - name: Qui sing-box real-core tests (including Phase 9 stats, Xray parity and Phase 10 gates)
-        if: ${{ !cancelled() }}
         run: bash scripts/ci-real-core-test.sh -p 4 -count=1 -timeout 60m $(bash scripts/real-core-packages.sh)
+
+  cores-release:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.cores == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    name: cores (release)
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install web dependencies
+        run: npm --prefix web ci
+      # build-release.sh builds the Nginx guard, whose arm64 configure tests run
+      # under qemu-user.
+      - name: Register qemu-aarch64 for the arm64 Nginx build
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-user-binfmt
+          sudo systemctl restart systemd-binfmt
+          test -e /proc/sys/fs/binfmt_misc/qemu-aarch64
       - name: Release dry-run (no publication)
-        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           VERSION=1.2.0 SKIP_NPM_CI=1 OUTPUT_DIRECTORY="$RUNNER_TEMP/dry-release" bash scripts/build-release.sh
@@ -318,12 +265,51 @@ jobs:
               asset="sing-box-1.14.4-qui.1-linux-$arch.$suffix"
               test "$(awk -v asset="$asset" '$2 == asset {n++} END {print n+0}' SHA256SUMS)" = 1
             done
-            cmp "sing-box-1.14.4-qui.1-linux-$arch.tar.gz" "$RUNNER_TEMP/singbox-first/sing-box-1.14.4-qui.1-linux-$arch.tar.gz"
-            for asset in "$(cd "$RUNNER_TEMP/nginx" && ls nginx-*-qui.*-linux-$arch.tar.gz)" "$(cd "$RUNNER_TEMP/nginx" && ls nginx-*-qui.*-linux-$arch.provenance.txt)"; do
+            for asset in "$(ls nginx-*-qui.*-linux-$arch.tar.gz)" "$(ls nginx-*-qui.*-linux-$arch.provenance.txt)"; do
               test "$(awk -v asset="$asset" '$2 == asset {n++} END {print n+0}' SHA256SUMS)" = 1
             done
           done
+      - name: Keep the dry-run sing-box archives for the release comparison
+        uses: actions/upload-artifact@v4
+        with:
+          name: dry-release-singbox
+          path: ${{ runner.temp }}/dry-release/sing-box-1.14.4-qui.1-linux-*.tar.gz
+          if-no-files-found: error
+          retention-days: 3
 
+  # Succeeds only when all three real-core jobs succeeded and the release
+  # dry-run built sing-box archives byte-identical to the qui sing-box job's.
+  cores:
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.cores == 'true')) }}
+    needs: [cores-official, cores-qui-singbox, cores-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require every real-core job to pass
+        env:
+          RESULTS: ${{ needs.cores-official.result }} ${{ needs.cores-qui-singbox.result }} ${{ needs.cores-release.result }}
+        run: |
+          set -euo pipefail
+          for result in $RESULTS; do
+            if [ "$result" != success ]; then
+              printf 'real-core jobs: %s\n' "$RESULTS" >&2
+              exit 1
+            fi
+          done
+      - uses: actions/download-artifact@v4
+        with:
+          name: qui-singbox-reference
+          path: reference
+      - uses: actions/download-artifact@v4
+        with:
+          name: dry-release-singbox
+          path: dry-release
+      - name: Compare the release dry-run sing-box build with the qui sing-box build
+        run: |
+          set -euo pipefail
+          for arch in amd64 arm64; do
+            cmp "dry-release/sing-box-1.14.4-qui.1-linux-$arch.tar.gz" "reference/sing-box-1.14.4-qui.1-linux-$arch.tar.gz"
+          done
 
   # Publishing a release is a tag push, and a tag does not repeat the gate. This
   # job only accepts vMAJOR.MINOR.PATCH[-rc.N] tags whose commit already has a

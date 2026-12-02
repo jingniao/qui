@@ -39,6 +39,10 @@ const nodeEditor = await load(transpile(read('components/node-editor/nodeEditorM
     // to load, and it never resolves a certificate source here.
     /import \{ connectAddress \} from '\.\.\/\.\.\/\.\.\/nodes\/nodeAddress';/,
     'const connectAddress = () => "";'
+  ).replace(
+    // The egress list helpers only serve the advanced fields, never listenNetworks.
+    /import \{[^}]*\} from '\.\.\/\.\.\/\.\.\/nodes\/egressListModel';/,
+    'const emptyEgressList = () => ({}); const formatEgressListText = () => ""; const parseEgressListText = () => ({});'
   )));
 assert.deepEqual(nodeEditor.listenNetworks({ protocol: 'vless', settings: {} }), ['tcp']);
 assert.deepEqual(nodeEditor.listenNetworks({ protocol: 'trojan', settings: {} }), ['tcp']);

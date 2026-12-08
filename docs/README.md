@@ -22,6 +22,7 @@
 | 范围 | 入口 |
 | --- | --- |
 | 当前正式版 v1.16.0 | [发布说明](releases/release-notes-1.16.0.md)：后台操作任务、服务器名单引用含后缀的规则集、服务器详情与系统设置布局 |
+| v1.15.0 | [发布说明](releases/release-notes-1.15.0.md)：节点出口名单、规则集用途 |
 | v1.14.0 | [发布说明](releases/release-notes-1.14.0.md)：按名单选择出口 IP、续期与守卫通知、入站出口 IP 访问记录 |
 | v1.13.2 | [发布说明](releases/release-notes-1.13.2.md)：补发 Nginx 守卫归档、安装确认框层级 |
 | v1.13.0 | [发布说明](releases/release-notes-1.13.0.md)：Reality CDN 握手目标与 Nginx SNI 守卫、服务集文件夹 |

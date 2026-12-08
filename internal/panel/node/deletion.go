@@ -34,6 +34,14 @@ type Tasks interface {
 	CloseNodeTasks(context.Context, *sql.Tx, string) error
 }
 
+// BatchEnder is the optional part of Tasks that ends a deleted server's share
+// of running batches before the deletion checks its blockers. It commits on
+// its own: the batches then roll back through the other servers' Agents, and
+// the deletion succeeds once they finished.
+type BatchEnder interface {
+	EndNodeBatches(context.Context, string) (bool, error)
+}
+
 // DeletionAudit records the deletion in the same transaction, so the operation
 // log cannot disagree with the deleted node.
 type DeletionAudit interface {
@@ -182,6 +190,11 @@ func (r *Repository) DeleteWithResult(ctx context.Context, id string, tasks Task
 	}
 	if n.DeletedAt != "" {
 		return result, nil
+	}
+	if ender, ok := tasks.(BatchEnder); ok {
+		if _, err := ender.EndNodeBatches(ctx, id); err != nil {
+			return result, err
+		}
 	}
 	var cascade DeletionCascade
 	if r.RelayDeletion != nil {

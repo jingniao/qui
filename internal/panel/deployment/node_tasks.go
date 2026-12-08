@@ -75,3 +75,88 @@ func closeAgentUpdateTasks(ctx context.Context, tx *sql.Tx, nodeID string) error
 	_, err := tx.ExecContext(ctx, "DELETE FROM agent_update_tasks WHERE node_id=? AND status IN ('queued','running','failed_closed')", nodeID)
 	return err
 }
+
+// EndNodeBatches ends the work a server being deleted still holds in running
+// batches: its pending deployment fails with node_deleted and the batch rolls
+// the servers that already applied it back, and its pending rollback counts as
+// done so the rollback continues with the next server. A server that was
+// reinstalled or lost never answers, so without this the batch, and with it the
+// server deletion, would wait forever. The rollback of the other servers still
+// runs through their Agents; the deletion waits for it. It answers whether any
+// batch changed.
+func (r *Repository) EndNodeBatches(ctx context.Context, nodeID string) (bool, error) {
+	tx, err := r.Database.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	revisions := []int64{}
+	rows, err := tx.QueryContext(ctx, "SELECT i.revision FROM deployment_batch_items i JOIN deployment_batches b ON b.id=i.batch_id JOIN deployment_targets t ON t.revision=i.revision AND t.node_id=i.node_id WHERE i.node_id=? AND i.status='pending' AND b.status='deploying' AND t.status='pending' ORDER BY i.revision", nodeID)
+	if err != nil {
+		return false, err
+	}
+	for rows.Next() {
+		var revision int64
+		if err := rows.Scan(&revision); err != nil {
+			rows.Close()
+			return false, err
+		}
+		revisions = append(revisions, revision)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return false, err
+	}
+	for _, revision := range revisions {
+		if _, err := tx.ExecContext(ctx, "UPDATE deployment_targets SET status='failed',result_code='node_deleted',updated_at=? WHERE revision=? AND node_id=? AND status='pending'", now(), revision, nodeID); err != nil {
+			return false, err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE config_revisions SET status='failed' WHERE id=?", revision); err != nil {
+			return false, err
+		}
+		if err := r.advanceBatch(ctx, tx, revision, false); err != nil {
+			return false, err
+		}
+	}
+	type rollback struct{ batchID, commandID string }
+	rollbacks := []rollback{}
+	rows, err = tx.QueryContext(ctx, "SELECT i.batch_id,i.rollback_command_id FROM deployment_batch_items i JOIN deployment_batches b ON b.id=i.batch_id JOIN deployment_commands c ON c.id=i.rollback_command_id WHERE i.node_id=? AND i.status='rollback_pending' AND b.status='rolling_back' AND c.status='pending'", nodeID)
+	if err != nil {
+		return false, err
+	}
+	for rows.Next() {
+		var item rollback
+		if err := rows.Scan(&item.batchID, &item.commandID); err != nil {
+			rows.Close()
+			return false, err
+		}
+		rollbacks = append(rollbacks, item)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return false, err
+	}
+	for _, item := range rollbacks {
+		if _, err := tx.ExecContext(ctx, "UPDATE deployment_commands SET status='failed',result_code='node_deleted' WHERE id=? AND status='pending'", item.commandID); err != nil {
+			return false, err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE deployment_batch_items SET status='rolled_back' WHERE rollback_command_id=?", item.commandID); err != nil {
+			return false, err
+		}
+		if err := r.queueRollback(ctx, tx, item.batchID); err != nil {
+			return false, err
+		}
+	}
+	if len(revisions)+len(rollbacks) == 0 {
+		return false, nil
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	if r.BatchChanged != nil {
+		r.BatchChanged()
+	}
+	return true, nil
+}

@@ -97,6 +97,8 @@ GET /api/v1/nodes/{id}/tuning/recommendations
 GET /api/v1/notification-channels
 GET /api/v1/notification-rules
 GET /api/v1/notifications
+GET /api/v1/operation-jobs/current
+GET /api/v1/operation-jobs/{id}
 GET /api/v1/operations
 GET /api/v1/outbound-groups
 GET /api/v1/outbounds
@@ -216,6 +218,11 @@ POST /api/v1/nodes/{id}/tuning/recommendations/dismiss
 POST /api/v1/notification-channels
 POST /api/v1/notification-channels/{id}/test
 POST /api/v1/notifications/read-all
+POST /api/v1/operation-jobs/baseline-upgrade
+POST /api/v1/operation-jobs/core-install
+POST /api/v1/operation-jobs/node-publish
+POST /api/v1/operation-jobs/{id}/cancel
+POST /api/v1/operation-jobs/{id}/resume
 POST /api/v1/outbound-groups
 POST /api/v1/outbounds
 POST /api/v1/policies
@@ -240,6 +247,7 @@ POST /api/v1/system/backup-retention-preview
 POST /api/v1/system/panel-update
 POST /api/v1/tunnel-rules
 POST /api/v1/tunnels
+POST /api/v1/tunnels/apply
 POST /api/v1/tunnels/plan
 POST /api/v1/tunnels/publish
 POST /api/v1/tunnels/{id}/rotate-credentials

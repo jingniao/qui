@@ -409,7 +409,7 @@ systemctl start proxy-panel.service
 ## 20.1 Nginx 守卫运维与排障
 
 - **定位**：Reality 防偷流量守卫，qui 静态构建（`/usr/local/lib/proxy-agent/nginx`），配置 `<DataDirectory>/runtime/nginx/nginx.conf`（Agent 生成，勿手改），错误日志 `runtime/nginx/error.log` 只记 crit 及以上（启动失败、资源耗尽），不写访问日志；单个连接转发失败不进日志，由每分钟一次的握手目标探测上报面板并告警。只在存在启用 `sni_guard` 的 Reality 入站时运行；只监听 `127.0.0.1` 的 Agent 私有端口。
-- **查看状态**：服务器详情「协议能力」显示每条路由「域名 → 握手目标：延迟」，失败时显示最近错误。发布预览（修订差异）列出守卫放行的域名与目标。
+- **查看状态**：服务器详情「监控」页的「Reality 握手目标延迟」卡片（仅装了守卫的服务器显示）列出每条路由「域名 → 握手目标：延迟」，失败时显示最近错误。发布预览（修订差异）列出守卫放行的域名与目标。
 - **守卫故障**（进程退出、端口不通、随机 SNI 没被拒绝）：判为核心不健康，Supervisor 自动拉起并走核心告警；此时该入站的新连接无法握手。
 - **握手目标故障**：只上报与告警（连续 3 次失败发「Reality 握手目标异常」，恢复后再失败才再发），不重启守卫、不影响发布。先在节点上 `curl -sv --resolve` 或 `openssl s_client -connect <目标> -servername <域名>` 确认目标可达。
 - **延迟高**：CloudFront 等 CDN 按递归 DNS 位置选边缘，节点 `/etc/resolv.conf` 指向远处的公共 DNS 时可能分到远端边缘；守卫的 resolver 取自该文件（`valid=60s`），改用就近 DNS 后等一分钟复查延迟。`resolv.conf` 没有 nameserver 时发布直接失败。守卫按 A 与 AAAA 记录轮询上游，IPv6 路由不通的节点每次轮到 IPv6 地址会等 5 秒连接超时；resolver 在发布时写入配置，之后修改 `resolv.conf` 要再发布一次才生效。

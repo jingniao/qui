@@ -207,13 +207,13 @@
       v-model="publishVisible"
       title="发布到节点"
       description="只列出有待发布更改的节点。远端出站目标随关联批次发布。"
-      :confirm-text="publishNodes.length ? '开始发布' : ''"
+      :confirm-text="publishNodes.length && !operationActive(publishJob) ? '开始发布' : ''"
       :loading="publishLoading || !publishNodes.some(item => item.checked)"
       @confirm="runPublish"
     >
       <p v-if="publishChecking" class="text-sm text-ios-tertiary" role="status">正在检查待发布更改…</p>
       <ErrorState v-else-if="publishPreviewError" :message="publishPreviewError" @retry="openPublish" />
-      <p v-else-if="!publishNodes.length && !publishUnavailable.length" class="text-sm text-ios-tertiary">没有待发布的更改。</p>
+      <p v-else-if="!publishJob && !publishNodes.length && !publishUnavailable.length" class="text-sm text-ios-tertiary">没有待发布的更改。</p>
       <div v-if="publishNodes.length" class="space-y-2">
         <label
           v-for="item in publishNodes"
@@ -228,11 +228,20 @@
         <p class="font-medium text-ios-label">以下节点暂时无法检查</p>
         <p v-for="item in publishUnavailable" :key="item.id" class="text-ios-red">{{ item.name }} · {{ item.error }}</p>
       </div>
-      <div v-if="publishResults.length" class="space-y-1.5 border-t border-black/[0.06] pt-3">
-        <p v-for="result in publishResults" :key="result.nodeId" class="text-xs">
-          <span class="font-medium text-ios-label">{{ result.name }}</span>
-          <span class="ml-2" :class="{ pending: 'text-ios-secondary', success: 'text-ios-green', unchanged: 'text-ios-secondary', failed: 'text-ios-red', unconfirmed: 'text-ios-orange' }[result.status]">{{ result.message }}</span>
+      <div v-if="publishJob" class="space-y-1.5 border-t border-black/[0.06] pt-3">
+        <p v-for="step in publishJob.steps" :key="step.position" class="text-xs">
+          <span class="font-medium text-ios-label">{{ step.nodeName }}</span>
+          <span class="ml-2" :class="OPERATION_STEP_TONE[step.status]">{{ publishStepText(step) }}</span>
         </p>
+        <p v-if="operationActive(publishJob)" class="text-xs text-ios-tertiary" role="status">{{ OPERATION_BACKGROUND_NOTE }}</p>
+        <div v-if="publishJob.status === 'paused'" class="flex flex-wrap gap-2 pt-1">
+          <button type="button" class="ios-btn-secondary" :disabled="publishActing" @click="resumePublish(false)">继续</button>
+          <button type="button" class="ios-btn-secondary" :disabled="publishActing" @click="resumePublish(true)">跳过这台继续</button>
+          <button type="button" class="ios-btn-secondary" :disabled="publishActing" @click="cancelPublish">结束任务</button>
+        </div>
+        <div v-else-if="publishJob.status === 'running' && publishJob.steps.some(step => step.status === 'queued')" class="pt-1">
+          <button type="button" class="ios-btn-secondary" :disabled="publishActing" @click="cancelPublish">停止后续节点</button>
+        </div>
       </div>
     </AppDialog>
   </div>
@@ -242,12 +251,12 @@
 import { readTogether } from '../../../app/readTogether';
 import { APIError } from '../../../app/apiClient';
 import { retainedQuery, removePageItem } from '../../../app/retainedQuery';
-import { reactive, ref, onMounted, onUnmounted } from 'vue';
+import { ref, onMounted, onUnmounted } from 'vue';
 import { policyAPI, serverEgressGroupAPI, input, actionNames, type PolicyPublication, type PolicyRecord, type ServerEgressGroup, type ServiceSet } from '../api';
 import { proxyAPI, type Outbound, type OutboundGroup, type ProxyChain, choices } from '../../proxy/api';
 import { nodeAPI, type NodeView } from '../../nodes/api';
-import { deploymentAPI, type NodePublication, type NodePublishCandidate, type NodePublishPreviewFailure } from '../../system/deploymentApi';
-import { publishWatchTimeout } from '../../system/publishProgress';
+import { deploymentAPI, type NodePublishCandidate, type NodePublishPreviewFailure } from '../../system/deploymentApi';
+import { followOperationJob, operationActive, operationJobsAPI, operationStepText, OPERATION_BACKGROUND_NOTE, OPERATION_STEP_TONE, type OperationJob, type OperationStep } from '../../system/operationJobs';
 import { revisionResult } from '../../system/revisionResult';
 import { showToast } from '../../../app/api';
 import { isOwner } from '../../../app/auth';
@@ -444,8 +453,6 @@ async function execute() {
 
 // ----------------- Publish to nodes -----------------
 interface PublishChoice extends NodePublishCandidate { checked: boolean; }
-interface PublishOutcome { status: 'pending' | 'success' | 'unchanged' | 'failed' | 'unconfirmed'; message: string; }
-interface PublishResult extends PublishOutcome { nodeId: string; name: string; }
 
 const egressGroupVisible = ref(false);
 const egressGroupsVisible = ref(false);
@@ -500,7 +507,8 @@ const publishChecking = ref(false);
 const publishPreviewError = ref('');
 const publishNodes = ref<PublishChoice[]>([]);
 const publishUnavailable = ref<NodePublishPreviewFailure[]>([]);
-const publishResults = ref<PublishResult[]>([]);
+const publishJob = ref<OperationJob | null>(null);
+const publishActing = ref(false);
 let mounted = true;
 let publicationGeneration = 0;
 let publicationTimer: ReturnType<typeof setTimeout> | undefined;
@@ -532,13 +540,21 @@ async function refreshPublications() {
 
 async function openPublish() {
   publishVisible.value = true;
-  if (publishLoading.value || publishChecking.value) return;
+  if (publishChecking.value || publishLoading.value) return;
   publishChecking.value = true;
   publishPreviewError.value = '';
-  publishResults.value = [];
+  publishJob.value = null;
   publishNodes.value = [];
   publishUnavailable.value = [];
   try {
+    // A publication started earlier keeps running on the panel; show it again.
+    const current = await operationJobsAPI.current('node_publish');
+    if (!mounted) return;
+    if (operationActive(current)) {
+      publishChecking.value = false;
+      await followPublishJob(current!);
+      return;
+    }
     const preview = await deploymentAPI.nodePublishPreview();
     if (mounted) {
       publishNodes.value = preview.items.map(item => ({ ...item, checked: true }));
@@ -551,39 +567,15 @@ async function openPublish() {
   }
 }
 
-async function waitForPublication(nodeId: string, publication: NodePublication): Promise<PublishOutcome> {
-  const { revision, batchId } = publication;
-  const deadline = Date.now() + publishWatchTimeout;
-  while (mounted && Date.now() < deadline) {
-    if (batchId) {
-      const { status } = await deploymentAPI.batch(batchId);
-      switch (status) {
-        case 'success': return { status: 'success', message: `配置 #${revision} 已生效` };
-        case 'failed': return { status: 'failed', message: `批次发布失败，配置 #${revision}` };
-        case 'rolled_back': return { status: 'failed', message: `批次已回滚，配置 #${revision}` };
-        case 'rollback_failed': return { status: 'unconfirmed', message: `批次回滚失败，仍可能占用服务器。批次 ${batchId}` };
-        case 'deploying':
-        case 'rolling_back': break;
-        default: return { status: 'unconfirmed', message: `批次 ${batchId} 状态未确认（${status}）` };
-      }
-    } else {
-      const { items } = await deploymentAPI.nodeRevisions(nodeId);
-      const record = items.find(item => item.id === revision);
-      switch (record?.status) {
-        case 'success': return { status: 'success', message: `配置 #${revision} 已生效` };
-        case 'failed':
-          return { status: record.resultCode === 'rollback_failed' ? 'unconfirmed' : 'failed', message: `配置 #${revision}：${revisionResult(record.resultCode || 'failed')}` };
-        case 'rollback':
-        case 'rolled_back': return { status: 'failed', message: `配置 #${revision} 已回滚` };
-        case 'pending': break;
-        default: return { status: 'unconfirmed', message: `配置 #${revision} 状态未确认` };
-      }
-    }
-    await new Promise(resolve => setTimeout(resolve, 3000));
-  }
-  return { status: 'unconfirmed', message: `${batchId ? `批次 ${batchId}` : `配置 #${revision}`} 暂未确认，等待超时` };
+// publishStepText names a node's outcome; a node's own result code reads
+// like the configuration history does.
+function publishStepText(step: OperationStep): string {
+  if (step.revision && step.resultCode && step.status !== 'success') return `配置 #${step.revision}：${revisionResult(step.resultCode)}`;
+  return operationStepText(step);
 }
 
+// The panel publishes one node at a time in the background. Closing the dialog
+// or the page only stops following; reopening shows the same job.
 async function runPublish() {
   if (publishLoading.value) return;
   const selected = publishNodes.value.filter(item => item.checked);
@@ -592,63 +584,81 @@ async function runPublish() {
     return;
   }
   publishLoading.value = true;
-  publishResults.value = [];
   try {
-    for (const item of selected) {
-      if (!mounted) return;
-      item.checked = false;
-      const feedback = reactive<PublishResult>({
-        nodeId: item.id, name: item.name, status: 'pending', message: '正在提交发布'
-      });
-      publishResults.value.push(feedback);
-      let publication: NodePublication | undefined;
-      try {
-        const result = await deploymentAPI.publishChangedNode(item.id, '发布节点策略');
-        if (!('revision' in result)) {
-          feedback.status = 'unchanged';
-          feedback.message = '配置已是最新';
-          publishNodes.value = publishNodes.value.filter(node => node.id !== item.id);
-          continue;
-        }
-        publication = result;
-        feedback.message = `配置 #${publication.revision} 已提交，等待服务器确认`;
-        void refreshPublications();
-        // A submitted batch can reserve the next selected server as a target.
-        // Continue only after a terminal outcome that releases its reservations.
-        if (selected.length > 1) {
-          Object.assign(feedback, await waitForPublication(item.id, publication));
-          if (feedback.status === 'success') {
-            publishNodes.value = publishNodes.value.filter(node => node.id !== item.id);
-          }
-        }
-      } catch (e) {
-        if (!publication && e instanceof APIError && ['server_egress_preflight_failed', 'node_publish_preview_failed'].includes(e.code)) {
-          feedback.status = 'failed';
-          feedback.message = `发布未提交：${e.message}`;
-        } else {
-          feedback.status = 'unconfirmed';
-          feedback.message = publication ? `无法确认配置 #${publication.revision}：${(e as Error).message}` : `发布请求未确认：${(e as Error).message}`;
-        }
-      }
-      if (feedback.status === 'unconfirmed') break;
-    }
-    if (!mounted) return;
-    const succeeded = publishResults.value.filter(result => result.status === 'success').length;
-    const unchanged = publishResults.value.filter(result => result.status === 'unchanged').length;
-    if (publishResults.value.some(result => result.status === 'unconfirmed')) {
-      const remaining = selected.length - publishResults.value.length;
-      showToast(remaining ? `发布已暂停，后续 ${remaining} 个节点未提交。请先确认当前发布结果` : '发布结果未确认，请查看配置记录', 'error');
-    } else if (selected.length === 1 && publishResults.value[0]?.status === 'pending') {
-      showToast('已提交发布，等待服务器确认');
-    } else if (unchanged === selected.length) {
-      showToast('没有待发布的更改');
+    const job = await operationJobsAPI.nodePublish(selected.map(item => item.id), '发布节点策略');
+    publishNodes.value = [];
+    publishUnavailable.value = [];
+    await followPublishJob(job);
+  } catch (e) {
+    if (e instanceof APIError && e.code === 'operation_job_active') {
+      showToast('另一次发布仍在进行，已显示它的进度', 'error');
+      const current = await operationJobsAPI.current('node_publish').catch(() => undefined);
+      if (current && mounted) await followPublishJob(current);
     } else {
-      const summary = unchanged ? `，${unchanged} 个节点无变化` : '';
-      showToast(`已确认生效 ${succeeded} 个节点${summary}`, succeeded + unchanged === selected.length ? 'success' : 'error');
+      showToast((e as Error).message, 'error');
     }
   } finally {
     publishLoading.value = false;
     if (mounted) void refreshPublications();
+  }
+}
+
+async function followPublishJob(job: OperationJob) {
+  publishLoading.value = true;
+  void refreshPublications();
+  try {
+    const finished = await followOperationJob(job, current => { publishJob.value = current; }, () => mounted && publishVisible.value);
+    if (finished) summarizePublishJob(finished);
+  } catch (e) {
+    if (mounted) showToast(`无法读取发布进度：${(e as Error).message}`, 'error');
+  } finally {
+    publishLoading.value = false;
+    if (mounted) void refreshPublications();
+  }
+}
+
+function summarizePublishJob(job: OperationJob) {
+  const total = job.steps.length;
+  const succeeded = job.steps.filter(step => step.status === 'success').length;
+  const unchanged = job.steps.filter(step => step.status === 'unchanged').length;
+  const remaining = job.steps.filter(step => step.status === 'not_submitted').length;
+  if (job.status === 'paused') {
+    showToast(remaining ? `发布已暂停，后续 ${remaining} 个节点未提交。请先确认当前发布结果` : '发布结果未确认，请查看配置记录', 'error');
+  } else if (job.status === 'canceled') {
+    showToast(`已停止，已确认生效 ${succeeded} 个节点`, 'error');
+  } else if (unchanged === total) {
+    showToast('没有待发布的更改');
+  } else {
+    const summary = unchanged ? `，${unchanged} 个节点无变化` : '';
+    showToast(`已确认生效 ${succeeded} 个节点${summary}`, succeeded + unchanged === total ? 'success' : 'error');
+  }
+}
+
+async function resumePublish(skipCurrent: boolean) {
+  const job = publishJob.value;
+  if (!job || publishActing.value) return;
+  publishActing.value = true;
+  try {
+    const resumed = await operationJobsAPI.resume(job.id, skipCurrent);
+    publishActing.value = false;
+    await followPublishJob(resumed);
+  } catch (e) {
+    showToast((e as Error).message, 'error');
+  } finally {
+    publishActing.value = false;
+  }
+}
+
+async function cancelPublish() {
+  const job = publishJob.value;
+  if (!job || publishActing.value) return;
+  publishActing.value = true;
+  try {
+    publishJob.value = await operationJobsAPI.cancel(job.id);
+  } catch (e) {
+    showToast((e as Error).message, 'error');
+  } finally {
+    publishActing.value = false;
   }
 }
 

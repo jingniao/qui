@@ -133,12 +133,13 @@ export function unhealthyCoreLabel(node?: NodeView | null): string {
 }
 
 // One line per Nginx SNI guard route: "域名 → 目标：xx ms", or the last error
-// while the handshake target keeps failing. Empty when no guard runs.
+// while the handshake target keeps failing. Empty when no guard runs. Pass the
+// runtime-projected node: the plain node read does not carry guard targets.
 export function guardTargetLines(node?: NodeView | null): { text: string; failing: boolean }[] {
   const nginx = (node?.heartbeat?.cores || []).find(core => core && core.name === 'nginx');
-  return (nginx?.guard_targets || []).map(target => {
-    const route = `${target.server_name} → ${target.target}`;
-    if (target.consecutive_failures) return { text: `${route}：连续 ${target.consecutive_failures} 次失败（${target.last_error || '未知错误'}）`, failing: true };
-    return { text: `${route}：${target.latency_ms ?? 0} ms`, failing: false };
+  return (nginx?.guardTargets || []).map(target => {
+    const route = `${target.serverName} → ${target.target}`;
+    if (target.consecutiveFailures) return { text: `${route}：连续 ${target.consecutiveFailures} 次失败（${target.lastError || '未知错误'}）`, failing: true };
+    return { text: `${route}：${target.latencyMs} ms`, failing: false };
   });
 }

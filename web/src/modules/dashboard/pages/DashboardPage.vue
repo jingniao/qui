@@ -459,7 +459,7 @@
                   <!-- Quota progress bar -->
                   <div class="space-y-1">
                     <div class="flex flex-wrap items-center justify-between gap-x-2 text-xs text-ios-tertiary">
-                      <span>已用: <TrafficValue :bytes="u.usedTraffic" /></span>
+                      <span>累计已用: <TrafficValue :bytes="u.usedTraffic" /> · {{ resetCycleLabel(u.trafficResetCycle) }}</span>
                       <span>{{ u.trafficLimit > 0 ? `配额: ${formatGiB(u.trafficLimit)}` : '不限限额' }}</span>
                     </div>
                     <div v-if="u.trafficLimit > 0" class="w-full bg-black/[0.05] h-1.5 rounded-full overflow-hidden">
@@ -874,6 +874,13 @@ const topAttentionUsers = computed(() => {
   });
   return users.slice(0, 4);
 });
+
+// usedTraffic accumulates since account creation or the last automatic reset.
+function resetCycleLabel(cycle: UserSummary['trafficResetCycle']): string {
+  if (cycle === 'monthly') return '每月重置';
+  if (cycle === '30days') return '每 30 天重置';
+  return '不重置';
+}
 
 function userUsagePercent(u: UserSummary): number {
   if (!u.trafficLimit || u.trafficLimit <= 0) return 0;

@@ -99,6 +99,7 @@ type Server struct {
 	admission           admission
 	sourceRefresher     *policy.SourceRefresher
 	notificationWorker  *notification.Worker
+	operationRunner     *deployment.OperationRunner
 	eventBus            *events.Bus
 	runtimeSnapshots    *node.RuntimeSnapshots
 	startedAt           time.Time
@@ -521,7 +522,10 @@ func newServer(c config.Panel, database *sql.DB, files fs.FS, logger *slog.Logge
 		NodeCapabilities: nodePolicyCapabilities(displayNodes),
 	}
 	displayProxy := &proxy.Service{Repository: displayProxyRepository, Nodes: displayNodes, Policies: displayPolicy, Networks: displayPolicy}
-	(&deployment.Handler{Repository: deployments, Nodes: nodeRepository, Auth: authHandler, Audit: systemRepository, Users: users, Proxy: proxyService, Networks: policyService}).Register(mux, &deployment.Handler{Repository: displayDeployments, Nodes: displayNodes, Users: displayUsers, Proxy: displayProxy, Networks: displayPolicy, Auth: authHandler})
+	deploymentHandler := &deployment.Handler{Repository: deployments, Nodes: nodeRepository, Auth: authHandler, Audit: systemRepository, Users: users, Proxy: proxyService, Networks: policyService}
+	deploymentHandler.Register(mux, &deployment.Handler{Repository: displayDeployments, Nodes: displayNodes, Users: displayUsers, Proxy: displayProxy, Networks: displayPolicy, Auth: authHandler})
+	s.operationRunner = &deployment.OperationRunner{Repository: deployments, Deployments: deploymentHandler, CoreAudit: systemRepository, Catalogue: systemRepository, Tunnels: proxyService, Users: users, Logger: logger}
+	(&deployment.OperationHandler{Deployments: deploymentHandler, Runner: s.operationRunner, Tunnels: proxyService}).Register(mux)
 	notificationRepo := &notification.Repository{Database: database, Vault: configurationVault}
 	s.notificationWorker = &notification.Worker{
 		Repository: notificationRepo,
@@ -680,7 +684,7 @@ func (s *Server) Serve(ctx context.Context, httpListener, grpcListener net.Liste
 	}
 	background, stopBackground := context.WithCancel(ctx)
 	var jobs sync.WaitGroup
-	jobs.Add(17)
+	jobs.Add(18)
 	defer func() { stopBackground(); jobs.Wait() }()
 	go func() { defer jobs.Done(); s.nodeRepository.Liveness.Run(background, s.Logger) }()
 	go func() { defer jobs.Done(); s.runtimeSnapshots.Run(background, s.Logger) }()
@@ -688,6 +692,7 @@ func (s *Server) Serve(ctx context.Context, httpListener, grpcListener net.Liste
 	go func() { defer jobs.Done(); s.runRelayCleanup(background) }()
 	go func() { defer jobs.Done(); s.runSpaceMaintenance(background) }()
 	go func() { defer jobs.Done(); s.runTunnelFinalization(background) }()
+	go func() { defer jobs.Done(); s.operationRunner.Run(background) }()
 	go func() { defer jobs.Done(); s.cycleScheduler.run(background) }()
 	// One worker owns issuance and renewal: it marks interrupted runs, sweeps
 	// hourly and issues one certificate at a time.

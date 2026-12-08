@@ -4,6 +4,7 @@ import { readTogether } from '../../app/readTogether';
 import { nodeAPI, type NodeView } from '../nodes/api';
 import { choices, proxyAPI, type Inbound } from '../proxy/api';
 import { importAPI, type ImportedProxy } from '../proxy/importApi';
+import type { OperationJob } from '../system/operationJobs';
 
 export type PublishStatus = 'draft' | 'modified' | 'published' | 'needs_publish' | 'pending_delete';
 export interface TunnelHop {
@@ -53,6 +54,9 @@ export interface PublishResult {
   batchId?: string;
   servers: { nodeId: string; nodeName: string; revision: number | null; status: 'applied' | 'unchanged' | 'failed' | 'rolled_back' | 'rollback_failed' | 'skipped' | 'publishing'; message?: string }[];
 }
+// The tunnel apply job's result: the publication outcome, or the error that
+// refused the publication start.
+export interface TunnelApplyResult { publish?: PublishResult; error?: { code: string; message: string; details?: Record<string, unknown> } }
 export interface NodeRelay { rule: TunnelRule; shareLink: string | null }
 export interface NodeRelayInput { tunnelId: string; inboundId: string; portMode: 'auto' | 'manual'; listenPort?: number; subscriptionVisible: boolean; name?: string }
 export interface NodeRelayRuleGroup { nodeId: string; rules: TunnelRule[]; error?: { code: string; message: string } }
@@ -67,7 +71,7 @@ export interface NodeRelayRuleGroup { nodeId: string; rules: TunnelRule[]; error
 export function mockEnabled() { return import.meta.env.DEV && localStorage['qui.mock.tunnels'] === '1'; }
 async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   if (import.meta.env.DEV && mockEnabled()) return (await import('./mock')).mockRequest(path, method, body) as Promise<T>;
-  return request<T>(path, method, body, { timeoutMs: path === '/tunnels/publish' ? 310000 : 15000 });
+  return request<T>(path, method, body);
 }
 const idPath = (id: string) => encodeURIComponent(id);
 export const tunnelAPI = {
@@ -76,8 +80,9 @@ export const tunnelAPI = {
   update: (id: string, input: TunnelInput) => call<Tunnel>(`/tunnels/${idPath(id)}`, 'PUT', input),
   remove: (id: string) => call<void>(`/tunnels/${idPath(id)}`, 'DELETE'),
   rotate: (id: string, updatedAt: string) => call<Tunnel>(`/tunnels/${idPath(id)}/rotate-credentials`, 'POST', { updatedAt }),
-  plan: (selection: PublishSelection) => call<PublishPlan>('/tunnels/plan', 'POST', selection),
-  publish: (selection: PublishSelection) => call<PublishResult>('/tunnels/publish', 'POST', selection),
+  // Checks the selection at once; job is null when the plan was refused. The
+  // panel then installs GOST where needed and publishes in the background.
+  apply: (selection: PublishSelection) => call<{ plan: PublishPlan; job: OperationJob<TunnelApplyResult> | null }>('/tunnels/apply', 'POST', selection),
 };
 export const tunnelRuleAPI = {
   list: (tunnelId = '', nodeId = '') => call<{ items: TunnelRule[]; total: number }>(`/tunnel-rules?${new URLSearchParams({ tunnelId, nodeId })}`),

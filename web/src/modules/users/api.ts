@@ -24,7 +24,7 @@ export interface ProxyUser {
   onlineConnections: number | null;
 }
 
-export type UserSummary = Pick<ProxyUser, 'id' | 'username' | 'displayName' | 'status' | 'expiresAt' | 'trafficLimit' | 'usedTraffic' | 'nodeGroupIds'>;
+export type UserSummary = Pick<ProxyUser, 'id' | 'username' | 'displayName' | 'status' | 'expiresAt' | 'trafficLimit' | 'usedTraffic' | 'trafficResetCycle' | 'nodeGroupIds'>;
 export type UserChoice = Pick<ProxyUser, 'id' | 'username' | 'displayName' | 'status'>;
 
 export interface UserInput {

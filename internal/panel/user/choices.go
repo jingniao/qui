@@ -16,10 +16,13 @@ type Choice struct {
 
 type Summary struct {
 	Choice
-	ExpiresAt    string   `json:"expiresAt"`
-	TrafficLimit int64    `json:"trafficLimit"`
-	UsedTraffic  int64    `json:"usedTraffic"`
-	NodeGroupIDs []string `json:"nodeGroupIds"`
+	ExpiresAt    string `json:"expiresAt"`
+	TrafficLimit int64  `json:"trafficLimit"`
+	UsedTraffic  int64  `json:"usedTraffic"`
+	// TrafficResetCycle tells quota cards whether usedTraffic accumulates since
+	// the account was created or since its last automatic reset.
+	TrafficResetCycle string   `json:"trafficResetCycle"`
+	NodeGroupIDs      []string `json:"nodeGroupIds"`
 }
 
 // Summaries is for quota cards and pickers that need grants, without live
@@ -34,14 +37,14 @@ func (r *Repository) Summaries(ctx context.Context, page, size int) ([]Summary, 
 	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM users").Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT id,username,display_name,status,expires_at,traffic_limit,used_traffic FROM users ORDER BY created_at,id LIMIT ? OFFSET ?", size, (page-1)*size)
+	rows, err := tx.QueryContext(ctx, "SELECT id,username,display_name,status,expires_at,traffic_limit,used_traffic,traffic_reset_cycle FROM users ORDER BY created_at,id LIMIT ? OFFSET ?", size, (page-1)*size)
 	if err != nil {
 		return nil, 0, err
 	}
 	items := []Summary{}
 	for rows.Next() {
 		var item Summary
-		if err = rows.Scan(&item.ID, &item.Username, &item.DisplayName, &item.Status, &item.ExpiresAt, &item.TrafficLimit, &item.UsedTraffic); err != nil {
+		if err = rows.Scan(&item.ID, &item.Username, &item.DisplayName, &item.Status, &item.ExpiresAt, &item.TrafficLimit, &item.UsedTraffic, &item.TrafficResetCycle); err != nil {
 			rows.Close()
 			return nil, 0, err
 		}

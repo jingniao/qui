@@ -138,7 +138,7 @@ Nginx 是 Reality 防偷守卫核心（qui 自建静态构建 1.30.8 + OpenSSL 3
 
 总览用于快速了解系统状态，不做复杂大屏监控；响应式网格布局、卡片样式与悬停交互见[设计系统](design-system.md)。Viewer 不展示近期阻断。
 
-主要展示：在线用户数、在线设备数、在线节点数、当前连接数、今日上传/下载流量、今日阻断次数、异常节点数、服务器剩余价值、待处理问题、节点流量（今日/本月排行）、用户用量与到期、近期阻断、简单拓扑与最近发布结果。
+主要展示：在线用户数、在线设备数、在线节点数、当前连接数、今日上传/下载流量、今日阻断次数、异常节点数、服务器剩余价值、待处理问题、节点流量（今日/本月排行）、用户用量与到期、近期阻断、简单拓扑与最近发布结果。「用户用量与到期」显示的是 `used_traffic` 的累计已用（自建号或上次重置起），并注明用户的重置周期（不重置／每月重置／每 30 天重置）。
 
 节点状态统一语义色：绿色（正常）、黄色（状态降级）、红色（异常）、灰色（离线）、蓝色（发布或更新中）。
 
@@ -146,6 +146,7 @@ Nginx 是 Reality 防偷守卫核心（qui 自建静态构建 1.30.8 + OpenSSL 3
 
 - `GET /api/v1/dashboard/exchange-rates`（Owner/Viewer）固定请求 `https://open.er-api.com/v6/latest/CNY`（无密钥、不携带用户/服务器数据），返回 `{base,updatedAt,nextUpdateAt,source,sourceUrl,rates}`（1 CNY 兑换全部支持币种的金额）。面板在 `nextUpdateAt` 前复用内存结果；校验 `updatedAt > 0` 且不晚于当前时间、`nextUpdateAt > updatedAt` 及基准/全部支持币种数值有效。失败返回 502 `exchange_rates_unavailable` 与原始原因，不回用旧缓存、不使用固定汇率。
 - 前端统一按 `原金额 ÷ 原币种汇率 × 展示币种汇率` 换算；财务数据按面板时区每日读取一次缓存在浏览器内存，增改删服务器续费后即时更新，失败不缓存。
+- 总览所选展示币种保存在浏览器本地（`qui_display_currency`），服务器详情的「剩余价值」也按该币种换算显示，悬停显示原币种金额；节点价格与月均支出仍显示原币种。汇率读取失败时该卡片显示原始错误。
 
 **节点流量与运行计数**：`GET /api/v1/dashboard` 的 `nodeTraffic` 按未删除节点返回 `{nodeId,todayUpload,todayDownload,monthUpload,monthDownload,measured,historyError?}`，由 `access` 与 `statistics` 统一读取 `node_traffic_samples` 与核心小时汇总（面板时区当日/自然月半开区间，口径见第 21 节），不读取心跳累计字节。本月无样本 `measured=false` 显示「—」；月边界切入已合并小时带 `historyError`，该月显示不可用而今日仍可读。`counts.activeConnections/onlineUsers/todayBlocked` 中任一启用节点未上报时前两项显示「—」并提示部分节点未测。待处理问题的核心异常仅检查在线且已有配置修订的节点，优先读 `heartbeat.cores`，未发布配置不计核心异常。
 
@@ -280,7 +281,7 @@ Owner 创建节点并签发一次性注册码 → 节点运行 `deploy/linux/nod
 **支持协议与传输边界**：
 - 支持 HTTP CONNECT、SOCKS5、Shadowsocks（空 `method` 默认 `chacha20-ietf-poly1305`）、VLESS、Trojan、WireGuard（仅 Xray）、Hysteria2/TUIC（仅 sing-box 需 QUIC 能力）与端口转发（`forward`）；不支持 VMess 与系统 TUN。完整范围见[协议矩阵](protocol-support-matrix.md)。
 - 传输限制（`desiredstate.ValidateInboundTransport`，在保存、`SnapshotIntent` 与发布前三处生效）：WebSocket、gRPC 仅限 VLESS/Trojan；xhttp 仅限 VLESS；HTTP/SOCKS5/Shadowsocks 仅允许 TCP。历史修订与备份仍可读旧组合。
-- **VLESS Reality 与 xhttp**：服务端设置使用类型化 `reality{private_key,public_key,handshake_target,server_names[],short_ids[]}` 与 `xhttp{host,path,mode}`，拒绝未知字段与 `extra`/`xmux`。Xray 支持 Reality TCP（无 flow/Vision）、Reality gRPC（无 flow）与 Reality/TLS xhttp（`auto`/`packet-up`/`stream-up`/`stream-one`）；sing-box 支持 Reality TCP（无 flow/Vision，仅单个具体 DNS SNI）。Reality 私钥仅存加密设置与修订，普通读取/差异/预览隐藏，普通编辑不轮换；X25519 密钥对须无填充 base64url 32 字节且公私钥匹配；Short ID 为 1–16 字符偶数十六进制；`server_names` 为 1–16 个具体主机名/IP（不接受通配符）；Vision 仅限 TCP + TLS/Reality。编辑器支持一键填入系统「Reality 预设」（第 27.19 节）。 `reality.sni_guard`（缺省 false）开启防偷流量守卫（第 4.4 节）：`server_names` 与 `handshake_target` 主机名不得落在 CDN 平台共享域名（`cloudfront.net`、`workers.dev`、`pages.dev`）下（`sni_guard_shared_domain`）；同一节点内同一 server name（不区分大小写，守卫按小写匹配）在守卫入站间（含停用）只能对应一个握手目标（`sni_guard_conflict`）；保存草稿要求节点上报 `nginx_core_supported`（否则 `sni_guard_core_unsupported`），发布与回滚要求节点已启用 nginx 核心（否则 `sni_guard_core_missing`）。编辑器的「防偷流量（SNI 守卫）」开关对 Reality 入站始终显示，未装 Nginx 时弹出安装确认并排队安装（旧 Agent 提示先升级）。
+- **VLESS Reality 与 xhttp**：服务端设置使用类型化 `reality{private_key,public_key,handshake_target,server_names[],short_ids[]}` 与 `xhttp{host,path,mode}`，拒绝未知字段与 `extra`/`xmux`。Xray 支持 Reality TCP（无 flow/Vision）、Reality gRPC（无 flow）与 Reality/TLS xhttp（`auto`/`packet-up`/`stream-up`/`stream-one`）；sing-box 支持 Reality TCP（无 flow/Vision，仅单个具体 DNS SNI）。Reality 私钥仅存加密设置与修订，普通读取/差异/预览隐藏，普通编辑不轮换；X25519 密钥对须无填充 base64url 32 字节且公私钥匹配；Short ID 为 1–16 字符偶数十六进制；`server_names` 为 1–16 个具体主机名/IP（不接受通配符）；Vision 仅限 TCP + TLS/Reality。编辑器支持一键填入系统「Reality 预设」（第 27.19 节）。 `reality.sni_guard`（缺省 false）开启防偷流量守卫（第 4.4 节）：`server_names` 与 `handshake_target` 主机名不得落在 CDN 平台共享域名（`cloudfront.net`、`workers.dev`、`pages.dev`）下（`sni_guard_shared_domain`）；同一节点内同一 server name（不区分大小写，守卫按小写匹配）在守卫入站间（含停用）只能对应一个握手目标（`sni_guard_conflict`）；保存草稿要求节点上报 `nginx_core_supported`（否则 `sni_guard_core_unsupported`），发布与回滚要求节点已启用 nginx 核心（否则 `sni_guard_core_missing`）。编辑器的「防偷流量（SNI 守卫）」开关对 Reality 入站始终显示，未装 Nginx 时弹出安装确认，由面板后台任务（`core_install`，第 26.10 节）安装（无确认修订先发基础配置；旧 Agent 提示先升级），关闭编辑器不影响，重新打开时显示安装进度。
 - **逐核设置契约门禁**：`desiredstate.CoreSettingsCapability{core,settings_contract_version,combinations[]}` 按（协议、方向、安全、传输、flow）逐项声明。版本 0、缺失、未知版本（接受上报但永不授权）或未列组合在保存、快照、发布与投递/回滚前一致拒绝；携带新设置的命令须本次连接已接收新序号能力报告，支持撤回时不破坏健康控制流。
 
 **TLS 证书来源**（`inbounds.tls_source`，面板元数据不进 `desiredstate`）：
@@ -323,7 +324,7 @@ Owner 创建节点并签发一次性注册码 → 节点运行 `deploy/linux/nod
   - **服务器名单**作用于整机新建连接，只接受精确域名（≤256）与 IP/CIDR，合计 ≤1000，IPv4/IPv6 共用一份，只作用于已填强制 IP 的地址族。helper（feature `host_list`）在 nft 表内建 `host_list4/6` 区间集合，SNAT 规则追加目的条件；面板控制地址豁免排在名单条件之前。域名由 Agent 用系统解析器每 5 分钟解析一次，最近 30 分钟内出现过的地址都写入集合，解析缓存落盘为 `host-network/host-list-cache.json`。发布不等待解析：IP/CIDR 立即生效，域名在首次解析成功后生效。刷新只重写 `desired.json`，由 helper 用单次原子事务替换整表，不做面板可达性自检。`Heartbeat.host_list_status`（40）上报从未解析成功（`pending`）与最近一次解析失败（`failed`）的域名，各 ≤64，节点详情页显示。已知限制：只匹配域名本身、不含子域名；程序自带 DNS 或缓存旧地址、CDN 轮换时可能漏判。
   - **核心出站名单**只作用于最终从本节点直接出网的连接（落到无自身源绑定的 Direct 类出站，含经入站默认出站、出口组成员、失败策略或备用目标到达的；端口转发与协议转换中转入站同样适用）。转给其他出站、代理链、服务器出站或中转的流量不受影响；名单模式下这些出站以及核心自身 DNS、组探测都不绑定节点 IP。条目可写精确域名、`suffix:` 后缀、`keyword:` 关键字、IP/CIDR，并可引用出口名单规则集（最多引用 32 个，手写 ≤2000，展开后 ≤50000，规则集展开、原生规则集下载与能力检查同节点策略；被名单引用的规则集禁止删除，`references` 返回 `nodes`，并计入面板定时刷新）。展开后为空时拒绝发布。需全部启用 Xray/sing-box 核心上报 `egress_list_supported`（否则 `egress_list_unsupported`），GOST 返回 `egress_list_unsupported_core`；服务器名单需 Agent 上报 `host_source_list_supported`（否则 `host_source_list_unsupported`）。
   - **渲染**：被选中的直连连接走绑定节点 IP 的克隆出站 `<tag>_list_bound`；设置了服务器强制 IP 时克隆打专用标记 `0x51554902`，helper 在链首按该标记放行，节点 IP 不再按源地址豁免。这样节点没选中、由系统选源的流量即使恰好是同一地址，也仍按服务器设置改写。sing-box 用 `logical` 且规则（`except_listed` 对名单条件取反）。Xray 单条规则不能表达两组域名的交集，因此把名单的域名部分拼进本身没有域名条件的直连规则，IP 部分拼进本身没有 IP 条件的直连规则。目标为直连的策略与名单有同类条件时，面板发布前返回 `egress_list_xray_conflict` 并写明策略，Agent 渲染同样拒绝。访问记录与统计归属原 Direct 出站。
-  - **服务器出站名单的规则集**须为 `egress_list`，只含精确域名、IP/CIDR，且无外部来源。面板展开后与手写条目合计受 1000 条及 256 个域名的上限约束。给仍被这类名单引用的规则集添加通配符域名、后缀、关键字或外部来源时，面板返回 `service_set_host_list_incompatible`，并指出引用服务器。
+  - **服务器出站名单的规则集**须为 `egress_list` 且无外部来源。展开时只取精确域名与 IP/CIDR，后缀、关键字和通配符域名不生效；设置页对已选规则集逐个列出不生效的条目数，含外部来源的规则集不列出。面板展开后与手写条目合计受 1000 条及 256 个域名的上限约束；所选规则集与手写条目合计没有可用条目时拒绝保存。给仍被这类名单引用的规则集添加外部来源时，面板返回 `service_set_host_list_incompatible`，并指出引用服务器。
   - **优先级**依次为节点出口 IP（所有流量模式或名单模式选中的直连）、出站自身源绑定、核心出站名单、服务器强制出站（含服务器出站名单）、系统选择。指定 IP 与节点公网 IP 相同时，名单外流量也可能使用该地址。
 - **出口 IP 缺失报警**：应用成功后地址仍可能被移除或更换。Agent 每次心跳按运行修订检查上述全部绑定（入站出口 IP、核心出站源 IP/网卡、服务器强制出站 IPv4/IPv6、逐出站源绑定），以 `Heartbeat.source_address_status`（39：`revision`、`missing[kind,owner_id,address,interface]`、检查本身失败时 `error=source_check_failed`）上报，仅在缺失集合变化时写 Agent 日志。只报警不降级：不改配置、不换地址，受影响流量继续失败直至地址恢复或重新发布。面板在服务器在线时于列表、卡片、详情与仪表盘显示「出口 IP 缺失」（检查失败为「出口 IP 检查失败」）；未上报该字段的旧 Agent 不显示。
 
@@ -344,7 +345,7 @@ Owner 创建节点并签发一次性注册码 → 节点运行 `deploy/linux/nod
   - `manual`：固定 `host`/`port`，不进订阅。
   - `import`：指向导入节点 `importId`（`network` 默认 `both`，QUIC 走主端口）；订阅连接刷新按 `name|protocol` 改绑新 ID，地址/端口变化标 `needs_publish`（仅换凭据免重发）；导入节点删除时外键置空、标 `needs_publish`，计划/发布返回 409 `import_target_deleted`。
 - 隧道页与节点「添加中转」保存、修改、删除与轮换凭据后立即执行计划与发布（API 仍为先草稿再发布），失败保留草稿供重试。对象状态分 `draft`/`modified`/`needs_publish`/`published`/`pending_delete`；已发布删除保留行、端口声明与快照直至成功移除，隧道有规则引用返回 `tunnel_in_use`。
-- 发布前若节点未装 GOST 但具备安装能力，发布 API 返回 409 `gost_install_required`，前端自动逐台安装固定 GOST 3.3.2（每台最多等 5 分钟，无确认修订先发基础配置）后再发布；发布后对不再被引用但已装 GOST 的节点通过 `gostRemovable` 提示可手动移除。
+- 页面保存后调用 `POST /tunnels/apply`：先同步检查，通过后由面板后台任务（`tunnel_apply`，第 26.10 节）对缺 GOST 但具备安装能力的节点逐台安装固定 GOST 3.3.2（每台最多等 5 分钟，无确认修订先发基础配置、最多等 3 分钟），全部装好才下发，任一台失败则不下发并保留已装核心；下发时返回 `gost_install_required`（检查后有节点丢失 GOST）则重新检查并补装一次。关闭页面不影响，重新打开隧道页继续显示进度与结果。发布后对不再被引用但已装 GOST 的节点通过 `gostRemovable` 提示可手动移除。
 - 生成对象按 `tunnel_objects` 归属，`port_claims` 持久预留节点级端口；隧道与规则须手填端口或从 `node_meta.port_range_start/end` 分配（无默认端口回退）。
 
 **代理中转画布与快速创建**：
@@ -386,7 +387,7 @@ Owner 创建节点并签发一次性注册码 → 节点运行 `deploy/linux/nod
 
 节点策略列表按各入口服务器已确认的规则及在途修订显示「待发布」「发布中」「已发布」「发布失败」或「未启用」。发布中显示已确认的入口数与当前涉及的入口总数。当前策略对应的发布失败时显示失败服务器、错误原因和配置版本，远端出站批次可显示实际失败的出口服务器。正在应用较早草稿的修订不计入当前策略的发布进度。停用策略后仍需发布，相关入口确认移除后显示「未启用」。
 
-新规则的转发目标可选「指定服务器出站」或「指定服务器组出站」。入口和目标服务器均需 Agent v1.12.4 或更新版本。同机目标使用专用直连。跨机目标使用内部 Shadowsocks 中继，目标服务器需要公网地址、可用端口范围及匹配的核心协议能力。目标防火墙须允许入口访问分配给中继的端口。面板先发布目标服务器，再发布入口，失败按批次反向回滚。选中多台服务器发布时，面板逐台等待前一个修订或批次结束，再提交下一台。确认超时或回滚失败时暂停后续提交。目标端保留已发布配置，首次发布时只下发中继及服务器出站网络设置。备份恢复保留运行中修订的监听分配和批次基线，有运行中或待确认的入口引用时，拒绝切换监听地址族或发布缺少该监听的版本。目标的中继入站直接拨号，组内以成员顺序主备切换，所有成员不可用时阻断。既有出站、出口组和代理链策略继续使用已保存的目标。
+新规则的转发目标可选「指定服务器出站」或「指定服务器组出站」。入口和目标服务器均需 Agent v1.12.4 或更新版本。同机目标使用专用直连。跨机目标使用内部 Shadowsocks 中继，目标服务器需要公网地址、可用端口范围及匹配的核心协议能力。目标防火墙须允许入口访问分配给中继的端口。面板先发布目标服务器，再发布入口，失败按批次反向回滚。选中多台服务器发布时，由面板后台任务（`node_publish`，第 26.10 节）逐台等待前一个修订或批次结束（单台最多 10 分钟），再提交下一台；确认超时或回滚失败时任务暂停，可继续、跳过当前节点继续或结束，关闭页面不影响。目标端保留已发布配置，首次发布时只下发中继及服务器出站网络设置。备份恢复保留运行中修订的监听分配和批次基线，有运行中或待确认的入口引用时，拒绝切换监听地址族或发布缺少该监听的版本。目标的中继入站直接拨号，组内以成员顺序主备切换，所有成员不可用时阻断。既有出站、出口组和代理链策略继续使用已保存的目标。
 
 - **展开上限**：单条策略手写条目 ≤2000 条；引用规则集展开后单条 ≤50000 条（超过 2000 条需逐核上报 `expanded_policy_supported`，否则快照与发布前拒绝）；整份期望状态上限 2 MiB。内置默认禁用的 `policy-block-china`（匹配 `service-cn` → Block）为普通策略，可编辑或删除。
 - **节点原生规则集**：规则集外部来源支持 `native` 格式，同时提供 sing-box `.srs` 与 Xray geosite/geoip 地址及标签（白名单限于 `testingcf.jsdelivr.net`/`cdn.jsdelivr.net`/`fastly.jsdelivr.net` 上的 MetaCubeX `meta-rules-dat`，面板与 Agent 双检）。节点所有启用 Xray/sing-box 核心均上报 `native_rule_sets_supported` 时，在期望状态 `match.rule_sets` 下发引用并跳过 yaml/text 展开（不计条数上限）；否则维持展开。Agent 在独立准备任务中下载候选文件至 `runtime/<core>/rulesets/`（单文件 ≤32 MiB、3 分钟、下载期间不阻塞心跳），失败沿用旧文件（首次缺失报 `rule_set_unavailable` 回滚），替换保留 `.prev` 以便校验或健康失败恢复，成功清理无引用旧文件。Xray 开启访问记录时仅对 WireGuard 与 HTTP/SOCKS5 按凭据复制策略规则，VLESS/Trojan/Shadowsocks 由访问日志 email 归属账户。
@@ -474,7 +475,7 @@ Linux Agent 更新仅有效本机更新授权允许保留核心：旧 Agent 最�
 - **发布信息自动填写**：`GET /api/v1/core-releases`（Owner，缓存 10 分钟，`?refresh=1` 跳过，失败不缓存且返回 502 `core_release_lookup_failed` 不回显上游）按（组件、来源）列最近 5 个正式版与厂商公布摘要（Xray `.dgst`、官方 sing-box GitHub 摘要、qui `SHA256SUMS`、GOST 本地固定值），面板从不自行算摘要；按节点架构与 libc（Alpine 选 `-musl`）解析，手改后不覆盖。
 - **来源约束**：Xray 仅官方；sing-box 支持官方与精确 `sing-box-<版本>-qui.<序号>-linux-<架构>.tar.gz`（需 Agent 能力）；GOST 固定 `linux/amd64` 3.3.2（`go-gost/gost` 归档摘要固定于 `pkg/contracts/release`，需 `Hello.gost_core_supported`）。Nginx 仅 qui 来源 `nginx-<版本>-qui.<序号>-linux-<amd64|arm64>.tar.gz`（摘要取同一发布的 `SHA256SUMS`，需 `Hello.nginx_core_supported`）。
 - **任务与回执**：按（节点、组件）唯一活跃，同节点不同组件可并发。断线重发同身份；worker 内存队列保留回执至 Ack（连续 3 次永久拒绝则丢弃并 Warn），重启丢失由重连关闭或 Owner 清理兜底。升级成功须等 `Capabilities.cores` 上报后可选，进行中列入 `core_selectionBlocked`（操作拒绝 `core_pending`）。
-- **无修订节点基础配置**：从未发布配置的在线节点升级 Agent 或核心前，调用 `POST /api/v1/nodes/{id}/baseline` 发布仅含节点级必需设置的基础修订（`auto: baseline before upgrade`，无入站不启核），等待确认（最多 3 分钟）后再排队升级。
+- **无修订节点基础配置**：从未发布配置的在线节点升级 Agent 或核心时，页面先选版本，提交后由面板后台任务（`baseline_upgrade`，第 26.10 节）发布仅含节点级必需设置的基础修订（`auto: baseline before upgrade`，无入站不启核，与 `POST /api/v1/nodes/{id}/baseline` 同一逻辑），等待确认（最多 3 分钟）后按所选版本排队升级；各台互不依赖，关闭页面不影响。
 
 **核心移除**：`POST /api/v1/nodes/{id}/cores/{component}/remove`（Owner＋CSRF＋`confirmNodeId`＋当前确认修订）创建 `core_remove_tasks`，下发 `RemoveCoreCommand`，移除回执**持久保存**至 Ack。拒绝码：`core_in_use`（草稿/已发布含该核入站，含禁用）；移除 nginx 时，任何开启 `sni_guard` 的 Reality 入站（草稿或已发布、启用或停用）都算占用、`core_pending`、`last_core`（仅不支持可选用户内核的旧 Agent 不可移除最后 Xray/sing-box）、`revision_mismatch`。支持新能力的 Agent 移除最后用户内核前，面板检查全部依赖，任一阻塞返回 409 `user_core_in_use`：非 GOST 入站（草稿及已发布、启用及停用）、本节点出站/出口组/代理链跳、以本节点为中转或出口的中转线路与画布方案；GOST 隧道不阻塞。Agent 先检查回退镜像并激活配置格式 6，失败以 `fallback_incompatible` 结束移除任务，错误码原样保留。移除须确认进程退出（`ErrCoreStopUnconfirmed` 保留全部现场），随后更新 `cores.json.enc`、删 `runtime/<core>/` 与自管镜像（保留安装器文件）。回滚到已移除核心的历史修订在面板明确拒绝，须重装组件或发布新修订。
 
@@ -596,12 +597,30 @@ system        系统设置、备份恢复、证书库、通知与操作日志
 | `0164_traffic_hour_sample_counts.sql` | 仅失效含分钟汇总的小时展示索引，由后台分批重算样本数；不改原始数据与账本 |
 | `0169_egress_lists.sql` | `nodes` 新增 `outbound_source_mode`/`host_source_mode`（`all`/`only_listed`/`except_listed`，默认 `all`）与 `outbound_source_list_json`/`host_source_list_json`（默认 `{}`），用于按名单选择出口 IP |
 | `0170_inbound_egress_lists.sql` | 入站新增 `egress_source_mode`、`egress_source_list_json`，默认 `all`、`{}`。规则集用途默认 `routing`。为 v1.14.0 核心出站名单已引用的规则集复制内容、来源、缓存和版本，引用改指向 `egress_list` 副本。 |
+| `0171_operation_jobs.sql` | 新增后台操作任务 `operation_jobs` 与步骤 `operation_job_steps`（种类 `node_publish`/`tunnel_apply`/`baseline_upgrade`/`core_install`）；不改已有表 |
 
 **持续生效的运行时与数据兼容合同（v1.7.5 基线）**：
 - **隧道发布收尾（基线 0149 规则）**：部署批次含 Vault 密封收尾 journal 与完成标记，单节点发布亦使用持久批次；请求断开不取消发布，超 300 秒返回 202/`publishing`；终态、周期扫描与重启统一幂等收尾。**启动收尾失败只记日志，不阻止面板启动；未收尾批次继续占用其节点。**
 - **v1.7.5 有效历史数据保留**：保留安装记录 v1、旧迁移 checksum 链、历史修订中的 `budget`/`weighted` 与 `legacyRelayNodes`、只读 `port_forward`/GOST 画布连接、`user_source_grants` 兼容表、`users.max_devices`/`max_connections` 旧列、`canvas_entry_bindings` 创建基线双列同时 `NULL` 的旧行，以及历史 `null`/缺失画布数组的可读性（新写入严格校验数组）。
 - **导入与策略身份**：`content` 来源允许合法悬空精确成员，URL 整源成员仍合法，历史无法冻结引用保留诊断不自动重绑；客户端策略配置保留 `importKey` 服务端幂等去重。
 - **更新任务与流量事实**：既有 worker 更新任务与系统更新任务遵守真实占用、尝试历史与回执合同（不伪造执行结果、不清除排队恢复）；显式身份恢复按第 11.3 节以 `superseded` 释放旧身份任务占用并保留执行证据；队列身份、未确认日志、最终补传证据与恢复 journal 不按年龄清理；旧无编号流量回执按第 21 节的 7 天完成记账窗口淘汰（无同批 pending），新协议须满足 `R ≤ A ≤ C` 且 ≥24 小时方可淘汰。
+
+## 26.10 后台操作任务
+
+需要等待节点确认的多步操作由面板后台执行，页面只发起、读取进度和继续／停止，关闭页面、刷新或换浏览器都不影响。任务和步骤存于 `operation_jobs`、`operation_job_steps`（迁移 0171）；面板重启后从中断处继续：步骤先记提交时间再提交，提交结果与状态同一次写入；重启时未记下结果的步骤按（节点、任务发起人、提交时间之后）查回已有的修订、核心任务、Agent 任务或隧道批次，查不到才重新提交。
+
+| 种类 | 步骤 | 规则 |
+| --- | --- | --- |
+| `node_publish` | 每节点一个 `publish_changed` | 逐台：前一台修订或批次结束再提交下一台；单台最多等 10 分钟。失败继续下一台；未确认（超时或批次回滚失败）时任务 `paused`，后续标「未提交」，可继续（重新等待该台）、跳过该台继续或结束 |
+| `tunnel_apply` | 缺 GOST 的节点：`baseline`（仅无确认修订时）＋`core_install`（GOST 3.3.2，等能力上报）；最后一个 `tunnel_publish` | 安装逐台全部尝试，任一失败则不下发；`gost_install_required` 时重新检查并追加一轮安装与下发（仅一次）；下发最多等 10 分钟，超时记未确认 |
+| `baseline_upgrade` | 每节点 `baseline`（仅无确认修订时）＋`agent_update` 或 `core_install`（所选版本，排队即完成） | 各节点并行、互不依赖；基础配置失败则该节点升级不排队 |
+| `core_install` | `baseline`（仅无确认修订时）＋`core_install`（qui Nginx，等能力上报） | 资产与摘要由面板按节点架构从 qui 发布挑选 |
+
+- 基础配置最多等 3 分钟，核心安装最多等 5 分钟（沿用原页面上限）；步骤状态 `queued`/`running`/`waiting`/`success`/`unchanged`/`failed`/`unconfirmed`/`not_submitted`，任务状态 `running`/`paused`/`succeeded`/`finished_with_errors`/`failed`/`canceled`。
+- 同一种类同时只允许一个未结束任务（含已停止但仍在跟踪已提交步骤的任务），否则 409 `operation_job_active`（`details.jobId`）；不同种类争用同一节点时按既有占用规则拒绝并记入步骤。
+- 停止只取消未提交步骤，已提交的继续跟踪到结果。节点被删除或停用时该步骤失败。
+- 每个提交动作按任务发起人写入原有审计文案；创建、继续、停止另记审计。
+- 备份恢复要求当前面板没有未结束的后台任务，恢复后清空备份中的任务记录，不会续跑。
 
 # 27. API
 
@@ -723,6 +742,13 @@ POST /api/v1/revisions
 POST /api/v1/revisions/{id}/deploy
 POST /api/v1/nodes/{id}/rollback
 POST /api/v1/nodes/{id}/baseline                  # Owner+CSRF，{confirmNodeId}，无修订节点发布升级基础配置
+POST /api/v1/operation-jobs/node-publish          # Owner+CSRF，{nodeIds,summary}，202 返回任务（第 26.10 节）
+POST /api/v1/operation-jobs/baseline-upgrade      # Owner+CSRF，{items:[{nodeId,action:agent_update|core_install,component?,version,url?,sha256?}]}
+POST /api/v1/operation-jobs/core-install          # Owner+CSRF，{nodeId,component:"nginx"}
+GET  /api/v1/operation-jobs/current?kind=         # Owner，未结束任务优先，否则最近一个；从未有过 204
+GET  /api/v1/operation-jobs/{id}                  # Owner，任务与逐步进度
+POST /api/v1/operation-jobs/{id}/resume           # Owner+CSRF，{skipCurrent}，仅暂停的 node_publish
+POST /api/v1/operation-jobs/{id}/cancel           # Owner+CSRF，停止未提交的步骤
 GET  /api/v1/revisions/{id}/diff                 # 另含 guardRoutes[{serverName,target}]（守卫白名单，不含端口和密钥）
 GET/POST /api/v1/nodes/{id}/restart-core          # {expectedRevision,confirmNodeId,core?}，空 core 为整节点
 GET  /api/v1/nodes/{id}/health-checks
@@ -834,7 +860,8 @@ GET    /portal/subscription                    POST   /portal/subscription/reset
 | `GET /nodes/{id}/ports/check?port=` | `{nodeId,port,free,usedBy?}`（含禁用入站提示） |
 | `POST /nodes/{id}/ports/allocate` | `{count?}` → `{ports:[]}`，仅建议不预留 |
 | `POST /tunnels/plan` | `{tunnelIds,ruleIds}` → `{ok,servers,conflicts,warnings,message?}`，只读 |
-| `POST /tunnels/publish` | 同一选择体 → `{status,batchId?,servers}`。批次状态 `publishing`/`success`/`failed`/`rollback_failed`，服务器状态 `publishing`/`applied`/`unchanged`/`failed`/`rolled_back`/`rollback_failed`/`skipped` |
+| `POST /tunnels/apply` | 同一选择体 → 先同步检查；未通过返回 200 `{plan,job:null}`，通过返回 202 `{plan,job}` 并由面板后台安装缺失的 GOST 后下发（`tunnel_apply` 任务，结果 `result.publish` 同 `/tunnels/publish`，或 `result.error{code,message,details}`）。同类任务未结束时 409 `operation_job_active` |
+| `POST /tunnels/publish` | 同一选择体 → `{status,batchId?,servers}`（页面改用 `/tunnels/apply`，此接口保留）。批次状态 `publishing`/`success`/`failed`/`rollback_failed`，服务器状态 `publishing`/`applied`/`unchanged`/`failed`/`rolled_back`/`rollback_failed`/`skipped` |
 | `GET/POST /nodes/{id}/relays` | GET 返回 `{items:[{rule,shareLink}]}`；POST 创建本节点 `linked` 规则 |
 | `GET /nodes/relay-rules?nodeIds=id1,id2` | 批量按序读取中转规则，不生成 `shareLink` |
 

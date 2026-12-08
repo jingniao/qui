@@ -53,8 +53,9 @@ func inboundListReferences(ctx context.Context, tx *sql.Tx, serviceID string) ([
 	return refs, rows.Err()
 }
 
-// hostListCompatibleTx refuses an egress list rule set referenced by a server
-// host list once it contains entries the host list cannot flatten.
+// hostListCompatibleTx refuses an external source on an egress list rule set
+// referenced by a server host list; suffix, keyword and wildcard entries are
+// allowed and left out when the host list is expanded.
 func hostListCompatibleTx(ctx context.Context, tx *sql.Tx, serviceID string, servers []NodeReference) error {
 	compatible, err := node.HostListServiceSetCompatibleTx(ctx, tx, serviceID)
 	if err != nil {
@@ -67,7 +68,7 @@ func hostListCompatibleTx(ctx context.Context, tx *sql.Tx, serviceID string, ser
 	for _, server := range servers {
 		names = append(names, "「"+server.Name+"」")
 	}
-	return &node.CapabilityError{Err: node.ErrServiceSetHostListIncompatible, Message: fmt.Sprintf("服务器%s的出站名单引用了这个规则集，服务器出站名单只支持精确域名和 IP", strings.Join(names, "、"))}
+	return &node.CapabilityError{Err: node.ErrServiceSetHostListIncompatible, Message: fmt.Sprintf("服务器%s的出站名单引用了这个规则集，服务器出站名单不能引用含外部来源的规则集", strings.Join(names, "、"))}
 }
 
 // uniqueStrings drops repeated values, keeping the first occurrence's order.

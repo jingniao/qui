@@ -42,8 +42,8 @@ func NormalizeEgressList(list StoredEgressList, label string) (StoredEgressList,
 
 // ValidateEgressServiceSetsTx requires every referenced rule set to exist, be
 // enabled and serve egress lists. For the server host list (host) a set must
-// also carry only exact domains and CIDRs and no external source, because the
-// host list is matched by nftables.
+// also have no external source; its suffix, keyword and wildcard entries are
+// left out when the list is expanded, because nftables matches by address.
 func ValidateEgressServiceSetsTx(ctx context.Context, tx *sql.Tx, ids []string, host bool) error {
 	for _, serviceID := range ids {
 		var name, purpose string
@@ -66,25 +66,23 @@ func ValidateEgressServiceSetsTx(ctx context.Context, tx *sql.Tx, ids []string, 
 			return err
 		}
 		if !compatible {
-			return settingsError(fmt.Sprintf("规则集「%s」含通配符域名、后缀、关键字或外部来源，服务器出站名单只支持精确域名和 IP", name))
+			return settingsError(fmt.Sprintf("规则集「%s」含外部来源，服务器出站名单不能引用", name))
 		}
 	}
 	return nil
 }
 
-// HostListServiceSetCompatibleTx checks that a rule set can be flattened into
-// the exact domains and CIDRs accepted by a server host list.
+// HostListServiceSetCompatibleTx checks that a rule set has no external source,
+// the one kind of content a server host list cannot use.
 func HostListServiceSetCompatibleTx(ctx context.Context, tx *sql.Tx, serviceID string) (bool, error) {
 	var compatible bool
-	err := tx.QueryRowContext(ctx, `SELECT NOT EXISTS (
-			SELECT 1 FROM service_set_entries WHERE service_id=?
-				AND (kind IN ('suffix','keyword') OR (kind='domain' AND instr(value,'*') > 0))
-		) AND NOT EXISTS (SELECT 1 FROM service_set_sources WHERE service_id=?)`, serviceID, serviceID).Scan(&compatible)
+	err := tx.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT 1 FROM service_set_sources WHERE service_id=?)", serviceID).Scan(&compatible)
 	return compatible, err
 }
 
 // checkHostListTx applies the host list limits to the hand-written entries
-// together with every referenced rule set's entries, counted once each.
+// together with the exact domains and CIDRs of every referenced rule set,
+// counted once each, and refuses a list left with no usable entry.
 func checkHostListTx(ctx context.Context, tx *sql.Tx, list StoredEgressList) error {
 	domains := make(map[string]bool, len(list.Domains))
 	cidrs := make(map[string]bool, len(list.CIDRs))
@@ -99,7 +97,7 @@ func checkHostListTx(ctx context.Context, tx *sql.Tx, list StoredEgressList) err
 		if err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, "SELECT kind,value FROM service_set_entries WHERE kind IN ('domain','cidr') AND service_id IN (SELECT value FROM json_each(?))", string(ids))
+		rows, err := tx.QueryContext(ctx, "SELECT kind,value FROM service_set_entries WHERE (kind='cidr' OR (kind='domain' AND instr(value,'*')=0)) AND service_id IN (SELECT value FROM json_each(?))", string(ids))
 		if err != nil {
 			return err
 		}
@@ -118,6 +116,9 @@ func checkHostListTx(ctx context.Context, tx *sql.Tx, list StoredEgressList) err
 		if err := rows.Err(); err != nil {
 			return err
 		}
+	}
+	if len(domains)+len(cidrs) == 0 {
+		return settingsError("服务器出站名单没有可用条目：所选规则集只有域名后缀、关键字或通配符域名，服务器名单只用其中的精确域名和 IP")
 	}
 	if len(domains)+len(cidrs) > desiredstate.MaxHostListEntries {
 		return settingsError("服务器出站名单（含规则集）不能超过 1000 条")

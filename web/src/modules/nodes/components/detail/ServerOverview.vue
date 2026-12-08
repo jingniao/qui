@@ -152,113 +152,23 @@
       :machine-traffic="machineTraffic"
       :statistics-notice="statisticsNotice"
     />
-
-    <!-- Bottom Section: Services & Configurations (Balanced 2-Column Grid) -->
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5 sm:gap-4 items-start">
-      <!-- Left: 节点概览 & 协议能力 -->
-      <div class="space-y-3.5 sm:space-y-4 min-w-0">
-        <!-- 节点概览 -->
-        <ServerNodeSummary :node="node" @manage="$emit('tab', 'nodes')" @create="$emit('create')" />
-        <section class="panel-card p-4 space-y-2 text-sm">
-          <h2 class="text-base font-semibold">出站网络</h2>
-          <p>核心出站源 IP：{{ node.outboundSourceIp || '不绑定' }}<span v-if="node.outboundSourceIp && node.outboundSourceMode" class="text-ios-secondary">（{{ egressModeLabel(node.outboundSourceMode) }}）</span></p>
-          <p v-if="(node.hostSourceIpv4 || node.hostSourceIpv6) && node.hostSourceMode">服务器强制出站：{{ [node.hostSourceIpv4, node.hostSourceIpv6].filter(Boolean).join(' / ') }}<span class="text-ios-secondary">（{{ egressModeLabel(node.hostSourceMode) }}）</span></p>
-          <p v-if="outboundError" class="text-xs text-ios-red">{{ outboundError }}</p>
-          <p v-for="item in sourceOutbounds" :key="item.id" class="text-xs text-ios-secondary">单独指定源 IP 的出站：{{ item.name }} → {{ item.sourceIp }}</p>
-        </section>
-
-        <!-- 协议能力 -->
-        <section class="panel-card p-3.5 sm:p-4 space-y-2.5 bg-white">
-          <div class="flex items-center justify-between">
-            <h2 class="text-ios-label text-base font-semibold leading-normal">协议能力</h2>
-            <button v-if="customNetwork && isOwner" class="text-xs text-ios-blue hover:underline" @click="$emit('tab', 'settings')">
-              出站网络设置 →
-            </button>
-            <span v-else-if="customNetwork" class="text-xs text-ios-secondary">出站网络已自定义</span>
-          </div>
-          <p v-if="!nodeHasUserCore(node)" class="text-xs text-ios-secondary">{{ coreSummaryLabel(node) }}</p>
-          <div v-if="cores.length" class="space-y-1">
-            <div v-for="core in cores" :key="core.name" class="flex items-center justify-between gap-2 rounded-xl bg-ios-bg px-2.5 py-1.5">
-              <span class="text-xs font-semibold text-ios-label truncate">
-                {{ core.label }}<span class="ml-1.5 font-mono font-normal text-ios-secondary">{{ core.version }}</span>
-                <span v-if="core.primary" class="ml-1.5 text-xs font-semibold text-ios-blue">主核心</span>
-              </span>
-              <span
-                class="inline-flex items-center gap-1 text-xs shrink-0"
-                :class="core.healthy === false ? 'text-ios-red' : core.healthy === true ? 'text-ios-green' : 'text-ios-tertiary'"
-                :title="core.error || ''"
-              >
-                <span class="w-1.5 h-1.5 rounded-full" :class="core.healthy === false ? 'bg-ios-red' : core.healthy === true ? 'bg-ios-green' : 'bg-ios-tertiary'"></span>
-                {{ core.healthy === false ? '异常' : core.healthy === true ? '正常' : '—' }}
-              </span>
-            </div>
-          </div>
-          <p v-else-if="nodeHasUserCore(node)" class="text-xs text-ios-secondary">旧版 Agent 尚未上报运行内核</p>
-          <div v-if="guardTargets.length" class="space-y-0.5">
-            <p class="text-xs font-semibold text-ios-label">Reality 握手目标延迟（经防偷守卫）</p>
-            <p v-for="item in guardTargets" :key="item.text" class="text-xs font-mono break-all" :class="item.failing ? 'text-ios-red' : 'text-ios-secondary'">{{ item.text }}</p>
-          </div>
-          <div v-if="node.capabilities?.protocols?.length" class="flex flex-wrap gap-1.5">
-            <ProtocolBadge
-              v-for="p in node.capabilities.protocols"
-              :key="p.protocol"
-              :protocol="p.protocol"
-              compact
-            >
-              {{ p.protocol }}
-              <span class="text-xs opacity-75 font-sans ml-0.5">{{ p.inbound && p.outbound ? '双向' : (p.inbound ? '入站' : '出站') }}</span>
-            </ProtocolBadge>
-          </div>
-          <p v-else class="text-xs text-ios-secondary">尚未上报协议能力</p>
-        </section>
-      </div>
-
-      <!-- Right: 最近事件（配置版本记录） -->
-      <section class="panel-card p-3.5 sm:p-4 space-y-2.5 bg-white">
-        <div class="flex items-center justify-between">
-          <h2 class="text-ios-label text-base font-semibold leading-normal">最近事件</h2>
-          <span class="text-xs text-ios-tertiary">配置版本记录</span>
-        </div>
-        <ol v-if="events.length" class="space-y-2">
-          <li v-for="event in events" :key="event.id" class="border-l-2 border-ios-blue/40 pl-2.5 text-xs text-ios-secondary">
-            <time class="text-xs font-mono text-ios-tertiary">{{ formatTime(event.at) }}</time>
-            <p class="text-ios-label font-medium text-xs mt-0.5">{{ event.text }}</p>
-          </li>
-        </ol>
-        <p v-else class="text-xs text-ios-secondary">当前没有可读取的配置事件记录。</p>
-      </section>
-    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue';
-import { proxyAPI, choices, type Outbound } from '../../../proxy/api';
-const sourceOutbounds = ref<Outbound[]>([]);
-const outboundError = ref('');
-onMounted(async () => {
-  try {
-    sourceOutbounds.value = (await choices((page, size) => proxyAPI.outbounds(props.node.id, page, size))).filter(item => item.sourceIp);
-  } catch (error) { outboundError.value = (error as Error).message; }
-});
+import { computed } from 'vue';
 import type { MachineTrafficSummary, NodeView } from '../../api';
 import type { NodeTraffic } from '../../../../app/statisticsCache';
-import type { Revision } from '../../../system/deploymentApi';
 import { type NodeMeta, resolveCountryInfo, countrySourceLabel, cleanRemark, formatPortRange } from '../../nodeMeta';
 import { hostMetrics, uptime } from '../../metrics';
 import { formatTime } from '../../../../app/auth';
 import { serverStatus, relativeHeartbeat, processingNotice } from '../serverListModel';
-import { revisionEventText } from './serverDetailModel';
-import { nodeCores, nodeHasUserCore, coreSummaryLabel, guardTargetLines } from '../../coreSummary';
 import type { NodeGroup } from '../../groupsApi';
 import StatusBadge from '../../../../components/StatusBadge.vue';
-import ProtocolBadge from '../../../../components/ProtocolBadge.vue';
 import RelayCleanupBadge from '../RelayCleanupBadge.vue';
-import ServerNodeSummary from './ServerNodeSummary.vue';
 import ServerFinancialCards from './ServerFinancialCards.vue';
 import ServerSystemPanels from './ServerSystemPanels.vue';
 import { isOwner } from '../../../../app/auth';
-import { egressModeLabel } from '../../egressListModel';
 import { showToast } from '../../../../app/api';
 import { connectAddress } from '../../nodeAddress';
 
@@ -271,7 +181,6 @@ const props = defineProps<{
   nodeTraffic?: NodeTraffic;
   machineTraffic?: MachineTrafficSummary | null;
   statisticsNotice: string;
-  revisions: Revision[];
   groups?: NodeGroup[];
   latestRevision?: number;
 }>();
@@ -331,13 +240,8 @@ const publicIpSourceText = computed(() => {
   if (props.node.publicIpSource === 'auto') return '自动探测';
   return '未探测到';
 });
-// Per-core view (K3b): each reported core with its own version and health. A
-// legacy Agent reports one core; a missing health observation stays "—".
-const cores = computed(() => nodeCores(props.node));
-const guardTargets = computed(() => guardTargetLines(props.node));
-const customNetwork = computed(() => !!(props.node.outboundSourceIp || props.node.outboundInterface || props.node.hostSourceIpv4 || props.node.hostSourceIpv6));
 
-defineEmits<{ changed: []; tab: [value: string]; create: [] }>();
+defineEmits<{ changed: []; tab: [value: string] }>();
 
 async function copyId() {
   try {
@@ -357,13 +261,4 @@ async function copyIp() {
     showToast('复制失败', 'error');
   }
 }
-
-const events = computed(() => {
-  const result = props.revisions.slice(0, 5).map(rev => ({
-    id: String(rev.id),
-    at: rev.createdAt,
-    text: revisionEventText(rev)
-  }));
-  return result;
-});
 </script>

@@ -1,5 +1,5 @@
 <template>
-  <section class="panel-card p-6 max-w-3xl space-y-5 text-sm">
+  <section class="panel-card p-6 space-y-5 text-sm">
     <div class="flex flex-wrap justify-between items-center gap-3">
       <h2 class="text-base font-semibold leading-normal">面板更新</h2>
       <button v-if="!busy" class="ios-btn-secondary" :disabled="checking" @click="check">{{ checking ? '检查中…' : '检查更新' }}</button>

@@ -14,9 +14,23 @@ export function egressModeLabel(mode: EgressMode): string {
 
 export const HOST_LIST_HINT = '域名按定时解析结果匹配，CDN 网站可能有漏判；只匹配该域名本身，不含子域名';
 
+/** A server list may reference any enabled egress list rule set without external sources. */
 export function hostListEligible(set: ServiceSet): boolean {
-  return set.purpose === 'egress_list' && set.enabled && !set.domains.some(domain => domain.includes('*')) &&
-    !set.suffixes.length && !set.keywords?.length && !set.sources.length;
+  return set.purpose === 'egress_list' && set.enabled && !set.sources.length;
+}
+
+/**
+ * The entries a server list leaves out of a rule set, e.g. "5 条域名后缀";
+ * '' when every entry applies. The server list matches by address, so it only
+ * uses exact domains and IP/CIDR entries.
+ */
+export function hostListIgnoredEntries(set: ServiceSet): string {
+  const wildcards = set.domains.filter(domain => domain.includes('*')).length;
+  return [
+    set.suffixes.length ? `${set.suffixes.length} 条域名后缀` : '',
+    set.keywords?.length ? `${set.keywords.length} 条关键词` : '',
+    wildcards ? `${wildcards} 条通配域名` : ''
+  ].filter(Boolean).join('、');
 }
 
 export function emptyEgressList(): EgressList {

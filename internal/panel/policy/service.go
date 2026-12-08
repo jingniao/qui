@@ -317,13 +317,22 @@ func (s *Service) ResolveNetwork(ctx context.Context, n node.Node) (*desiredstat
 		}
 	}
 	if network.HostListed() && len(n.HostSourceList.ServiceIDs) > 0 {
-		// Host list rule sets hold only exact domains and CIDRs (checked when the
-		// list and the set are saved); an entry also written by hand counts once.
+		// nftables matches the host list by address, so only exact domains and
+		// CIDRs of a rule set apply. Suffix, keyword and wildcard entries are left
+		// out on purpose (Owner decision 2026-12-08) and the settings page names
+		// them; an entry also written by hand counts once.
 		list := network.HostSourceList
 		for _, id := range n.HostSourceList.ServiceIDs {
-			if err := s.expandServiceSet(ctx, id, false, list); err != nil {
+			expanded := &desiredstate.EgressList{}
+			if err := s.expandServiceSet(ctx, id, false, expanded); err != nil {
 				return nil, err
 			}
+			for _, domain := range expanded.Domains {
+				if !strings.Contains(domain, "*") {
+					list.Domains = append(list.Domains, domain)
+				}
+			}
+			list.CIDRs = append(list.CIDRs, expanded.CIDRs...)
 		}
 		list.Domains = uniqueStrings(list.Domains)
 		list.CIDRs = uniqueStrings(list.CIDRs)

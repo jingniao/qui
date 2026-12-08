@@ -258,9 +258,10 @@ export interface NodeTuning {
 export type CoreName = 'xray' | 'sing-box' | 'gost' | 'nginx';
 export interface ServerSettingsCombination { protocol: string; direction: string; security: string; transport: string; flow?: string; }
 export interface CoreCapability { inbound_egress_source_supported?: boolean; inbound_egress_list_supported?: boolean; name:CoreName; version?:string; protocols?:{protocol:string;inbound?:boolean;outbound?:boolean;tcp?:boolean;udp?:boolean}[]; singbox_user_stats?:boolean; forward_inbound_supported?:boolean; device_gate_supported?:boolean; tls_certificate_files_supported?:boolean; healthy?:boolean; observation_contract_version?:number; gost_contract_version?:number; server_settings_contract_version?:number; server_settings_combinations?:ServerSettingsCombination[]; }
-export interface CoreStatus { name:CoreName; healthy:boolean; error?:string; started_at?:{seconds?:number;nanos?:number}; traffic_source_status?:TrafficSourceStatus; guard_targets?:GuardTargetStatus[]; }
+export interface CoreStatus { name:CoreName; healthy:boolean; error?:string; started_at?:{seconds?:number;nanos?:number}; traffic_source_status?:TrafficSourceStatus; guardTargets?:GuardTargetStatus[]; }
 /** One Nginx SNI guard route as last probed: the Reality handshake target latency through the guard. */
-export interface GuardTargetStatus { server_name:string; target:string; latency_ms?:number; last_error?:string; consecutive_failures?:number; checked_at?:{seconds?:number;nanos?:number}; }
+// Only the runtime snapshot (`GET /nodes/runtime`) carries guard targets, in this camelCase shape.
+export interface GuardTargetStatus { serverName:string; target:string; latencyMs:number; lastError:string; consecutiveFailures:number; checkedAt:string; }
 export type SourceAddressKind = 'core_source' | 'host_source' | 'inbound_egress' | 'outbound_source';
 export interface SourceAddressIssue { kind: SourceAddressKind; owner_id?: string; address?: string; interface?: string; }
 /** Agent report of configured outbound sources missing on the host; absent from Agents without the check. */

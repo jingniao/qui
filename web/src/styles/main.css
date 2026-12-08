@@ -678,3 +678,8 @@ legend {
   font-weight: 600;
   color: #6E6E73;
 }
+/* The floated legend spans the full width; content after it starts below it
+   instead of being squeezed beside it (flex labels collapse to zero width). */
+legend + * {
+  clear: both;
+}

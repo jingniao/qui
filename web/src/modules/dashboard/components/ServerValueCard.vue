@@ -61,7 +61,8 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { dashboardAPI, type ExchangeRates } from '../api';
+import type { ExchangeRates } from '../api';
+import { displayCurrency as currency, financeDay, loadExchangeRates, todaysExchangeRates } from '../financeDisplay';
 import type { NodeView } from '../../nodes/api';
 import {
   CURRENCY_LIST, CURRENCY_SYMBOLS, loadNodeMetadata, nodeFinanceRevisions, parseRenewPrice,
@@ -72,7 +73,6 @@ import { APIError } from '../../../app/apiClient';
 import AppSelect from '../../../components/AppSelect.vue';
 
 const props = defineProps<{ nodes: NodeView[]; nodesError: string }>();
-const currency = ref('CNY');
 const currencyOptions = CURRENCY_LIST.map(item => ({ value: item.code, label: item.code }));
 const metadata = ref<NodeMeta[]>([]);
 const exchangeRates = ref<ExchangeRates | null>(null);
@@ -130,13 +130,10 @@ const metrics = computed<Metric[]>(() => [
 ]);
 
 // The dashboard refreshes the server list every 30 seconds. Financial data is
-// read once per day in the panel timezone instead: rates and each server's
-// pricing stay in this module's cache (which survives in-app navigation) until
-// the date or a saved pricing revision changes; new servers are fetched at once.
-// A failed read is not cached, so the next refresh retries it.
-function financeDay(): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: authState.timezone || undefined, dateStyle: 'short' }).format(new Date());
-}
+// read once per day in the panel timezone instead: rates (financeDisplay.ts) and
+// each server's pricing stay cached (surviving in-app navigation) until the date
+// or a saved pricing revision changes; new servers are fetched at once. A failed
+// read is not cached, so the next refresh retries it.
 
 watch([() => props.nodes, () => props.nodes.map(node => nodeFinanceRevisions[node.id] ?? 0)] as const, async ([nodes], _previous, onCleanup) => {
   let current = true;
@@ -145,10 +142,10 @@ watch([() => props.nodes, () => props.nodes.map(node => nodeFinanceRevisions[nod
   const ids = nodes.filter(node => !node.deletedAt).map(node => node.id);
   const revisions = new Map(ids.map(id => [id, nodeFinanceRevisions[id] ?? 0]));
   const staleIds = ids.filter(id => financeCache.metas.get(id)?.day !== day || financeCache.metas.get(id)?.revision !== revisions.get(id));
-  const ratesStale = financeCache.rates?.day !== day;
-  if (!ratesStale && !staleIds.length) {
+  const todaysRates = todaysExchangeRates();
+  if (todaysRates && !staleIds.length) {
     metadata.value = ids.map(id => financeCache.metas.get(id)!.meta);
-    exchangeRates.value = financeCache.rates!.value;
+    exchangeRates.value = todaysRates;
     error.value = '';
     loading.value = false;
     return;
@@ -161,7 +158,7 @@ watch([() => props.nodes, () => props.nodes.map(node => nodeFinanceRevisions[nod
     // enrollment) answers 404; it is left out instead of failing the whole card.
     const [fetched, fetchedRates] = await Promise.all([
       staleIds.length ? loadNodeMetadata() : Promise.resolve({} as Record<string, NodeMeta>),
-      ratesStale ? dashboardAPI.exchangeRates() : Promise.resolve(financeCache.rates!.value)
+      loadExchangeRates()
     ]);
     const fresh = new Map<string, NodeMeta>();
     const gone = new Set<string>();
@@ -181,7 +178,6 @@ watch([() => props.nodes, () => props.nodes.map(node => nodeFinanceRevisions[nod
     // Cache only a complete, usable read so a failure is retried on the next refresh.
     if (!current) return;
     fresh.forEach((meta, id) => financeCache.metas.set(id, { day, revision: revisions.get(id)!, meta }));
-    financeCache.rates = { day, value: rates };
     metadata.value = metas;
     exchangeRates.value = rates;
     error.value = '';
@@ -197,13 +193,11 @@ watch([() => props.nodes, () => props.nodes.map(node => nodeFinanceRevisions[nod
 </script>
 
 <script lang="ts">
-import type { ExchangeRates as CachedRates } from '../api';
 import type { NodeMeta as CachedMeta } from '../../nodes/nodeMeta';
 
 // Shared by every mount of the card so leaving and reopening the dashboard
 // does not read the financial data again on the same day.
 const financeCache: {
-  rates: { day: string; value: CachedRates } | null;
   metas: Map<string, { day: string; revision: number; meta: CachedMeta }>;
-} = { rates: null, metas: new Map() };
+} = { metas: new Map() };
 </script>

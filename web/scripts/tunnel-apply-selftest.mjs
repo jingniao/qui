@@ -5,36 +5,63 @@ import ts from 'typescript';
 const read = path => readFileSync(new URL('../src/' + path, import.meta.url), 'utf8');
 const source = read('modules/tunnels/applyTunnels.ts').replace(/^import .*;\r?\n/gm, '').replaceAll('export ', '');
 const code = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
-class APIError extends Error { constructor(status, code) { super(code); this.status = status; this.code = code; } }
+class APIError extends Error { constructor(status, code, message = code, details = {}) { super(message); this.status = status; this.code = code; this.details = details; } }
 const resultLabels = { applied: '已应用', unchanged: '无变更', failed: '失败', rolled_back: '已回滚', skipped: '已跳过', publishing: '发布中' };
-function load(tunnelAPI) {
-  return new Function('APIError', 'nodeAPI', 'confirmedRevision', 'needsBaseline', 'publishBaselineAndWait', 'gostInstallRelease', 'coreUpdatesAPI', 'tunnelAPI', 'tunnelError', 'resultLabels',
-    code + '\nreturn { applyTunnelChanges, applyProblem, clause };')(APIError, {}, () => 0, () => false, async () => {}, async () => ({}), {}, tunnelAPI, e => e.message, resultLabels);
+const NOTE = '操作在服务器上进行，关闭页面不影响。';
+// The panel runs the job; the page only follows the reads it is given.
+function load(tunnelAPI, reads = []) {
+  const followOperationJob = async (job, onUpdate, alive) => {
+    let current = job;
+    onUpdate(current);
+    for (const next of reads) {
+      if (!alive()) return null;
+      current = next;
+      onUpdate(current);
+    }
+    return current;
+  };
+  const operationActive = job => !!job && (job.status === 'running' || job.status === 'paused' || job.steps.some(s => s.status === 'running' || s.status === 'waiting'));
+  return new Function('APIError', 'followOperationJob', 'OPERATION_BACKGROUND_NOTE', 'operationActive', 'operationJobsAPI', 'tunnelAPI', 'resultLabels',
+    code + '\nreturn { applyTunnelChanges, applyProblem, clause, tunnelJobProgress };')(APIError, followOperationJob, NOTE, operationActive, {}, tunnelAPI, resultLabels);
 }
 const selection = { tunnelIds: [], ruleIds: ['r'] };
 const ok = { ok: true, conflicts: [], warnings: [], servers: [] };
+const job = (status, steps, extra = {}) => ({ id: 'j', kind: 'tunnel_apply', status, message: '', steps, ...extra });
+const step = (action, status, nodeName = '香港') => ({ position: 0, nodeId: 'n', nodeName, action, status, message: '' });
 
-// A refused plan never publishes and names the conflict.
+// A refused plan creates no job and names the conflict.
 {
-  const calls = [];
-  const m = load({ plan: async () => { calls.push('plan'); return { ok: false, message: '端口冲突', conflicts: [{ nodeId: 'n', port: 80, usedBy: 'x' }], warnings: [], servers: [{ nodeId: 'n', nodeName: '香港' }] }; }, publish: async () => calls.push('publish') });
+  const m = load({ apply: async () => ({ plan: { ok: false, message: '端口冲突', conflicts: [{ nodeId: 'n', port: 80, usedBy: 'x' }], warnings: [], servers: [{ nodeId: 'n', nodeName: '香港' }] }, job: null }) });
   await assert.rejects(m.applyTunnelChanges(selection), /端口冲突；香港:80 已被 x 占用/);
-  assert.deepEqual(calls, ['plan']);
 }
-// GOST disappearing between plan and publish re-plans once; a second refusal surfaces.
+// The page reports the server's progress and returns the publication result.
 {
-  const calls = [];
-  let refuse = 1;
-  const m = load({ plan: async () => { calls.push('plan'); return ok; }, publish: async () => { calls.push('publish'); if (refuse-- > 0) throw new APIError(409, 'gost_install_required'); return { status: 'success', servers: [] }; } });
-  assert.equal((await m.applyTunnelChanges(selection)).status, 'success');
-  assert.deepEqual(calls, ['plan', 'publish', 'plan', 'publish']);
-  const always = load({ plan: async () => ok, publish: async () => { throw new APIError(409, 'gost_install_required'); } });
-  await assert.rejects(always.applyTunnelChanges(selection), /gost_install_required/);
+  const progress = [];
+  const done = { status: 'success', servers: [{ nodeName: '香港', status: 'applied' }] };
+  const m = load({ apply: async () => ({ plan: ok, job: job('running', [step('baseline', 'waiting')]) }) }, [
+    job('running', [step('baseline', 'success'), step('core_install', 'waiting')]),
+    job('running', [step('baseline', 'success'), step('core_install', 'success'), step('tunnel_publish', 'waiting')]),
+    job('succeeded', [step('tunnel_publish', 'success')], { result: { publish: done } })
+  ]);
+  assert.deepEqual(await m.applyTunnelChanges(selection, text => progress.push(text)), done);
+  assert.match(progress.join('\n'), /正在为 香港 发布基础配置/);
+  assert.match(progress.join('\n'), /正在为 香港 安装 GOST/);
+  assert.match(progress.join('\n'), /正在下发到服务器/);
+  assert.ok(progress.slice(1).every(text => text.endsWith(NOTE)), 'every progress line says the page may be closed');
 }
-// Other start errors are reported as-is (v1.5.5 hid them behind 发布中止，未下发).
+// A refused publication start surfaces with its code; a failed installation with its message.
 {
-  const m = load({ plan: async () => ok, publish: async () => { throw new APIError(409, 'node_busy'); } });
-  await assert.rejects(m.applyTunnelChanges(selection), /node_busy/);
+  const refused = load({ apply: async () => ({ plan: ok, job: job('failed', [], { result: { error: { code: 'stale', message: '发布期间草稿已改变' } } }) }) });
+  await assert.rejects(refused.applyTunnelChanges(selection), e => e instanceof APIError && e.code === 'stale');
+  const install = load({ apply: async () => ({ plan: ok, job: job('failed', [], { message: 'GOST 安装未全部成功，未应用到服务器；已安装的核心保留。香港：等待安装超时（5 分钟）' }) }) });
+  await assert.rejects(install.applyTunnelChanges(selection), /未应用到服务器/);
+}
+// An unconfirmed publication, or a page closed while following, reads as still publishing.
+{
+  const unconfirmed = load({ apply: async () => ({ plan: ok, job: job('finished_with_errors', [step('tunnel_publish', 'unconfirmed')]) }) });
+  assert.equal((await unconfirmed.applyTunnelChanges(selection)).status, 'publishing');
+  const closed = load({ apply: async () => ({ plan: ok, job: job('running', [step('core_install', 'waiting')]) }) }, [job('running', [])]);
+  assert.equal((await closed.applyTunnelChanges(selection, () => {}, () => false)).status, 'publishing');
 }
 // Result summary.
 {
@@ -43,6 +70,8 @@ const ok = { ok: true, conflicts: [], warnings: [], servers: [] };
   assert.equal(applyProblem({ status: 'failed', servers: [{ nodeName: 'a', status: 'rolled_back', message: '启动失败' }, { nodeName: 'b', status: 'skipped' }] }), 'a：启动失败；b：已跳过');
   assert.match(applyProblem({ status: 'publishing', servers: [] }), /仍在应用/);
 }
+// GOST installation and the one re-plan run on the panel, never in the page.
+assert.doesNotMatch(source, /coreUpdatesAPI|installGost|publishBaseline/);
 // The page has no separate publish step any more.
 const page = read('modules/tunnels/pages/TunnelsPage.vue');
 // Banners append their own sentence end, so a message's closing 。 is dropped once (no 「。。」).
@@ -54,6 +83,7 @@ const page = read('modules/tunnels/pages/TunnelsPage.vue');
 }
 assert.doesNotMatch(page, /PublishFlow|>发布</);
 assert.match(page, /@saved="selection => \{ editor = false; apply\(selection/);
+assert.match(page, /followActiveJob\(\)/, 'reopening the page follows a job still running on the panel');
 assert.match(read('modules/tunnels/components/TunnelEditor.vue'), /confirm-text="保存并应用"/);
 assert.match(read('modules/tunnels/components/RuleEditor.vue'), /confirm-text="保存并应用"/);
-console.log('PASS tunnel apply: refused plan, GOST re-plan once, start errors surfaced, result summary, no publish step on the page');
+console.log('PASS tunnel apply: refused plan, server-side progress, start and install errors, unconfirmed and closed page, result summary, no publish step on the page');

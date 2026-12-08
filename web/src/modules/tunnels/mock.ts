@@ -93,6 +93,18 @@ function selected(selection: PublishSelection) {
   const rs = rules.filter(r => selection.ruleIds.includes(r.id) || selection.tunnelIds.includes(r.tunnelId || ''));
   return { ts, rs };
 }
+function mockPublish(selection: PublishSelection): PublishResult {
+  const p = plan(selection), { ts, rs } = selected(selection);
+  if (!p.ok) fail('port_in_use', '发布计划有冲突');
+  const result: PublishResult = { status: 'success', batchId: `mock-${sequence++}`, servers: p.servers.map(s => ({ nodeId: s.nodeId, nodeName: s.nodeName, revision: s.changes.length ? sequence : null, status: s.changes.length ? 'applied' : 'unchanged' })) };
+  for (const value of [...ts, ...rs].filter(v => v.status !== 'pending_delete')) { value.status = 'published'; value.publishedAt = now(); value.updatedAt = now(); }
+  for (let i = retiredClaims.length - 1; i >= 0; i--) if ([...ts, ...rs].some(v => v.id === retiredClaims[i]!.usedBy.id)) retiredClaims.splice(i, 1);
+  for (let i = tunnels.length - 1; i >= 0; i--) if (ts.includes(tunnels[i]!) && tunnels[i]!.status === 'pending_delete') tunnels.splice(i, 1);
+  for (let i = rules.length - 1; i >= 0; i--) if (rs.includes(rules[i]!) && rules[i]!.status === 'pending_delete') rules.splice(i, 1);
+  recount();
+  return result;
+}
+
 function plan(selection: PublishSelection): PublishPlan {
   const { ts, rs } = selected(selection);
   const map = new Map<string, PublishPlan['servers'][number]>();
@@ -143,16 +155,12 @@ function dispatch(path: string, method: string, body: unknown): unknown {
   }
   if (parts[0] === 'tunnels') {
     if (parts[1] === 'plan') return plan(body as PublishSelection);
-    if (parts[1] === 'publish') {
-      const selection = body as PublishSelection, p = plan(selection), { ts, rs } = selected(selection);
-      if (!p.ok) fail('port_in_use', '发布计划有冲突');
-      const result: PublishResult = { status: 'success', batchId: `mock-${sequence++}`, servers: p.servers.map(s => ({ nodeId: s.nodeId, nodeName: s.nodeName, revision: s.changes.length ? sequence : null, status: s.changes.length ? 'applied' : 'unchanged' })) };
-      for (const value of [...ts, ...rs].filter(v => v.status !== 'pending_delete')) { value.status = 'published'; value.publishedAt = now(); value.updatedAt = now(); }
-      for (let i = retiredClaims.length - 1; i >= 0; i--) if ([...ts, ...rs].some(v => v.id === retiredClaims[i]!.usedBy.id)) retiredClaims.splice(i, 1);
-      for (let i = tunnels.length - 1; i >= 0; i--) if (ts.includes(tunnels[i]!) && tunnels[i]!.status === 'pending_delete') tunnels.splice(i, 1);
-      for (let i = rules.length - 1; i >= 0; i--) if (rs.includes(rules[i]!) && rules[i]!.status === 'pending_delete') rules.splice(i, 1);
-      recount();
-      return result;
+    if (parts[1] === 'publish') return mockPublish(body as PublishSelection);
+    if (parts[1] === 'apply') {
+      const p = plan(body as PublishSelection);
+      if (!p.ok) return { plan: p, job: null };
+      const publish = mockPublish(body as PublishSelection), at = now();
+      return { plan: p, job: { id: `mock-job-${sequence++}`, kind: 'tunnel_apply', status: 'succeeded', message: '', result: { publish }, createdBy: 'mock', createdAt: at, updatedAt: at, steps: [] } };
     }
     if (!parts[1]) {
       if (method === 'GET') { recount(); return { items: tunnels, total: tunnels.length }; }

@@ -152,76 +152,92 @@ func (h *Handler) publishNode(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, 400, "invalid_request", "Revision summary required")
 		return
 	}
-	if body.OnlyChanged {
-		changed, err := h.nodePublicationChanged(r.Context(), nodeID)
+	publication, err := h.publishOne(r.Context(), nodeID, body.Summary, auth.Actor(r.Context()).Username, r.RemoteAddr, body.OnlyChanged)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	if publication.Unchanged {
+		httpapi.JSON(w, http.StatusOK, map[string]string{"status": "unchanged"})
+		return
+	}
+	if publication.BatchID != "" {
+		httpapi.JSON(w, http.StatusAccepted, map[string]any{"revision": publication.Revision, "status": publication.Status, "batchId": publication.BatchID})
+		return
+	}
+	httpapi.JSON(w, 202, map[string]any{"revision": publication.Revision, "status": "pending"})
+}
+
+// nodePublication is the outcome of publishing one node's business data.
+// BatchID is set when the node's server egress targets joined a batch.
+type nodePublication struct {
+	Unchanged bool
+	Revision  int64
+	Status    string
+	BatchID   string
+}
+
+// publishOne publishes one node exactly like POST /nodes/{id}/publish; the
+// background node publish operation shares it. remote is the address recorded
+// in the audit log.
+func (h *Handler) publishOne(ctx context.Context, nodeID, summary, actor, remote string, onlyChanged bool) (nodePublication, error) {
+	if onlyChanged {
+		changed, err := h.nodePublicationChanged(ctx, nodeID)
 		if err != nil {
-			h.fail(w, &apiFailure{Status: 409, Code: "node_publish_preview_failed", Message: err.Error()})
-			return
+			return nodePublication{}, &apiFailure{Status: 409, Code: "node_publish_preview_failed", Message: err.Error()}
 		}
 		if !changed {
-			httpapi.JSON(w, http.StatusOK, map[string]string{"status": "unchanged"})
-			return
+			return nodePublication{Unchanged: true}, nil
 		}
 	}
-	actor := auth.Actor(r.Context()).Username
 	if planner, ok := h.Proxy.(interface {
 		ServerEgressSnapshots(context.Context, string, proxy.AccessReader, func(context.Context, string) (desiredstate.State, []string, error)) ([]proxy.NodeSnapshot, error)
 	}); ok && h.Users != nil {
-		snapshots, err := planner.ServerEgressSnapshots(r.Context(), nodeID, h.Users, h.Repository.PublishedWithIntent)
+		snapshots, err := planner.ServerEgressSnapshots(ctx, nodeID, h.Users, h.Repository.PublishedWithIntent)
 		if err != nil {
 			var capability *node.CapabilityError
 			if errors.As(err, &capability) {
-				h.fail(w, err)
-				return
+				return nodePublication{}, err
 			}
-			h.fail(w, &apiFailure{Status: 409, Code: "server_egress_preflight_failed", Message: err.Error()})
-			return
+			return nodePublication{}, &apiFailure{Status: 409, Code: "server_egress_preflight_failed", Message: err.Error()}
 		}
 		if len(snapshots) != 0 {
-			h.publishServerEgress(w, r, nodeID, body.Summary, actor, snapshots)
-			return
+			return h.publishServerEgress(ctx, nodeID, summary, actor, remote, snapshots)
 		}
 	}
-	revision, err := h.createProxyRevision(r.Context(), nodeID, body.Summary, actor)
+	revision, err := h.createProxyRevision(ctx, nodeID, summary, actor)
 	if err != nil {
-		h.fail(w, err)
-		return
+		return nodePublication{}, err
 	}
-	if err := h.deployRevision(r.Context(), revision.ID); err != nil {
-		h.fail(w, withRevision(err, revision.ID))
-		return
+	if err := h.deployRevision(ctx, revision.ID); err != nil {
+		return nodePublication{}, withRevision(err, revision.ID)
 	}
-	if err := h.Audit.Record(r.Context(), actor, "发布节点配置", nodeID, "成功", r.RemoteAddr); err != nil {
-		h.fail(w, err)
-		return
+	if err := h.Audit.Record(ctx, actor, "发布节点配置", nodeID, "成功", remote); err != nil {
+		return nodePublication{}, err
 	}
-	httpapi.JSON(w, 202, map[string]any{"revision": revision.ID, "status": "pending"})
+	return nodePublication{Revision: revision.ID, Status: "pending"}, nil
 }
 
-func (h *Handler) publishServerEgress(w http.ResponseWriter, r *http.Request, entryID, summary, actor string, snapshots []proxy.NodeSnapshot) {
+func (h *Handler) publishServerEgress(ctx context.Context, entryID, summary, actor, remote string, snapshots []proxy.NodeSnapshot) (nodePublication, error) {
 	publisher := CanvasPublisher{Repository: h.Repository}
-	result, err := publisher.PublishCanvas(r.Context(), summary, actor, snapshots)
+	result, err := publisher.PublishCanvas(ctx, summary, actor, snapshots)
 	if err != nil {
 		var capability *node.CapabilityError
 		if errors.As(err, &capability) {
-			h.fail(w, err)
-			return
+			return nodePublication{}, err
 		}
-		h.fail(w, &apiFailure{Status: 409, Code: "server_egress_unavailable", Message: err.Error()})
-		return
+		return nodePublication{}, &apiFailure{Status: 409, Code: "server_egress_unavailable", Message: err.Error()}
 	}
 	for _, item := range result.Nodes {
 		if item.NodeID != entryID {
 			continue
 		}
-		if err := h.Audit.Record(r.Context(), actor, "发布节点策略服务器出站", entryID, "成功", r.RemoteAddr); err != nil {
-			h.fail(w, err)
-			return
+		if err := h.Audit.Record(ctx, actor, "发布节点策略服务器出站", entryID, "成功", remote); err != nil {
+			return nodePublication{}, err
 		}
-		httpapi.JSON(w, http.StatusAccepted, map[string]any{"revision": item.Revision, "status": item.Status, "batchId": result.BatchID})
-		return
+		return nodePublication{Revision: item.Revision, Status: item.Status, BatchID: result.BatchID}, nil
 	}
-	h.fail(w, errors.New("server egress publication has no entry revision"))
+	return nodePublication{}, errors.New("server egress publication has no entry revision")
 }
 
 // deployRevision hands a stored revision to the node's Agent. The revision

@@ -1,5 +1,5 @@
 <template>
-  <section class="panel-card p-6 max-w-3xl space-y-5 text-sm">
+  <section class="panel-card p-6 space-y-5 text-sm">
     <div class="flex flex-wrap justify-between items-center gap-3">
       <h2 class="text-base font-semibold leading-normal">Reality 预设</h2>
       <button class="ios-btn-secondary" :disabled="loading || saving" @click="load(true)">刷新已保存预设</button>
@@ -11,10 +11,20 @@
         <p v-if="!items.length" class="text-xs text-gray-500">尚无系统预设，编辑器使用内置的 5 个常用目标。</p>
         <div v-for="(item, index) in items" :key="index" class="space-y-3 border-t border-ios-separator pt-4">
           <div class="flex items-center justify-between gap-3">
-            <label v-if="item.id" class="flex items-center gap-2"><input v-model="defaultId" type="radio" name="reality-default" :value="item.id" />设为默认</label>
+            <button v-if="item.id" type="button" class="flex items-center gap-2 min-w-0 flex-1 text-left" :aria-expanded="expanded.has(item)" @click="toggle(item)">
+              <svg class="w-4 h-4 shrink-0 text-ios-secondary transition-transform" :class="expanded.has(item) ? 'rotate-90' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" /></svg>
+              <span class="font-semibold shrink-0">{{ item.name || '未命名' }}</span>
+              <span class="font-mono text-xs text-gray-500 truncate">{{ item.handshakeTarget }}</span>
+              <span v-if="transportLabel(item)" class="shrink-0 rounded-full bg-ios-fill px-2 py-0.5 text-xs text-ios-secondary">{{ transportLabel(item) }}</span>
+              <span v-if="item.sniGuard" class="shrink-0 rounded-full bg-ios-fill px-2 py-0.5 text-xs text-ios-secondary">防偷</span>
+            </button>
             <span v-else class="text-xs text-gray-500">新预设</span>
-            <button type="button" class="ios-btn-secondary" @click="remove(index)">删除</button>
+            <div class="flex items-center gap-3 shrink-0">
+              <label v-if="item.id" class="flex items-center gap-2"><input v-model="defaultId" type="radio" name="reality-default" :value="item.id" />设为默认</label>
+              <button type="button" class="ios-btn-secondary" @click="remove(index)">删除</button>
+            </div>
           </div>
+          <template v-if="!item.id || expanded.has(item)">
           <label class="block">名称<input v-model="item.name" maxlength="64" class="form-input-base mt-2" /></label>
           <label class="block">握手目标 (host:port)<input v-model="item.handshakeTarget" placeholder="www.amd.com:443" class="form-input-base mt-2 font-mono" /></label>
           <label class="block">服务器名称（每行一个，留空取握手目标主机）<textarea :value="item.serverNames.join('\n')" rows="2" class="form-input-base mt-2 font-mono" @input="item.serverNames = ($event.target as HTMLTextAreaElement).value.split(/\r?\n/).filter(name => name !== '')" /></label>
@@ -24,6 +34,7 @@
             </select>
           </label>
           <label class="block text-xs"><input v-model="item.sniGuard" type="checkbox" /> 防偷流量（SNI 守卫）：握手目标是开启了 CDN 的自有域名时勾选，填入入站后会开启守卫</label>
+          </template>
         </div>
         <div class="flex flex-wrap gap-3">
           <button v-if="items.length < 20" type="button" class="ios-btn-secondary" @click="add">添加预设</button>
@@ -50,8 +61,17 @@ import { loadRealityPresets, rememberRealityPresets } from '../realityPresets';
 
 const saved = ref<RealityPresets | null>(null), items = ref<RealityPreset[]>([]), defaultId = ref('');
 const loading = ref(false), saving = ref(false), error = ref(''), formError = ref('');
+// Saved presets show as one summary line until opened; new ones stay open.
+const expanded = ref(new Set<RealityPreset>());
+function toggle(item: RealityPreset) {
+  if (expanded.value.has(item)) expanded.value.delete(item); else expanded.value.add(item);
+}
+function transportLabel(item: RealityPreset) {
+  return item.flow ? 'TCP（Vision）' : item.transport === 'tcp' ? 'TCP' : item.transport;
+}
 function fill(value: RealityPresets) {
   saved.value = value;
+  expanded.value = new Set();
   items.value = value.items.map(item => ({ ...item, serverNames: [...item.serverNames] }));
   defaultId.value = value.defaultId;
   rememberRealityPresets(value);

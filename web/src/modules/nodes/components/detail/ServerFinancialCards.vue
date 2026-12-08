@@ -68,9 +68,10 @@
       </div>
       <div class="text-xl sm:text-2xl font-bold font-mono tracking-normal text-ios-label tabular-nums">
         <template v-if="residual">
-          <span>{{ residual.symbol }}{{ residual.value }}</span>
+          <span :title="residual.original">{{ residual.symbol }}{{ residual.value }}</span>
           <span class="text-xs text-ios-secondary font-normal font-sans ml-1">{{ residual.currency }}</span>
         </template>
+        <span v-else-if="residualError" class="block text-xs text-ios-red font-normal font-sans break-words" role="alert">{{ residualError }}</span>
         <span v-else class="text-ios-tertiary font-normal text-base">—</span>
       </div>
     </div>
@@ -78,7 +79,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import {
   type NodeMeta,
   parseRenewPrice,
@@ -87,6 +88,9 @@ import {
   calculateResidualValue,
   CURRENCY_SYMBOLS
 } from '../../nodeMeta';
+import type { ExchangeRates } from '../../../dashboard/api';
+import { APIError } from '../../../../app/apiClient';
+import { convertAmount, displayCurrency, loadExchangeRates, todaysExchangeRates } from '../../../dashboard/financeDisplay';
 
 const props = defineProps<{ meta: NodeMeta }>();
 
@@ -103,5 +107,33 @@ const priceInfo = computed(() => {
 
 const monthly = computed(() => calculateMonthlyExpenditure(props.meta));
 const remaining = computed(() => calculateRemainingDays(props.meta.renewDate));
-const residual = computed(() => calculateResidualValue(props.meta));
+// The remaining value is shown in the currency picked on the dashboard, with
+// the amount in the server's own currency on hover.
+const rates = ref<ExchangeRates | null>(todaysExchangeRates());
+const ratesError = ref('');
+onMounted(async () => {
+  if (rates.value) return;
+  try {
+    rates.value = await loadExchangeRates();
+  } catch (e) {
+    ratesError.value = e instanceof APIError ? `读取汇率失败（HTTP ${e.status}）：${e.message}` : (e as Error).message;
+  }
+});
+const converted = computed(() => {
+  const own = calculateResidualValue(props.meta);
+  if (!own) return { value: null, error: '' };
+  const original = `${own.symbol}${own.value} ${own.currency}`;
+  const target = displayCurrency.value;
+  const show = (amount: number) => ({ symbol: CURRENCY_SYMBOLS[target] || target, value: amount.toFixed(2), currency: target, original: `按原币种：${original}` });
+  if (own.currency === target) return { value: { ...show(Number(own.value)), original: '' }, error: '' };
+  if (ratesError.value) return { value: null, error: ratesError.value };
+  if (!rates.value) return { value: null, error: '' };
+  try {
+    return { value: show(convertAmount(Number(own.value), own.currency, target, rates.value)), error: '' };
+  } catch (e) {
+    return { value: null, error: (e as Error).message };
+  }
+});
+const residual = computed(() => converted.value.value);
+const residualError = computed(() => converted.value.error);
 </script>

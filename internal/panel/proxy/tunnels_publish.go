@@ -596,7 +596,7 @@ func (s *Service) PublishTunnels(ctx context.Context, selection PublishSelection
 		}
 		return result, err
 	}
-	deployed, err := deploy.PublishTunnels(ctx, batchID, "隧道与规则发布", author, snapshots)
+	deployed, err := deploy.PublishTunnels(ctx, batchID, tunnelBatchName, author, snapshots)
 	result.BatchID = batchID
 	work := context.WithoutCancel(ctx)
 	if err != nil {
@@ -614,14 +614,31 @@ func (s *Service) PublishTunnels(ctx context.Context, selection PublishSelection
 			return result, err
 		}
 	}
-	result.Status = "success"
+	return s.tunnelPublishResult(work, deploy, batchID, tunnelServers(p.view.Servers), deployed, finished)
+}
+
+// tunnelBatchName names the deployment batch of every tunnel publication.
+const tunnelBatchName = "隧道与规则发布"
+
+func tunnelServers(servers []PublishServer) []GostInstallNode {
+	out := make([]GostInstallNode, 0, len(servers))
+	for _, server := range servers {
+		out = append(out, GostInstallNode{NodeID: server.NodeID, Name: server.NodeName})
+	}
+	return out
+}
+
+// tunnelPublishResult answers the per-server outcome of a started publication,
+// in plan order. A finished batch without changed nodes leaves no history.
+func (s *Service) tunnelPublishResult(work context.Context, deploy TunnelDeployer, batchID string, servers []GostInstallNode, deployed CanvasPublishResult, finished bool) (PublishResult, error) {
+	result := PublishResult{Status: "success", BatchID: batchID, Servers: []PublishServerResult{}, GostRemovable: []GostInstallNode{}}
 	if !finished {
 		result.Status = "publishing"
 	} else if deployed.Status == "rollback_failed" {
 		result.Status = "rollback_failed"
 	}
-	for _, server := range p.view.Servers {
-		item := PublishServerResult{NodeID: server.NodeID, NodeName: server.NodeName, Status: "unchanged"}
+	for _, server := range servers {
+		item := PublishServerResult{NodeID: server.NodeID, NodeName: server.Name, Status: "unchanged"}
 		for _, n := range deployed.Nodes {
 			if n.NodeID == server.NodeID {
 				revision := n.Revision
@@ -646,7 +663,7 @@ func (s *Service) PublishTunnels(ctx context.Context, selection PublishSelection
 	}
 	if len(deployed.Nodes) == 0 {
 		// No changed node was queued. Preserve the existing no-op result/history.
-		if _, err = s.Repository.Database.ExecContext(work, "DELETE FROM deployment_batches WHERE id=? AND status='success' AND tunnel_finalized=1", batchID); err != nil {
+		if _, err := s.Repository.Database.ExecContext(work, "DELETE FROM deployment_batches WHERE id=? AND status='success' AND tunnel_finalized=1", batchID); err != nil {
 			return result, err
 		}
 		result.BatchID = ""
@@ -654,13 +671,13 @@ func (s *Service) PublishTunnels(ctx context.Context, selection PublishSelection
 	if result.Status != "success" {
 		return result, nil
 	}
-	for _, server := range p.view.Servers {
+	for _, server := range servers {
 		removable, e := deploy.GostRemovable(work, server.NodeID)
 		if e != nil {
 			return result, e
 		}
 		if removable {
-			result.GostRemovable = append(result.GostRemovable, GostInstallNode{NodeID: server.NodeID, Name: server.NodeName})
+			result.GostRemovable = append(result.GostRemovable, server)
 		}
 	}
 	return result, nil

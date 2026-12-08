@@ -1,5 +1,5 @@
 <template>
-  <section class="panel-card p-6 max-w-3xl space-y-5 text-sm">
+  <section class="panel-card p-6 space-y-5 text-sm">
     <div class="flex justify-between items-center gap-3"><h2 class="text-base font-semibold leading-normal">管理员登录地址</h2><button class="ios-btn-secondary" :disabled="loading || saving" @click="load">刷新已保存地址</button></div>
     <ErrorState v-if="error" :message="error" @retry="load" /><LoadingSkeleton v-else-if="!saved" />
     <template v-else>

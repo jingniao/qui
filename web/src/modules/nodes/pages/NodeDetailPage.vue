@@ -43,9 +43,9 @@
       </template>
       <template v-else>
         <p v-if="offline" class="rounded-xl bg-ios-orange/10 p-4 text-sm text-ios-orange">{{ status.label }} · 最后心跳 {{ formatTime(displayNode.lastHeartbeat) }}</p>
-        <ServerOverview v-if="activeTab === 'overview'" :key="node.id" :node="node" :display-node="displayNode" :status-now="statusNow" :meta="meta" :now="now" :node-traffic="nodeTraffic" :machine-traffic="machineTraffic" :statistics-notice="trafficStatus" :revisions="revisions" :latest-revision="latestRevision" @changed="load" @tab="selectTab" @create="openEditor(null)" />
+        <ServerOverview v-if="activeTab === 'overview'" :key="node.id" :node="node" :display-node="displayNode" :status-now="statusNow" :meta="meta" :now="now" :node-traffic="nodeTraffic" :machine-traffic="machineTraffic" :statistics-notice="trafficStatus" :latest-revision="latestRevision" @changed="load" @tab="selectTab" />
         <ServerNodes v-else-if="activeTab === 'nodes'" :key="node.id" :refresh="nodeRefresh" :node="node" :unpublished="unpublished" @edit="openEditor" @saved="nodeSaved" @publish="revisionsPanel?.publishCurrent()" />
-        <ServerMonitoring v-else-if="activeTab === 'monitoring'" :key="node.id" :node="node" :now="now" />
+        <ServerMonitoring v-else-if="activeTab === 'monitoring'" :key="node.id" :node="node" :live-node="displayNode" :now="now" />
         <ServerRevisions v-show="activeTab === 'revisions'" :key="node.id" ref="revisionsPanel" :node="node" :refresh="revisionRefresh" :active="activeTab === 'revisions'" :latest-revision="latestRevision" @changed="load" @published="published" />
         <ServerTuning v-if="activeTab === 'tuning' && !node.deletedAt" :key="node.id" :node="node" :is-owner="isOwner" @refresh-node="refreshNode" />
         <NodeEditorDrawer v-if="editorOpen && isOwner" :server-id="node.id" :inbound="editing" origin="server" @close="editorOpen = false" @saved="nodeSaved" />
@@ -158,8 +158,8 @@ const meta = computed(() => node.value ? getNodeMeta(node.value.id) : {});
 const latestRevision = computed(() => revisions.value.length ? Math.max(...revisions.value.map(rev => rev.id)) : undefined);
 const tabs = computed(() => [
   { key: 'overview', label: '概况' },
-  { key: 'nodes', label: '节点' },
   { key: 'monitoring', label: '监控' },
+  { key: 'nodes', label: '节点' },
   { key: 'revisions', label: '配置版本' },
   { key: 'tuning', label: '调优' },
   ...(isOwner.value ? [{ key: 'settings', label: '设置' }] : [])

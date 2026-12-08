@@ -47,9 +47,9 @@ console.log('PASS SNI_GUARD_PRESET: the preset copies sniGuard into the inbound'
 
 const summary = await import(await tsModuleUrl(new URL('../src/modules/nodes/coreSummary.ts', import.meta.url)));
 assert.equal(summary.coreLabel('nginx'), 'Nginx（Reality 防偷守卫）');
-const lines = summary.guardTargetLines({ heartbeat: { cores: [{ name: 'nginx', healthy: true, guard_targets: [
-  { server_name: 'a.example.com', target: 'a.example.com:443', latency_ms: 42 },
-  { server_name: 'b.example.com', target: 'b.example.com:443', consecutive_failures: 3, last_error: 'dial tcp: i/o timeout' }
+const lines = summary.guardTargetLines({ heartbeat: { cores: [{ name: 'nginx', healthy: true, guardTargets: [
+  { serverName: 'a.example.com', target: 'a.example.com:443', latencyMs: 42, lastError: '', consecutiveFailures: 0, checkedAt: '2026-12-08T09:00:00Z' },
+  { serverName: 'b.example.com', target: 'b.example.com:443', latencyMs: 0, lastError: 'dial tcp: i/o timeout', consecutiveFailures: 3, checkedAt: '2026-12-08T09:00:00Z' }
 ] }] } });
 assert.deepEqual(lines, [
   { text: 'a.example.com → a.example.com:443：42 ms', failing: false },

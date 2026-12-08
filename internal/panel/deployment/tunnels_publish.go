@@ -48,21 +48,38 @@ func (p *CanvasPublisher) GostRemovable(ctx context.Context, nodeID string) (boo
 func (p *CanvasPublisher) PublishTunnels(ctx context.Context, batchID, name, author string, snapshots []proxy.NodeSnapshot) (proxy.CanvasPublishResult, error) {
 	work := context.WithoutCancel(ctx)
 	result := proxy.CanvasPublishResult{BatchID: batchID, Nodes: []proxy.CanvasPublishNode{}}
-	retained, err := p.retainChangedSnapshots(work, snapshots)
-	if err != nil {
-		return result, err
-	}
-	if len(retained) == 0 {
-		_, err = p.Repository.Database.ExecContext(work, "UPDATE deployment_batches SET status='success' WHERE id=? AND status='draft'", batchID)
-		return result, err
-	}
-	if _, err = p.Repository.createBatch(work, batchID, "", name, author, retained); err != nil {
-		return result, err
-	}
-	if err = p.Repository.StartBatch(work, batchID); err != nil {
+	started, err := p.startTunnelPublication(work, batchID, name, author, snapshots)
+	if err != nil || !started {
 		return result, err
 	}
 	return p.waitTunnelPublication(work, batchID)
+}
+
+// StartTunnelPublication starts the batch PublishTunnels would start and
+// returns without waiting; background operations follow it themselves.
+func (p *CanvasPublisher) StartTunnelPublication(ctx context.Context, batchID, name, author string, snapshots []proxy.NodeSnapshot) error {
+	_, err := p.startTunnelPublication(context.WithoutCancel(ctx), batchID, name, author, snapshots)
+	return err
+}
+
+// startTunnelPublication answers false when no node changed: the prepared
+// batch is then marked successful without deploying anything.
+func (p *CanvasPublisher) startTunnelPublication(work context.Context, batchID, name, author string, snapshots []proxy.NodeSnapshot) (bool, error) {
+	retained, err := p.retainChangedSnapshots(work, snapshots)
+	if err != nil {
+		return false, err
+	}
+	if len(retained) == 0 {
+		_, err = p.Repository.Database.ExecContext(work, "UPDATE deployment_batches SET status='success' WHERE id=? AND status='draft'", batchID)
+		return false, err
+	}
+	if _, err = p.Repository.createBatch(work, batchID, "", name, author, retained); err != nil {
+		return false, err
+	}
+	if err = p.Repository.StartBatch(work, batchID); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (p *CanvasPublisher) waitTunnelPublication(ctx context.Context, batchID string) (proxy.CanvasPublishResult, error) {

@@ -62,22 +62,20 @@ func TestHostListAcceptsExactEgressServiceSet(t *testing.T) {
 	}
 }
 
-func TestHostListRejectsSuffixServiceSet(t *testing.T) {
+func TestHostListAcceptsSuffixServiceSet(t *testing.T) {
 	r, n := egressListNode(t)
 	insertServiceSet(t, r.Database, "suffix", ServicePurposeEgressList, "domain:netflix.com", "suffix:nflxvideo.net")
-	err := r.UpdateSettings(context.Background(), n.ID, hostListInput("HK", nil, "suffix"))
-	var settings *SettingsError
-	if !errors.As(err, &settings) || !strings.Contains(settings.Message, "set suffix") {
-		t.Fatalf("got %v", err)
+	if err := r.UpdateSettings(context.Background(), n.ID, hostListInput("HK", nil, "suffix")); err != nil {
+		t.Fatal(err)
 	}
 }
 
-func TestHostListRejectsWildcardDomainServiceSet(t *testing.T) {
+func TestHostListRejectsServiceSetWithoutExactEntries(t *testing.T) {
 	r, n := egressListNode(t)
-	insertServiceSet(t, r.Database, "wildcard", ServicePurposeEgressList, "domain:*.example.com")
+	insertServiceSet(t, r.Database, "wildcard", ServicePurposeEgressList, "domain:*.example.com", "suffix:nflxvideo.net")
 	err := r.UpdateSettings(context.Background(), n.ID, hostListInput("HK", nil, "wildcard"))
 	var settings *SettingsError
-	if !errors.As(err, &settings) || !strings.Contains(settings.Message, "set wildcard") {
+	if !errors.As(err, &settings) || !strings.Contains(settings.Message, "没有可用条目") {
 		t.Fatalf("got %v", err)
 	}
 }

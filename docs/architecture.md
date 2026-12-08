@@ -34,7 +34,7 @@
 | `subscription` | 授权来源、导入缓存、中立代理模型与格式导出 |
 | `proxy` | 入站、出站、出口组、代理链、隧道和中转画布 |
 | `policy` | 分流、服务集与网站控制 |
-| `deployment` | 不可变配置版本、批量发布、回滚、核心及 Agent 更新任务 |
+| `deployment` | 不可变配置版本、批量发布、回滚、核心及 Agent 更新任务；后台操作任务执行器（`OperationRunner`，逐台发布、隧道应用、先发基础配置再升级、Nginx 守卫安装） |
 | `access` | 域名访问聚合、流量账本、历史查询与保留清理 |
 | `dashboard`、`statistics` | 只读总览及后台共享统计快照 |
 | `connections` | 内存中的实时连接快照，不落库 |
@@ -68,7 +68,7 @@ SQLite 路径来自配置 `database`。当前迁移头为 **0165**（`0165_reins
 | 节点与授权 | `nodes`、`node_identities`、`node_groups`、`user_node_group_grants` |
 | 代理与隧道 | `inbounds`、`outbounds`、`outbound_groups`、`proxy_chains`、`tunnels`、`tunnel_rules`、`port_claims` |
 | 分流与客户端策略 | `policies`、`service_sets`、`client_policy_profiles`、`subscription_sources` |
-| 配置与更新 | `config_revisions`、`deployment_targets`、`agent_system_update_tasks`、`agent_update_tasks`、`core_update_tasks` |
+| 配置与更新 | `config_revisions`、`deployment_targets`、`agent_system_update_tasks`、`agent_update_tasks`、`core_update_tasks`、`operation_jobs`、`operation_job_steps` |
 | 遥测与流量 | `access_rollups`、`node_traffic_samples`、`core_traffic_samples`、`core_traffic_hourly`、`traffic_sample_hours` |
 | 系统 | `system_settings`、`backups`、`certificates`、`notification_rules` |
 

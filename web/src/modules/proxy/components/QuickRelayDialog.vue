@@ -280,7 +280,9 @@ watch(() => JSON.stringify([mode.value, buildQuickRelayInput(form, 'preview')]),
     }
   }, 500);
 }, { immediate: true, flush: 'sync' });
-onBeforeUnmount(() => { ++generation; clearTimeout(timer); });
+// The panel applies in the background, so closing the dialog only stops following.
+let mounted = true;
+onBeforeUnmount(() => { ++generation; clearTimeout(timer); mounted = false; });
 function close() { if (!saving.value) emit('close'); }
 async function create() {
   if (mode.value === 'forward') { await createForward(); return; }
@@ -320,7 +322,7 @@ async function createForward() {
         await groupAPI.save(id, input);
       } catch (e) { groupFailures.value.push(`规则已创建，加入分组「${name}」失败：${tunnelError(e)}。请在节点分组中补加这条线路。`); }
     }
-    publishResult.value = await applyTunnelChanges({ tunnelIds: [], ruleIds: [rule.id] }, text => { progress.value = text; });
+    publishResult.value = await applyTunnelChanges({ tunnelIds: [], ruleIds: [rule.id] }, text => { progress.value = text; }, () => mounted);
   } catch (e) {
     error.value = e instanceof APIError && e.code === 'no_free_port'
       ? '入口服务器没有可用的自动分配端口；若未设置端口范围，请在服务器设置中配置，或选择「手动」监听端口。'

@@ -83,7 +83,7 @@ func TestServicesFilterByPurpose(t *testing.T) {
 	}
 }
 
-func TestSaveServiceRejectsHostListIncompatible(t *testing.T) {
+func TestSaveServiceAllowsHostListSuffixEntries(t *testing.T) {
 	service, nodeID, _, _, _ := fixture(t)
 	ctx := context.Background()
 	set := egressSet(t, service, "精确", ServiceInput{Domains: []string{"netflix.com"}})
@@ -94,8 +94,7 @@ func TestSaveServiceRejectsHostListIncompatible(t *testing.T) {
 		{Name: set.Name, Enabled: true, Domains: []string{"netflix.com"}, Suffixes: []string{"nflxvideo.net"}},
 		{Name: set.Name, Enabled: true, Domains: []string{"*.example.com"}},
 	} {
-		_, err := service.Repository.SaveService(ctx, set.ID, input)
-		if !errors.Is(err, node.ErrServiceSetHostListIncompatible) || !strings.Contains(err.Error(), "「HK」") {
+		if _, err := service.Repository.SaveService(ctx, set.ID, input); err != nil {
 			t.Fatalf("got %v for %+v", err, input)
 		}
 	}
@@ -104,7 +103,7 @@ func TestSaveServiceRejectsHostListIncompatible(t *testing.T) {
 func TestResolveNetworkExpandsHostList(t *testing.T) {
 	service, nodeID, _, _, _ := fixture(t)
 	ctx := context.Background()
-	set := egressSet(t, service, "精确", ServiceInput{Domains: []string{"netflix.com", "a.com"}, CIDRs: []string{"192.0.2.0/24"}})
+	set := egressSet(t, service, "精确", ServiceInput{Domains: []string{"netflix.com", "a.com", "*.example.com"}, Suffixes: []string{"nflxvideo.net"}, Keywords: []string{"netflix"}, CIDRs: []string{"192.0.2.0/24"}})
 	if _, err := service.Repository.Database.Exec("UPDATE nodes SET host_source_ipv4='198.51.100.4',host_source_mode='only_listed',host_source_list_json=? WHERE id=?", `{"domains":["a.com"],"cidrs":[],"serviceIds":["`+set.ID+`"]}`, nodeID); err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +115,7 @@ func TestResolveNetworkExpandsHostList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := network.HostSourceList; !slices.Equal(got.Domains, []string{"a.com", "netflix.com"}) || !slices.Equal(got.CIDRs, []string{"192.0.2.0/24"}) {
+	if got := network.HostSourceList; !slices.Equal(got.Domains, []string{"a.com", "netflix.com"}) || !slices.Equal(got.CIDRs, []string{"192.0.2.0/24"}) || len(got.Suffixes) != 0 || len(got.Keywords) != 0 {
 		t.Fatalf("host list %+v", got)
 	}
 }

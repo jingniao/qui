@@ -181,7 +181,7 @@ systemctl start proxy-agent.service
   - **能力要求**：A 名单需 Agent 核心上报 `egress_list_supported`，B 名单需 helper 回执 `features` 含 `host_list`。缺少时分别返回 `egress_list_unsupported`、`host_source_list_unsupported`，处理方式是升级 Agent（`qui-update --component agent`）。
   - **查看 B 名单当前生效的地址**：`nft list set inet proxy_agent_source host_list4`（IPv6 用 `host_list6`）。
   - **域名解析**：解析结果缓存在 `/var/lib/proxy-agent/host-network/host-list-cache.json`，每 5 分钟刷新一次，30 分钟没再出现的地址会移除。节点详情页显示「等待解析」或「解析失败」时，先在节点上 `getent ahosts <域名>` 核对系统解析；刷新失败会在 Agent 日志写 `host destination list refresh failed`。
-  - **规则集**：A、B 都使用「出口名单规则集」视图下的规则集。B 仅支持无外部来源且只含精确域名与 IP/CIDR 的规则集。
+  - **规则集**：A、B 都使用「出口名单规则集」视图下的规则集。B 不能引用含外部来源的规则集；引用的规则集只有精确域名与 IP/CIDR 生效，后缀、关键字和通配符域名被忽略，设置页会列出被忽略的条目数。
   - **A 名单与 B 同时启用时**：A 选中的连接靠标记 `0x51554902` 放行（nft 链首 `meta mark 0x51554902 return`），不再按源地址豁免。所以 A 没选中的核心流量即使用的是同一地址，也会被 B 改写。
   - **Xray 节点发布被拒**：报 `egress_list_xray_conflict` 时，说明某条直连分流策略和 A 名单有同类条件（都写了域名，或都写了 IP）。处理方式是改用 sing-box，或调整该策略或名单。
 - **逐出站源 IP（`sourceIp`/`sourceInterface`）**：Direct 出站可覆盖服务器级设置（缺能力返 `outbound_source_unsupported`）；启用 B 时自动加入 `extra_exempt_ipv4/6`（每族 ≤16），返 `host_source_exempt_unsupported` 须升级本机 helper（`qui-update --component agent` 或 v1.7.5 完整网页升级）并核对 `status.json` 的 `features` 含 `extra_exempt`。`network_unavailable` / `host_network_failed` 均回滚保旧配置。

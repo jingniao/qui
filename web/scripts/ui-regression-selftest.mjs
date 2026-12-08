@@ -649,7 +649,6 @@ assert.equal(detailE.revisionEventText({ id: 6, status: 'success', summary: '手
 assert.equal(detailE.revisionEventText({ id: 7, status: 'failed', summary: '手动发布当前配置', resultCode: 'validation_failed' }), '配置 #7 · 失败 · 手动发布当前配置 · 核心校验失败');
 assert.equal(detailE.revisionEventText({ id: 8, status: 'failed', summary: '手动发布当前配置' }), '配置 #8 · 失败 · 手动发布当前配置');
 const overviewE = read('modules/nodes/components/detail/ServerOverview.vue');
-assert.match(overviewE, /revisionEventText\(rev\)/);
 assert.doesNotMatch(overviewE, /rev\.resultCode \|\| ''/, 'raw English result codes are no longer appended');
 console.log('PASS walkthrough E events: success code dropped, known failure codes translated, raw codes gone');
 

@@ -1,5 +1,17 @@
 <template>
   <div class="space-y-5">
+    <!-- Baseline then upgrade, run by the panel in the background -->
+    <div v-if="baselineJob" class="panel-card p-4 bg-white space-y-1.5 text-xs" role="status">
+      <div class="flex items-center justify-between gap-2">
+        <p class="text-sm font-semibold text-ios-label">发布基础配置后升级</p>
+        <button v-if="!operationActive(baselineJob)" type="button" class="text-ios-blue hover:underline" @click="baselineJob = null">关闭</button>
+      </div>
+      <p v-for="step in baselineJob.steps" :key="step.position">
+        <span class="font-medium text-ios-label">{{ step.nodeName }}</span>
+        <span class="ml-2" :class="OPERATION_STEP_TONE[step.status]">{{ operationStepText(step) }}</span>
+      </p>
+      <p v-if="operationActive(baselineJob)" class="text-ios-tertiary">{{ OPERATION_BACKGROUND_NOTE }}</p>
+    </div>
     <!-- Search, Filter, Tabs & View Mode Toolbar (Integrated Unified Row) -->
     <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-2.5 flex-1">
@@ -397,10 +409,10 @@
       v-model="baselineConfirmVisible"
       title="先发布基础配置"
       :message="baselineConfirmMessage"
-      warning-details="将先发布一份不含任何入站的基础配置（代理核心不会启动、不影响任何用户），节点确认后自动继续升级。"
+      warning-details="服务器将先发布一份不含任何入站的基础配置（代理核心不会启动、不影响任何用户），节点确认后自动排队升级；关闭页面不影响。"
       confirm-text="发布并继续"
       :is-danger="false"
-      @confirm="runBaselineThenContinue"
+      @confirm="runBaselineUpgrade"
     />
 
     <!-- ============================================================ -->
@@ -537,7 +549,7 @@
                 <button
                   v-if="coreManagementTargetNode && !upgradeUnavailableReason(coreManagementTargetNode, operationNow)"
                   type="button"
-                  @click="withBaseline([coreManagementTargetNode], () => triggerCoreUpgradeFromModal(core))"
+                  @click="triggerCoreUpgradeFromModal(core)"
                   class="py-1.5 px-3 rounded-xl bg-ios-blue/[0.08] text-ios-blue hover:bg-ios-blue/[0.15] font-semibold text-xs transition-all flex items-center gap-1"
                   title="升级该内核版本"
                 >
@@ -986,7 +998,8 @@
 
 <script setup lang="ts">
 import { coreRemovalBlockers, resolveCoreRemovalBlockerNames, type CoreRemovalBlockerGroup } from '../../nodes/coreRemovalBlockers';
-import { needsBaseline, publishBaselineAndWait } from '../nodeBaseline';
+import { needsBaseline } from '../nodeBaseline';
+import { followOperationJob, operationActive, operationJobsAPI, operationStepText, OPERATION_BACKGROUND_NOTE, OPERATION_STEP_TONE, type BaselineUpgradeItem, type OperationJob } from '../operationJobs';
 import { onMounted, onUnmounted, ref, reactive, computed } from 'vue';
 import { isOwner, formatTime } from '../../../app/auth';
 import { throttleTrailing } from '../../../app/nodeStatusEvents';
@@ -1068,10 +1081,15 @@ async function selectAgentVersionForUpgrade(versionItem: AgentReleaseVersion) {
     if (!targets.length) throw new Error('没有支持完整网页升级的在线服务器');
     let success = 0;
     const failures: string[] = [];
+    const baseline: BaselineEntry[] = [];
     for (const node of targets) {
       try {
         const reason = upgradeUnavailableReason(node);
         if (reason) throw new Error(reason);
+        if (needsBaseline(node)) {
+          baseline.push({ node, item: { nodeId: node.id, action: 'agent_update', version: versionItem.version } });
+          continue;
+        }
         await agentUpdatesAPI.queue(node.id, versionItem.version, node.heartbeat!.current_revision!);
         success++;
       } catch (e) {
@@ -1082,6 +1100,7 @@ async function selectAgentVersionForUpgrade(versionItem: AgentReleaseVersion) {
     if (failures.length && !agentUpgradeTargetNode.value) showToast(failures.join('\n'), 'error');
     if (success) showToast(`已下发 ${success} 台服务器的 Agent v${versionItem.version} 完整升级任务，请在任务记录中查看结果`);
     if (!failures.length) agentUpgradeDialogVisible.value = false;
+    if (baseline.length) askBaselineUpgrade(baseline);
     void load();
   } catch (e) {
     agentUpgradeErrors.value = [(e as Error).message];
@@ -1102,8 +1121,10 @@ async function readAllNodes(keyword = ''): Promise<NodeView[]> {
 }
 const batchNodes = ref<NodeView[]>([]);
 
+// A server without a confirmed revision is included: submitting publishes its
+// baseline first (askBaselineUpgrade).
 const eligibleOnlineNodes = computed(() => {
-  return batchNodes.value.filter(n => n.status === 'online' && n.heartbeat?.current_revision);
+  return batchNodes.value.filter(n => n.status === 'online');
 });
 
 const eligibleAgentOnlineNodes = computed(() => {
@@ -1157,7 +1178,7 @@ function getNodeAllProtocols(node: NodeView): string[] {
 }
 
 // A server without a confirmed revision is not refused here: upgrading it first
-// publishes a baseline configuration (see withBaseline).
+// publishes a baseline configuration (see askBaselineUpgrade).
 function agentSystemUpdateHint(node: NodeView): string {
   if (!node.agentVersion || node.agentSystemUpdateSupported) return '';
   const instruction = '请在终端运行 qui-update --component agent；旧更新器可能需再次运行';
@@ -1174,31 +1195,52 @@ function upgradeUnavailableReason(node: NodeView, now = Date.now()): string {
 
 // v1.5.5 item 11: Agent and core updates are bound to the node's confirmed
 // revision, which must be at least 1. A server that never published a
-// configuration first gets an empty baseline revision; once the node confirms
-// it, the original action continues with the refreshed node.
+// configuration is upgraded by the panel in the background: it publishes an
+// empty baseline, waits for the node to confirm it and then queues the upgrade
+// chosen here. Closing the page does not stop it.
 const baselineConfirmVisible = ref(false);
-const baselineJob = ref<{ nodes: NodeView[]; next: () => void } | null>(null);
+type BaselineEntry = { node: NodeView; item: BaselineUpgradeItem };
+const baselinePending = ref<{ entries: BaselineEntry[]; done?: () => void } | null>(null);
 const baselineConfirmMessage = computed(() => {
-  const names = (baselineJob.value?.nodes || []).map(node => `「${node.name}」`).join('、');
+  const names = (baselinePending.value?.entries || []).map(entry => `「${entry.node.name}」`).join('、');
   return `${names} 还没有发布过配置，需要先发布基础配置才能升级。`;
 });
-function withBaseline(targets: NodeView[], next: () => void) {
-  const pending = targets.filter(needsBaseline);
-  if (!pending.length) { next(); return; }
-  baselineJob.value = { nodes: pending, next };
+const baselineJob = ref<OperationJob | null>(null);
+function askBaselineUpgrade(entries: BaselineEntry[], done?: () => void) {
+  baselinePending.value = { entries, done };
   baselineConfirmVisible.value = true;
 }
-async function runBaselineThenContinue() {
-  const job = baselineJob.value;
-  baselineJob.value = null;
-  if (!job) return;
-  showToast(`正在为 ${job.nodes.length} 台服务器发布基础配置…`);
-  const results = await Promise.allSettled(job.nodes.map(publishBaselineAndWait));
-  results.forEach((result, index) => {
-    if (result.status === 'rejected') showToast(`${job.nodes[index].name}：${(result.reason as Error).message}`, 'error');
-  });
-  void load();
-  if (results.some(result => result.status === 'fulfilled')) job.next();
+async function runBaselineUpgrade() {
+  const pending = baselinePending.value;
+  baselinePending.value = null;
+  if (!pending) return;
+  try {
+    const job = await operationJobsAPI.baselineUpgrade(pending.entries.map(entry => entry.item));
+    showToast(`已交给服务器：先为 ${pending.entries.length} 台服务器发布基础配置，确认后排队升级。${OPERATION_BACKGROUND_NOTE}`);
+    pending.done?.();
+    await followBaselineJob(job);
+  } catch (e) {
+    showToast((e as Error).message, 'error');
+  }
+}
+let mounted = true;
+async function followBaselineJob(job: OperationJob) {
+  try {
+    const finished = await followOperationJob(job, current => { baselineJob.value = current; }, () => mounted);
+    if (finished) void load();
+  } catch (e) {
+    if (mounted) showToast(`无法读取基础配置进度：${(e as Error).message}`, 'error');
+  }
+}
+// A baseline upgrade started earlier is shown again when the page opens.
+async function followActiveBaselineJob() {
+  if (!isOwner.value) return;
+  try {
+    const job = await operationJobsAPI.current('baseline_upgrade');
+    if (job && operationActive(job) && mounted) await followBaselineJob(job);
+  } catch (e) {
+    if (mounted) showToast(`无法读取基础配置进度：${(e as Error).message}`, 'error');
+  }
 }
 
 function detectArch(node?: NodeView | null): 'amd64' | 'arm64' | '' {
@@ -1615,7 +1657,7 @@ async function submitAddNewCore() {
     return;
   }
   if (needsBaseline(node)) {
-    withBaseline([node], () => void submitAddNewCore());
+    askBaselineUpgrade([{ node, item: { nodeId: node.id, action: 'core_install', component: addCoreForm.component, version: addCoreForm.version, url: addCoreForm.url, sha256: addCoreForm.sha256 } }]);
     return;
   }
 
@@ -1781,7 +1823,8 @@ function openUpgradeCoreForComponent(node: NodeView, comp: CoreName) {
   coreDialogVisible.value = true;
 }
 
-// Single node upgrade trigger
+// Single node upgrade trigger. A server that never published a configuration
+// picks its version here too; the panel publishes its baseline on submit.
 function handleUpgradeSingle(node: NodeView, kind: 'agent' | 'core') {
   if (!isOwner.value) return;
   const reason = upgradeUnavailableReason(node);
@@ -1789,15 +1832,13 @@ function handleUpgradeSingle(node: NodeView, kind: 'agent' | 'core') {
     showToast(`服务器「${node.name}」：${reason}`, 'warning');
     return;
   }
-  withBaseline([node], () => {
-    if (kind === 'agent') {
-      agentUpgradeTargetNode.value = node;
-      agentUpgradeDialogVisible.value = true;
-      void loadAgentReleases();
-    } else {
-      openUpgradeCore(node);
-    }
-  });
+  if (kind === 'agent') {
+    agentUpgradeTargetNode.value = node;
+    agentUpgradeDialogVisible.value = true;
+    void loadAgentReleases();
+  } else {
+    openUpgradeCore(node);
+  }
 }
 
 // Batch upgrade trigger (the page header buttons). Core upgrades are per
@@ -1808,7 +1849,7 @@ async function upgradeAllFor(kind: 'agent' | 'core') {
   if (kind === 'agent' && (agentUpgradeLoading.value || agentUpgradeBusy.value)) return;
   try { batchNodes.value = await readAllNodes(); }
   catch (e) { showToast((e as Error).message, 'error'); return; }
-  withBaseline(batchNodes.value.filter(node => !upgradeUnavailableReason(node) && (kind !== 'agent' || node.agentSystemUpdateSupported)), () => openBatchUpgrade(kind));
+  await openBatchUpgrade(kind);
 }
 async function openBatchUpgrade(kind: 'agent' | 'core') {
   const eligible = eligibleOnlineNodes.value;
@@ -1858,6 +1899,11 @@ async function submitCoreAction() {
   try {
     if (coreDialogTargetNode.value) {
       const node = coreDialogTargetNode.value;
+      if (needsBaseline(node)) {
+        askBaselineUpgrade([{ node, item: { nodeId: node.id, action: 'core_install', component: coreForm.component, version: coreForm.version, url: coreForm.url, sha256: coreForm.sha256 } }]);
+        coreDialogVisible.value = false;
+        return;
+      }
       requireCoreTarget(node, coreForm.component);
       await coreUpdatesAPI.queue({
         nodeId: node.id,
@@ -1882,14 +1928,19 @@ async function submitCoreAction() {
       const perNode = !releaseFormManual(corePicker, coreForm) ? corePicker.selected : null;
       let success = 0;
       let failed = 0;
+      const baseline: BaselineEntry[] = [];
       for (const node of targets) {
         try {
-          requireCoreTarget(node, coreForm.component);
+          if (!needsBaseline(node)) requireCoreTarget(node, coreForm.component);
           let url = coreForm.url, sha256 = coreForm.sha256;
           if (perNode) {
             const asset = pickAsset(perNode, node);
             if (!asset || !asset.sha256) throw new Error(`v${perNode.version} 没有适用于这台服务器（${nodeArchitecture(node) || '架构未知'}${nodeUsesMusl(node) ? '，musl' : ''}）且带官方摘要的文件，已跳过`);
             url = asset.url; sha256 = asset.sha256;
+          }
+          if (needsBaseline(node)) {
+            baseline.push({ node, item: { nodeId: node.id, action: 'core_install', component: coreForm.component, version: coreForm.version, url, sha256 } });
+            continue;
           }
           await coreUpdatesAPI.queue({
             nodeId: node.id,
@@ -1906,7 +1957,8 @@ async function submitCoreAction() {
         }
       }
 
-      showToast(`已向 ${success} 台运行 ${coreForm.component} 的服务器下发升级任务${failed ? `（${failed} 台跳过/失败）` : ''}，结果以各节点回执为准。`);
+      if (success || failed) showToast(`已向 ${success} 台运行 ${coreForm.component} 的服务器下发升级任务${failed ? `（${failed} 台跳过/失败）` : ''}，结果以各节点回执为准。`);
+      if (baseline.length) askBaselineUpgrade(baseline);
     }
 
     coreDialogVisible.value = false;
@@ -2074,6 +2126,7 @@ onMounted(() => {
   document.addEventListener('visibilitychange', visibilityChanged);
   void load();
   window.addEventListener('proxy-node-status', nodeStatusThrottled);
+  void followActiveBaselineJob();
 });
 
 onUnmounted(() => {
@@ -2085,5 +2138,6 @@ onUnmounted(() => {
   generation++;
   nodeStatusThrottled.cancel();
   window.removeEventListener('proxy-node-status', nodeStatusThrottled);
+  mounted = false;
 });
 </script>

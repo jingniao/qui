@@ -17,12 +17,15 @@ func (r *Repository) PrepareRestoreTx(ctx context.Context, tx *sql.Tx) error {
 		"SELECT count(*) FROM agent_update_tasks t LEFT JOIN restore_source.agent_update_tasks c ON c.id=t.id WHERE t.status IN ('queued','running','failed_closed') AND (c.id IS NULL OR c.status IN ('queued','running','failed_closed') OR c.node_id<>t.node_id OR c.original_command_id<>t.original_command_id OR c.baseline_revision<>t.baseline_revision)",
 		"SELECT count(*) FROM restore_source.core_update_tasks WHERE status IN ('queued','running')",
 		"SELECT count(*) FROM core_update_tasks t LEFT JOIN restore_source.core_update_tasks c ON c.id=t.id WHERE t.status IN ('queued','running') AND (c.id IS NULL OR c.status IN ('queued','running') OR c.node_id<>t.node_id OR c.baseline_revision<>t.baseline_revision OR c.sha256<>t.sha256)",
+		// A background operation of the current panel would continue against the
+		// restored data; it must end first. The backup's own jobs never resume.
+		"SELECT count(*) FROM restore_source.operation_jobs j WHERE j.status IN ('running','paused') OR EXISTS(SELECT 1 FROM restore_source.operation_job_steps s WHERE s.job_id=j.id AND s.status IN ('running','waiting'))",
 	} {
 		if err := db.AssertRecoveryNone(ctx, tx, query); err != nil {
 			return err
 		}
 	}
-	for _, table := range []string{"agent_system_update_logs", "agent_system_update_attempts", "agent_system_update_tasks", "agent_update_attempts", "agent_update_tasks", "core_update_tasks", "core_remove_tasks"} {
+	for _, table := range []string{"agent_system_update_logs", "agent_system_update_attempts", "agent_system_update_tasks", "agent_update_attempts", "agent_update_tasks", "core_update_tasks", "core_remove_tasks", "operation_job_steps", "operation_jobs"} {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table); err != nil {
 			return err
 		}

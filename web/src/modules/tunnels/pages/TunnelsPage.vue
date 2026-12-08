@@ -45,7 +45,7 @@
 </template>
 <script setup lang="ts">
 import { readTogether } from '../../../app/readTogether';
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { isOwner } from '../../../app/auth';
 import { APIError, invalidatesRead } from '../../../app/apiClient';
@@ -61,8 +61,8 @@ import ConfirmDialog from '../../../components/ConfirmDialog.vue';
 import TunnelEditor from '../components/TunnelEditor.vue';
 import RuleEditor from '../components/RuleEditor.vue';
 import PublishBadge from '../components/PublishBadge.vue';
-import { loadTunnelChoices, mockEnabled, tunnelAPI, tunnelRuleAPI, tunnelError, type PublishSelection, type Tunnel, type TunnelRule } from '../api';
-import { applyProblem, applyTunnelChanges, clause, rollbackFailure } from '../applyTunnels';
+import { loadTunnelChoices, mockEnabled, tunnelAPI, tunnelRuleAPI, tunnelError, type PublishResult, type PublishSelection, type Tunnel, type TunnelRule } from '../api';
+import { activeTunnelJob, applyProblem, applyTunnelChanges, clause, followTunnelJob, rollbackFailure } from '../applyTunnels';
 import { ruleTargetLabel, endpoint, groupRules, routeLabel } from '../model';
 const route = useRoute(), rulesTab = computed(() => route.path === '/proxy/tunnel-rules');
 const tunnels = ref<Tunnel[]>([]), rules = ref<TunnelRule[]>([]);
@@ -85,23 +85,46 @@ async function rollbackBatch(batchId: string) {
   } catch (error) { showToast(tunnelError(error), 'error'); }
   finally { mutating.value = false; }
 }
+// The panel applies in the background; leaving the page only stops following.
+let mounted = true;
+onUnmounted(() => { mounted = false; });
+const alive = () => mounted;
 async function apply(selection: PublishSelection, done: string) {
   if (mutating.value) return;
+  await follow(() => applyTunnelChanges(selection, text => { applyNote.value = { tone: 'info', text }; }, alive), selection, done);
+}
+// A job started earlier (possibly from another page or browser) is followed
+// when the page opens, so its progress and result are shown again.
+async function followActiveJob() {
+  if (!isOwner.value || mockEnabled()) return;
+  try {
+    const job = await activeTunnelJob();
+    if (job && mounted && !mutating.value) await follow(() => followTunnelJob(job, text => { applyNote.value = { tone: 'info', text }; }, alive), null, '隧道与规则已应用');
+  } catch (e) { applyNote.value = { tone: 'error', text: `无法读取进行中的应用：${clause(tunnelError(e))}` }; }
+}
+async function follow(run: () => Promise<PublishResult>, selection: PublishSelection | null, done: string) {
   mutating.value = true; applyNote.value = { tone: 'info', text: '正在应用…' };
   try {
-    const result = await applyTunnelChanges(selection, text => { applyNote.value = { tone: 'info', text }; });
+    const result = await run();
+    if (!mounted) return;
     const problem = applyProblem(result);
     if (result.status === 'publishing') applyNote.value = { tone: 'warn', text: problem };
     else if (result.status === 'rollback_failed') applyNote.value = { tone: 'error', text: rollbackFailure(result), rollbackBatchId: result.batchId };
     else if (problem) applyNote.value = { tone: 'error', text: `应用失败，已恢复原配置：${clause(problem)}。可修改后保存，或点「重试」。` };
     else {
       applyNote.value = result.gostRemovable?.length ? { tone: 'info', text: `以下服务器的 GOST 已不再使用，可在「版本与更新 → 代理核心」中移除：${result.gostRemovable.map(s => s.name).join('、')}` } : null;
-      tunnels.value = tunnels.value.filter(row => row.status !== 'pending_delete' || !selection.tunnelIds.includes(row.id));
-      rules.value = rules.value.filter(row => row.status !== 'pending_delete' || !selection.ruleIds.includes(row.id));
+      if (selection) {
+        tunnels.value = tunnels.value.filter(row => row.status !== 'pending_delete' || !selection.tunnelIds.includes(row.id));
+        rules.value = rules.value.filter(row => row.status !== 'pending_delete' || !selection.ruleIds.includes(row.id));
+      }
       showToast(done);
     }
-  } catch (e) { applyNote.value = { tone: 'error', text: `应用失败：${clause(tunnelError(e))}。修改已保存，可点「重试」。` }; }
-  finally { mutating.value = false; await load(); }
+  } catch (e) {
+    if (!mounted) return;
+    const active = e instanceof APIError && e.code === 'operation_job_active';
+    applyNote.value = { tone: 'error', text: active ? '另一次应用仍在服务器上进行，完成后再保存或点「重试」。' : `应用失败：${clause(tunnelError(e))}。修改已保存，可点「重试」。` };
+  }
+  finally { mutating.value = false; if (mounted) await load(); }
 }
 const ready = ref(false);
 let loadGeneration = 0;
@@ -149,5 +172,5 @@ async function performAction() {
   if (next) await apply(...next);
 }
 watch(rulesTab, () => { editor.value = false; });
-onMounted(load);
+onMounted(() => { void load(); void followActiveJob(); });
 </script>

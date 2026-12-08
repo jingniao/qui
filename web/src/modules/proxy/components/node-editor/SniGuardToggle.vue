@@ -5,7 +5,7 @@
       防偷流量（SNI 守卫）
     </label>
     <p class="text-xs">握手只放行本入站的伪装域名，防止节点被当作 CDN 中转。握手目标使用开启了 CDN 的自有域名时建议开启。</p>
-    <p v-if="installState === 'queued' || installState === 'running'" role="status" class="text-xs text-ios-blue">Nginx（Reality 防偷守卫）安装中…安装完成后才能发布。</p>
+    <p v-if="installState === 'queued' || installState === 'running'" role="status" class="text-xs text-ios-blue">Nginx（Reality 防偷守卫）安装中…安装完成后才能发布。安装在服务器上进行，关闭页面不影响。</p>
     <p v-else-if="installState === 'success'" role="status" class="text-xs text-ios-green">Nginx（Reality 防偷守卫）已安装。</p>
     <p v-else-if="installState === 'failed'" role="alert" class="text-xs text-ios-orange">
       Nginx 安装失败：{{ installError }}
@@ -27,11 +27,11 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import ConfirmDialog from '../../../../components/ConfirmDialog.vue';
 import type { NodeView } from '../../../nodes/api';
-import { installCore, watchCoreTask, type CoreTaskState } from '../../../system/useCoreInstall';
+import { followOperationJob, operationActive, operationJobsAPI, type OperationJob } from '../../../system/operationJobs';
 import { sniGuardAction } from './sniGuardModel';
 
 // The switch is always shown for a Reality inbound (Owner rule, 2026-11-29): a
@@ -44,7 +44,7 @@ const installed = computed(() => Boolean(props.server?.capabilities?.cores?.some
 const supported = computed(() => Boolean(props.server?.nginxCoreSupported));
 const confirmVisible = ref(false);
 const outdated = ref(false);
-const installState = ref<'' | CoreTaskState['status']>('');
+const installState = ref<'' | 'queued' | 'running' | 'success' | 'failed'>('');
 const installError = ref('');
 
 function toggle(on: boolean, event?: Event) {
@@ -72,18 +72,49 @@ function confirmInstall() {
   void startInstall();
 }
 
+// The panel installs Nginx in the background (baseline first where the server
+// never confirmed a configuration). Closing the editor only stops following;
+// reopening it shows the running installation again.
+let mounted = true;
+onUnmounted(() => { mounted = false; });
+
+function showJob(job: OperationJob) {
+  if (operationActive(job)) {
+    installState.value = job.steps.some(step => step.action === 'core_install' && step.status === 'waiting') ? 'running' : 'queued';
+    return;
+  }
+  installState.value = job.status === 'succeeded' ? 'success' : 'failed';
+  installError.value = job.status === 'succeeded' ? '' : job.message || job.steps.find(step => step.status === 'failed')?.message || '安装未完成';
+}
+
+async function follow(job: OperationJob) {
+  const finished = await followOperationJob(job, showJob, () => mounted);
+  if (finished) showJob(finished);
+}
+
 async function startInstall() {
   const server = props.server;
   if (!server) return;
   installState.value = 'queued';
   installError.value = '';
   try {
-    const task = await installCore(server, 'nginx');
-    const result = await watchCoreTask(task, state => { installState.value = state.status; });
-    if (result.status === 'failed') installError.value = result.code;
+    await follow(await operationJobsAPI.coreInstall(server.id, 'nginx'));
   } catch (e) {
     installState.value = 'failed';
     installError.value = (e as Error).message;
   }
 }
+
+// The server may arrive after the editor opens.
+watch(() => props.server?.id, async () => {
+  const server = props.server;
+  if (!server || installed.value) return;
+  try {
+    const job = await operationJobsAPI.current('core_install');
+    if (mounted && operationActive(job) && job!.steps.some(step => step.nodeId === server.id)) await follow(job!);
+  } catch (e) {
+    installState.value = 'failed';
+    installError.value = `无法读取安装进度：${(e as Error).message}`;
+  }
+}, { immediate: true });
 </script>

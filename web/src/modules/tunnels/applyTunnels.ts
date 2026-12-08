@@ -1,66 +1,60 @@
 import { APIError } from '../../app/apiClient';
-import { nodeAPI } from '../nodes/api';
-import { confirmedRevision, needsBaseline, publishBaselineAndWait } from '../system/nodeBaseline';
-import { gostInstallRelease } from '../system/coreReleases';
-import { coreUpdatesAPI } from '../system/coreUpdatesApi';
-import { tunnelAPI, tunnelError, type PublishPlan, type PublishResult, type PublishSelection } from './api';
+import { followOperationJob, OPERATION_BACKGROUND_NOTE, operationActive, operationJobsAPI, type OperationJob } from '../system/operationJobs';
+import { tunnelAPI, type PublishPlan, type PublishResult, type PublishSelection, type TunnelApplyResult } from './api';
 import { resultLabels } from './model';
 
 // Saving, deleting or rotating a tunnel or rule applies it at once; there is no
-// separate publish step. The server still plans the change, orders it exit to
-// entry and reverts every server when one fails.
+// separate publish step. The server plans the change, installs GOST where a
+// server lacks it, orders the change exit to entry and reverts every server
+// when one fails. All of that runs on the panel: closing the page does not stop
+// it, and reopening the tunnel page shows the job again.
 
 type Progress = (text: string) => void;
-
-// installGost queues the pinned GOST on servers that lack it (publishing a
-// baseline first on a server that never had a configuration) and waits until each
-// reports the core. A failure stops before the tunnel is applied.
-export async function installGost(servers: { nodeId: string; name: string }[], progress: Progress): Promise<void> {
-  const failures: string[] = [];
-  for (const server of servers) {
-    try {
-      let node = await nodeAPI.get(server.nodeId);
-      if (!node.capabilities?.cores?.some(core => core.name === 'gost')) {
-        if (needsBaseline(node)) {
-          progress(`正在为 ${server.name} 发布基础配置…`);
-          await publishBaselineAndWait(node);
-        }
-        progress(`正在为 ${server.name} 安装 GOST…`);
-        const release = await gostInstallRelease(node);
-        await coreUpdatesAPI.queue({ nodeId: server.nodeId, revision: confirmedRevision(node), component: 'gost', ...release });
-        const deadline = Date.now() + 300000;
-        while (!node.capabilities?.cores?.some(core => core.name === 'gost')) {
-          const remaining = deadline - Date.now();
-          if (remaining <= 0) throw new Error('等待 GOST 安装超时（5 分钟）');
-          await new Promise(resolve => setTimeout(resolve, Math.min(3000, remaining)));
-          if (Date.now() >= deadline) throw new Error('等待 GOST 安装超时（5 分钟）');
-          node = await nodeAPI.get(server.nodeId);
-        }
-      }
-    } catch (e) { failures.push(`${server.name}：${tunnelError(e)}`); }
-  }
-  if (failures.length) throw new Error(`GOST 安装未全部成功，未应用到服务器；已安装的核心保留。${failures.join('；')}`);
-}
+export type TunnelApplyJob = OperationJob<TunnelApplyResult>;
 
 function planProblem(plan: PublishPlan): string {
   const conflicts = plan.conflicts.map(c => `${plan.servers.find(s => s.nodeId === c.nodeId)?.nodeName || c.nodeId}:${c.port} 已被 ${c.usedBy} 占用`);
   return [plan.message || '配置检查未通过', ...conflicts].join('；');
 }
 
-export async function applyTunnelChanges(selection: PublishSelection, progress: Progress = () => {}): Promise<PublishResult> {
-  for (let attempt = 0; ; attempt++) {
-    progress('正在检查配置…');
-    const plan = await tunnelAPI.plan(selection);
-    if (!plan.ok || plan.conflicts.length) throw new Error(planProblem(plan));
-    await installGost(plan.installGost || [], progress);
-    progress('正在下发到服务器…');
-    try { return await tunnelAPI.publish(selection); }
-    catch (e) {
-      // A server lost GOST between the check and the start: plan and install once more.
-      if (attempt === 0 && e instanceof APIError && e.status === 409 && e.code === 'gost_install_required') continue;
-      throw e;
-    }
-  }
+// tunnelJobProgress describes what the job is doing now.
+export function tunnelJobProgress(job: TunnelApplyJob): string {
+  const step = job.steps.find(s => s.status === 'running' || s.status === 'waiting');
+  if (!step) return `正在应用…${OPERATION_BACKGROUND_NOTE}`;
+  if (step.action === 'baseline') return `正在为 ${step.nodeName} 发布基础配置…${OPERATION_BACKGROUND_NOTE}`;
+  if (step.action === 'core_install') return `正在为 ${step.nodeName} 安装 GOST…${OPERATION_BACKGROUND_NOTE}`;
+  return `正在下发到服务器…${OPERATION_BACKGROUND_NOTE}`;
+}
+
+// tunnelJobResult turns a finished job into the publication result, or throws
+// the error that stopped it. An unconfirmed publication reads as publishing.
+export function tunnelJobResult(job: TunnelApplyJob): PublishResult {
+  if (job.result?.publish) return job.result.publish;
+  if (job.result?.error) throw new APIError(409, job.result.error.code, job.result.error.message, job.result.error.details || {});
+  if (job.status === 'finished_with_errors') return { status: 'publishing', servers: [], gostRemovable: [] };
+  throw new Error(job.message || '应用未完成');
+}
+
+// followTunnelJob follows a job until it ends. alive() turning false (the page
+// closed) stops following; the panel continues and the result reads as
+// publishing.
+export async function followTunnelJob(job: TunnelApplyJob, progress: Progress, alive: () => boolean = () => true): Promise<PublishResult> {
+  const finished = await followOperationJob(job, current => progress(tunnelJobProgress(current)), alive);
+  if (!finished) return { status: 'publishing', servers: [], gostRemovable: [] };
+  return tunnelJobResult(finished);
+}
+
+export async function applyTunnelChanges(selection: PublishSelection, progress: Progress = () => {}, alive: () => boolean = () => true): Promise<PublishResult> {
+  progress('正在检查配置…');
+  const created = await tunnelAPI.apply(selection);
+  if (!created.job) throw new Error(planProblem(created.plan));
+  return followTunnelJob(created.job, progress, alive);
+}
+
+// activeTunnelJob answers the tunnel job still running on the panel, if any.
+export async function activeTunnelJob(): Promise<TunnelApplyJob | null> {
+  const job = await operationJobsAPI.current<TunnelApplyResult>('tunnel_apply');
+  return operationActive(job) ? job : null;
 }
 
 // applyProblem is empty when every server applied the change (or had nothing to change).

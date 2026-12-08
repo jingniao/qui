@@ -377,14 +377,16 @@
             <template v-if="listForm.hostSourceMode">
               <textarea v-model="listForm.hostListText" rows="4" class="form-input-base font-mono w-full" aria-label="服务器出站名单" placeholder="每行一条：example.com、1.1.1.0/24"></textarea>
               <div class="space-y-1">
-                <p>引用规则集</p>
-                <p>只显示仅含精确域名和 IP 的出口名单规则集</p>
+                <span class="font-medium text-neutral-600">引用规则集</span>
                 <div v-if="hostServiceSetChoices.length" class="flex max-h-32 flex-wrap gap-x-3 gap-y-1 overflow-y-auto">
                   <label v-for="set in hostServiceSetChoices" :key="set.id" class="flex items-center gap-1.5 text-ios-label">
                     <input v-model="listForm.hostServiceIds" type="checkbox" :value="set.id" />
                     {{ set.name }}
                   </label>
                 </div>
+                <p v-else-if="serviceSetsFetched">暂无可引用的规则集</p>
+                <p v-for="item in hostIgnoredEntries" :key="item.id" class="text-ios-orange">「{{ item.name }}」的 {{ item.ignored }}不生效，服务器名单只用规则集里的精确域名和 IP。要按后缀或关键词选出口，请用核心出站源 IP 的名单或节点出口名单。</p>
+                <p v-if="excludedHostSets.length">未列出：{{ excludedHostSets.map(set => set.name).join('、') }}（含外部来源，服务器名单不能引用）</p>
                 <p v-for="set in unavailableHostSets" :key="set.id" class="flex items-center gap-2">
                   {{ set.name }}（不可用）
                   <button type="button" class="ios-action-btn-secondary" @click="listForm.hostServiceIds = listForm.hostServiceIds.filter(id => id !== set.id)">移除引用</button>
@@ -455,7 +457,7 @@ import {
   MACHINE_TRAFFIC_METHODS, MACHINE_TRAFFIC_UNITS, formFromSettings, payloadFromForm, type MachineTrafficForm
 } from '../../machineTrafficModel';
 import { addressChanges, validConnectHost, candidateLabel, type NodeAddress } from '../../nodeAddress';
-import { EGRESS_MODE_OPTIONS, HOST_LIST_HINT, emptyEgressList, formatEgressListText, hostListEligible, parseEgressListText } from '../../egressListModel';
+import { EGRESS_MODE_OPTIONS, HOST_LIST_HINT, emptyEgressList, formatEgressListText, hostListEligible, hostListIgnoredEntries, parseEgressListText } from '../../egressListModel';
 import type { EgressMode } from '../../api';
 import { policyAPI, type ServiceSet } from '../../../routing/api';
 import { allPages } from '../../../../app/pagination';
@@ -545,12 +547,19 @@ let serviceSetsLoaded = false;
 const serviceSetChoices = computed(() => serviceSets.value.filter(set => set.enabled || listForm.outboundServiceIds.includes(set.id)));
 const hostServiceSetChoices = computed(() => serviceSets.value.filter(hostListEligible));
 const unavailableHostSets = computed(() => serviceSets.value.filter(set => listForm.hostServiceIds.includes(set.id) && !hostListEligible(set)));
+const excludedHostSets = computed(() => serviceSets.value.filter(set => set.enabled && !hostListEligible(set) && !listForm.hostServiceIds.includes(set.id)));
+const hostIgnoredEntries = computed(() => hostServiceSetChoices.value
+  .filter(set => listForm.hostServiceIds.includes(set.id))
+  .map(set => ({ id: set.id, name: set.name, ignored: hostListIgnoredEntries(set) }))
+  .filter(item => item.ignored));
+const serviceSetsFetched = ref(false);
 watch(() => listForm.outboundSourceMode || listForm.hostSourceMode, async mode => {
   if (!mode || serviceSetsLoaded) return;
   serviceSetsLoaded = true;
   serviceSetError.value = '';
   try {
     serviceSets.value = (await allPages(page => policyAPI.services(page, 100, 'egress_list'))).items;
+    serviceSetsFetched.value = true;
   } catch (e) {
     serviceSetsLoaded = false;
     serviceSetError.value = `读取规则集失败：${(e as Error).message}`;

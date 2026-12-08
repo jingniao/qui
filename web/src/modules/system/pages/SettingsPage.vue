@@ -1,83 +1,87 @@
 <template>
   <div class="space-y-6">
-    <PageHeader title="系统设置" parent="系统" description="查看当前平台信息并管理访问记录保留策略。" />
+    <PageHeader title="系统设置" parent="系统" description="管理平台基础、安全、访问记录、监控、订阅、备份与通知设置，并查看系统信息。" />
     <div class="ios-segmented-container inline-flex overflow-x-auto max-w-full"><button v-for="tab in tabs" :key="tab.key" @click="activeTab = tab.key" :class="['ios-segmented-item whitespace-nowrap', activeTab === tab.key ? 'active' : '']">{{ tab.label }}</button></div>
-    <!-- The panel updates itself from the web UI; only the Owner sees the card and
-         it heads the 系统信息 tab, above the read-only runtime information. -->
-    <PanelUpdatePanel v-if="isOwner && activeTab === 'info'" />
-    <section v-if="activeTab === 'base'" class="panel-card p-6 max-w-3xl space-y-5 text-sm">
-      <div class="flex justify-between items-center gap-3"><h2 class="text-base font-semibold leading-normal">平台基础设置</h2><button class="ios-btn-secondary" :disabled="baseLoading || baseSaving" @click="loadBase">刷新已保存设置</button></div>
-      <ErrorState v-if="baseError" :message="baseError" @retry="loadBase" /><LoadingSkeleton v-else-if="!baseSaved" />
-      <template v-else>
-        <label class="block">平台名称<input v-model="baseForm.platformName" maxlength="120" class="form-input-base mt-2" /></label>
-        <label class="block">系统时区<input v-model="baseForm.timezone" list="system-timezones" placeholder="例如 Asia/Shanghai" class="form-input-base mt-2" /><datalist id="system-timezones"><option value="Asia/Shanghai" /><option value="UTC" /><option value="Asia/Tokyo" /><option value="America/New_York" /><option value="Europe/London" /></datalist></label>
-        <p class="text-xs text-gray-500">时间仍以 UTC 保存，页面按所选时区显示。已发布的节点规则保留原时区；后续规则和配置生成读取新设置。正在编辑的当地时间请按新时区重新核对。</p>
-        <div class="flex flex-wrap justify-between items-center gap-3"><span class="text-xs text-gray-500">{{ baseSaved.revision ? `版本 ${baseSaved.revision} · ${baseSaved.updatedBy} · ${formatTime(baseSaved.updatedAt)}` : '首次初始化的设置' }}</span><button class="ios-btn-primary" :disabled="baseLoading || baseSaving" @click="confirmBase">{{ baseSaving ? '保存中…' : '保存基础设置' }}</button></div>
-      </template>
-    </section>
-    <section v-else-if="activeTab === 'accessLog'" class="panel-card p-6 max-w-3xl space-y-5">
-      <div class="flex flex-wrap justify-between items-center gap-3"><h2 class="text-base font-semibold leading-normal">访问记录保留</h2><button class="ios-btn-secondary" :disabled="loading || saving" @click="load">刷新已保存策略</button></div>
-      <ErrorState v-if="error" :message="error" @retry="load" /><LoadingSkeleton v-else-if="!saved" />
-      <template v-else>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm"><label>允许访问记录（天）<input v-model.number="form.allowedDays" type="number" min="1" max="3650" step="1" class="form-input-base mt-2" /></label><label>阻断记录（天）<input v-model.number="form.blockedDays" type="number" min="1" max="3650" step="1" class="form-input-base mt-2" /></label><label>小时流量及账户明细（天）<input v-model.number="form.hourlyDays" type="number" min="1" max="3650" step="1" class="form-input-base mt-2" /></label></div>
-        <p class="text-xs text-gray-500 leading-relaxed">可设置 1～3650 天。缩短保留时间后，超期记录将在后台清理；删除后不能通过再次延长时间找回。迟到上报按当前策略处理。日流量长期保留。</p>
-        <p class="text-xs text-gray-500">系统只记录域名或目标 IP 等访问元数据，不记录网页正文和完整网址。</p>
-        <div class="flex flex-wrap justify-between items-center gap-3 text-sm"><span class="text-gray-500">{{ saved.revision ? `策略版本 ${saved.revision} · ${saved.updatedBy} · ${formatTime(saved.updatedAt)}` : '当前使用默认策略' }}</span><button class="ios-btn-primary" :disabled="loading || saving" @click="confirmSave">{{ saving ? '保存中…' : '保存访问记录策略' }}</button></div>
-      </template>
-    </section>
-    <LatencyTargetsPanel v-else-if="activeTab === 'latency'" />
-    <BackupSchedulePanel v-else-if="activeTab === 'backup'" />
-    <NotificationSettings v-else-if="isOwner && activeTab === 'notifications'" />
-    <RuntimeSettingsPanel v-else :key="activeTab" :kind="runtimeTab" />
+    <!-- Two columns on wide screens: short forms sit side by side, tables and
+         lists span both columns, and a card that is alone in its tab spans both. -->
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start xl:[&>*:only-child]:col-span-2">
+      <!-- The panel updates itself from the web UI; only the Owner sees the card and
+           it heads the 系统信息 tab, above the read-only runtime information. -->
+      <PanelUpdatePanel v-if="isOwner && activeTab === 'info'" />
+      <section v-if="activeTab === 'base'" class="panel-card p-6 space-y-5 text-sm">
+        <div class="flex justify-between items-center gap-3"><h2 class="text-base font-semibold leading-normal">平台基础设置</h2><button class="ios-btn-secondary" :disabled="baseLoading || baseSaving" @click="loadBase">刷新已保存设置</button></div>
+        <ErrorState v-if="baseError" :message="baseError" @retry="loadBase" /><LoadingSkeleton v-else-if="!baseSaved" />
+        <template v-else>
+          <label class="block">平台名称<input v-model="baseForm.platformName" maxlength="120" class="form-input-base mt-2" /></label>
+          <label class="block">系统时区<input v-model="baseForm.timezone" list="system-timezones" placeholder="例如 Asia/Shanghai" class="form-input-base mt-2" /><datalist id="system-timezones"><option value="Asia/Shanghai" /><option value="UTC" /><option value="Asia/Tokyo" /><option value="America/New_York" /><option value="Europe/London" /></datalist></label>
+          <p class="text-xs text-gray-500">时间仍以 UTC 保存，页面按所选时区显示。已发布的节点规则保留原时区；后续规则和配置生成读取新设置。正在编辑的当地时间请按新时区重新核对。</p>
+          <div class="flex flex-wrap justify-between items-center gap-3"><span class="text-xs text-gray-500">{{ baseSaved.revision ? `版本 ${baseSaved.revision} · ${baseSaved.updatedBy} · ${formatTime(baseSaved.updatedAt)}` : '首次初始化的设置' }}</span><button class="ios-btn-primary" :disabled="baseLoading || baseSaving" @click="confirmBase">{{ baseSaving ? '保存中…' : '保存基础设置' }}</button></div>
+        </template>
+      </section>
+      <section v-else-if="activeTab === 'accessLog'" class="panel-card p-6 space-y-5 text-sm xl:col-span-2">
+        <div class="flex flex-wrap justify-between items-center gap-3"><h2 class="text-base font-semibold leading-normal">访问记录保留</h2><button class="ios-btn-secondary" :disabled="loading || saving" @click="load">刷新已保存策略</button></div>
+        <ErrorState v-if="error" :message="error" @retry="load" /><LoadingSkeleton v-else-if="!saved" />
+        <template v-else>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm"><label>允许访问记录（天）<input v-model.number="form.allowedDays" type="number" min="1" max="3650" step="1" class="form-input-base mt-2" /></label><label>阻断记录（天）<input v-model.number="form.blockedDays" type="number" min="1" max="3650" step="1" class="form-input-base mt-2" /></label><label>小时流量及账户明细（天）<input v-model.number="form.hourlyDays" type="number" min="1" max="3650" step="1" class="form-input-base mt-2" /></label></div>
+          <p class="text-xs text-gray-500 leading-relaxed">可设置 1～3650 天。缩短保留时间后，超期记录将在后台清理；删除后不能通过再次延长时间找回。迟到上报按当前策略处理。日流量长期保留。</p>
+          <p class="text-xs text-gray-500">系统只记录域名或目标 IP 等访问元数据，不记录网页正文和完整网址。</p>
+          <div class="flex flex-wrap justify-between items-center gap-3 text-sm"><span class="text-gray-500">{{ saved.revision ? `策略版本 ${saved.revision} · ${saved.updatedBy} · ${formatTime(saved.updatedAt)}` : '当前使用默认策略' }}</span><button class="ios-btn-primary" :disabled="loading || saving" @click="confirmSave">{{ saving ? '保存中…' : '保存访问记录策略' }}</button></div>
+        </template>
+      </section>
+      <LatencyTargetsPanel v-else-if="activeTab === 'latency'" />
+      <BackupSchedulePanel v-else-if="activeTab === 'backup'" />
+      <NotificationSettings v-else-if="isOwner && activeTab === 'notifications'" />
+      <RuntimeSettingsPanel v-else :key="activeTab" :kind="runtimeTab" />
+      <AdminEntryPanel v-if="isOwner && activeTab === 'security'" />
+      <section v-if="isOwner && activeTab === 'base'" class="panel-card p-6 space-y-5 text-sm xl:row-span-2">
+        <div class="flex flex-wrap justify-between items-center gap-3"><h2 class="text-base font-semibold leading-normal">节点安装连接地址</h2><button class="ios-btn-secondary" :disabled="endpointLoading || endpointSaving" @click="loadEndpoint">刷新已保存地址</button></div>
+        <ErrorState v-if="endpointError" :message="endpointError" @retry="loadEndpoint" /><LoadingSkeleton v-else-if="!endpointSaved" />
+        <template v-else>
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <label>面板地址<input v-model.trim="endpointForm.host" maxlength="253" placeholder="panel.example.com 或 203.0.113.10" class="form-input-base mt-2" /></label>
+            <label>面板 Web 端口<input v-model.number="endpointForm.httpPort" type="number" min="1" max="65535" placeholder="22550" class="form-input-base mt-2" /></label>
+            <label>Agent gRPC 地址<input v-model.trim="endpointForm.grpcHost" maxlength="253" placeholder="留空表示与面板地址相同" class="form-input-base mt-2" /></label>
+            <label>Agent gRPC 端口<input v-model.number="endpointForm.grpcPort" type="number" min="1" max="65535" placeholder="留空表示用面板实际监听端口" class="form-input-base mt-2" /></label>
+          </div>
+          <p class="text-xs text-gray-500 leading-relaxed">节点安装 Agent 时用面板地址和面板 Web（HTTPS）端口下载面板证书并登记；Agent 随后用 Agent gRPC 地址和端口建立 mTLS 连接。地址填节点能访问到的公网域名或 IPv4（不含协议和端口）。</p>
+          <p class="text-xs text-gray-500">Agent gRPC 地址留空表示与面板地址相同；端口留空表示用面板实际监听端口。只有面板 Web 位于 CDN 或反向代理后面、gRPC 单独暴露时才需要另填 gRPC 地址；该地址必须被面板证书覆盖，且不能经过终止 TLS 的代理。</p>
+          <p class="text-xs text-gray-500">面板地址留空则使用当前浏览器访问面板的地址。修改只影响之后生成的安装命令，不改动已有节点。</p>
+          <p v-if="endpointFormError" role="alert" class="text-sm text-ios-red">{{ endpointFormError }}</p>
+          <div class="flex flex-wrap justify-between items-center gap-3">
+            <span class="text-xs text-gray-500">{{ endpointSaved.revision ? `地址版本 ${endpointSaved.revision} · ${endpointSaved.updatedBy} · ${formatTime(endpointSaved.updatedAt)}` : '当前未设置，安装命令使用浏览器地址' }}</span>
+            <button class="ios-btn-primary" :disabled="endpointSaving" @click="saveEndpoint">{{ endpointSaving ? '保存中…' : '保存安装连接地址' }}</button>
+          </div>
+        </template>
+      </section>
+      <section v-if="isOwner && activeTab === 'base'" class="panel-card p-6 space-y-5 text-sm">
+        <div class="flex flex-wrap justify-between items-center gap-3">
+          <h2 class="text-base font-semibold leading-normal">服务器调优推荐自动应用</h2>
+          <button class="ios-btn-secondary" :disabled="tuningAutoApplyLoading || tuningAutoApplySaving" @click="loadTuningAutoApply">刷新</button>
+        </div>
+        <ErrorState v-if="tuningAutoApplyError" :message="tuningAutoApplyError" @retry="loadTuningAutoApply" />
+        <LoadingSkeleton v-else-if="tuningAutoApplyRevision === null" />
+        <template v-else>
+          <label class="flex items-center justify-between gap-4 cursor-pointer">
+            <div>
+              <span class="font-medium text-ios-label block">新服务器上线后自动应用调优推荐</span>
+              <span class="text-xs text-gray-500 block mt-0.5">开启后，新节点首次上报硬件与内核能力时，将根据白名单规则自动生成并下发调优配置。已有自定义调优配置的服务器不受影响。</span>
+            </div>
+            <input type="checkbox" v-model="tuningAutoApplyEnabled" :disabled="tuningAutoApplySaving" class="h-4 w-4 rounded border-gray-300 text-ios-blue focus:ring-ios-blue shrink-0" @change="saveTuningAutoApply" />
+          </label>
+          <p class="text-xs text-gray-500">设置版本：{{ tuningAutoApplyRevision }}</p>
+        </template>
+      </section>
+      <RealityPresetsPanel v-if="isOwner && activeTab === 'base'" class="xl:col-span-2" />
+      <CertificatesPanel v-if="isOwner && activeTab === 'base'" class="xl:col-span-2" />
+      <RetentionJobPanel v-if="isOwner && activeTab === 'accessLog'" />
+      <StorageObservationPanel v-if="isOwner && activeTab === 'accessLog'" />
+    </div>
     <!-- CC BY 4.0 attribution for the offline IP-to-country table behind server flags. -->
-    <p v-if="activeTab === 'info'" class="max-w-3xl text-xs text-ios-secondary">
+    <p v-if="activeTab === 'info'" class="text-xs text-ios-secondary">
       服务器国旗按公网 IP 在面板本地识别，不向外部服务发送地址。IP Geolocation by
       <a href="https://db-ip.com" target="_blank" rel="noopener noreferrer" class="text-ios-blue hover:underline">DB-IP</a>（CC BY 4.0）。
     </p>
-    <AdminEntryPanel v-if="isOwner && activeTab === 'security'" />
-    <RealityPresetsPanel v-if="isOwner && activeTab === 'base'" />
-    <section v-if="isOwner && activeTab === 'base'" class="panel-card p-6 max-w-3xl space-y-5 text-sm">
-      <div class="flex flex-wrap justify-between items-center gap-3"><h2 class="text-base font-semibold leading-normal">节点安装连接地址</h2><button class="ios-btn-secondary" :disabled="endpointLoading || endpointSaving" @click="loadEndpoint">刷新已保存地址</button></div>
-      <ErrorState v-if="endpointError" :message="endpointError" @retry="loadEndpoint" /><LoadingSkeleton v-else-if="!endpointSaved" />
-      <template v-else>
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <label>面板地址<input v-model.trim="endpointForm.host" maxlength="253" placeholder="panel.example.com 或 203.0.113.10" class="form-input-base mt-2" /></label>
-          <label>面板 Web 端口<input v-model.number="endpointForm.httpPort" type="number" min="1" max="65535" placeholder="22550" class="form-input-base mt-2" /></label>
-          <label>Agent gRPC 地址<input v-model.trim="endpointForm.grpcHost" maxlength="253" placeholder="留空表示与面板地址相同" class="form-input-base mt-2" /></label>
-          <label>Agent gRPC 端口<input v-model.number="endpointForm.grpcPort" type="number" min="1" max="65535" placeholder="留空表示用面板实际监听端口" class="form-input-base mt-2" /></label>
-        </div>
-        <p class="text-xs text-gray-500 leading-relaxed">节点安装 Agent 时用面板地址和面板 Web（HTTPS）端口下载面板证书并登记；Agent 随后用 Agent gRPC 地址和端口建立 mTLS 连接。地址填节点能访问到的公网域名或 IPv4（不含协议和端口）。</p>
-        <p class="text-xs text-gray-500">Agent gRPC 地址留空表示与面板地址相同；端口留空表示用面板实际监听端口。只有面板 Web 位于 CDN 或反向代理后面、gRPC 单独暴露时才需要另填 gRPC 地址；该地址必须被面板证书覆盖，且不能经过终止 TLS 的代理。</p>
-        <p class="text-xs text-gray-500">面板地址留空则使用当前浏览器访问面板的地址。修改只影响之后生成的安装命令，不改动已有节点。</p>
-        <p v-if="endpointFormError" role="alert" class="text-sm text-ios-red">{{ endpointFormError }}</p>
-        <div class="flex flex-wrap justify-between items-center gap-3">
-          <span class="text-xs text-gray-500">{{ endpointSaved.revision ? `地址版本 ${endpointSaved.revision} · ${endpointSaved.updatedBy} · ${formatTime(endpointSaved.updatedAt)}` : '当前未设置，安装命令使用浏览器地址' }}</span>
-          <button class="ios-btn-primary" :disabled="endpointSaving" @click="saveEndpoint">{{ endpointSaving ? '保存中…' : '保存安装连接地址' }}</button>
-        </div>
-      </template>
-    </section>
-    <section v-if="isOwner && activeTab === 'base'" class="panel-card p-6 max-w-3xl space-y-5 text-sm">
-      <div class="flex flex-wrap justify-between items-center gap-3">
-        <h2 class="text-base font-semibold leading-normal">服务器调优推荐自动应用</h2>
-        <button class="ios-btn-secondary" :disabled="tuningAutoApplyLoading || tuningAutoApplySaving" @click="loadTuningAutoApply">刷新</button>
-      </div>
-      <ErrorState v-if="tuningAutoApplyError" :message="tuningAutoApplyError" @retry="loadTuningAutoApply" />
-      <LoadingSkeleton v-else-if="tuningAutoApplyRevision === null" />
-      <template v-else>
-        <label class="flex items-center justify-between gap-4 cursor-pointer">
-          <div>
-            <span class="font-medium text-ios-label block">新服务器上线后自动应用调优推荐</span>
-            <span class="text-xs text-gray-500 block mt-0.5">开启后，新节点首次上报硬件与内核能力时，将根据白名单规则自动生成并下发调优配置。已有自定义调优配置的服务器不受影响。</span>
-          </div>
-          <input type="checkbox" v-model="tuningAutoApplyEnabled" :disabled="tuningAutoApplySaving" class="h-4 w-4 rounded border-gray-300 text-ios-blue focus:ring-ios-blue shrink-0" @change="saveTuningAutoApply" />
-        </label>
-        <p class="text-xs text-gray-500">设置版本：{{ tuningAutoApplyRevision }}</p>
-      </template>
-    </section>
-    <CertificatesPanel v-if="isOwner && activeTab === 'base'" />
     <ConfirmDialog v-model="baseConfirmation" title="确认修改平台基础设置" :message="`平台名称：${baseConfirm.platformName}，系统时区：${baseConfirm.timezone}。`" warning-details="时区变化会影响页面时间与后续配置。已发布规则仍按原时区执行。" confirm-text="确认保存" :is-danger="false" @confirm="saveBase" />
-    <RetentionJobPanel v-if="isOwner && activeTab === 'accessLog'" />
-    <StorageObservationPanel v-if="isOwner && activeTab === 'accessLog'" />
     <ConfirmDialog v-model="confirmation" title="确认修改访问记录保留策略" :message="`允许记录保留 ${retentionConfirm.allowedDays} 天，阻断记录 ${retentionConfirm.blockedDays} 天，小时流量和账户明细 ${retentionConfirm.hourlyDays} 天。`" warning-details="缩短时间会清理超期记录。日流量仍长期保留。" confirm-text="确认保存" :is-danger="isShortening" @confirm="save" />
   </div>
 </template>

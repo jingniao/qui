@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-6">
     <!-- 1. Notification Rules Section -->
-    <section class="panel-card p-6 max-w-4xl space-y-5">
+    <section class="panel-card p-6 space-y-5">
       <div class="flex flex-wrap justify-between items-center gap-3">
         <div>
           <h2 class="text-base font-semibold leading-normal">通知规则</h2>
@@ -103,7 +103,7 @@
     </section>
 
     <!-- 2. Notification Channels Section -->
-    <section class="panel-card p-6 max-w-4xl space-y-5">
+    <section class="panel-card p-6 space-y-5">
       <div class="flex flex-wrap justify-between items-center gap-3">
         <div>
           <h2 class="text-base font-semibold leading-normal">通知渠道</h2>

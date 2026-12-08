@@ -20,6 +20,8 @@
           <span v-if="card.footerKey" class="tabular-nums">{{ metricRangeLabel(points, card.footerKey) }}</span>
         </p>
       </section>
+      <!-- Extra cards in the same grid, after the metric cards. -->
+      <slot />
     </div>
   </div>
 </template>

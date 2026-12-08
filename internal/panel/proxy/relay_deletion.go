@@ -38,7 +38,7 @@ func (s *Service) relayDeletionGuards(ctx context.Context) ([]canvasRemovalRow, 
 }
 
 func (s *Service) prepareRelayDeletion(ctx context.Context, inboundID, nodeID string) (relayDeletionPlan, error) {
-	p := relayDeletionPlan{preview: node.DeletionImpact{Schemes: []node.DeletionItem{}, Tunnels: []node.DeletionItem{}, Rules: []node.DeletionItem{}, Inbounds: []node.DeletionInbound{}, Blockers: []node.Blocker{}}, removed: map[string]bool{}, schemes: map[string]CanvasRemovePlan{}, rules: map[string]bool{}, tunnels: map[string]bool{}, canvasTunnels: map[string]bool{}, objects: map[string]CanvasRemoveObject{}, nodes: map[string]bool{}}
+	p := relayDeletionPlan{preview: node.EmptyDeletionImpact(), removed: map[string]bool{}, schemes: map[string]CanvasRemovePlan{}, rules: map[string]bool{}, tunnels: map[string]bool{}, canvasTunnels: map[string]bool{}, objects: map[string]CanvasRemoveObject{}, nodes: map[string]bool{}}
 	var err error
 	p.guards, err = s.relayDeletionGuards(ctx)
 	if err != nil {
@@ -242,7 +242,7 @@ func (s *Service) prepareRelayDeletion(ctx context.Context, inboundID, nodeID st
 	batches := map[string]bool{}
 	for _, nid := range sortedDeletionKeys(p.nodes) {
 		rows, e := db.QueryContext(ctx, `SELECT DISTINCT b.id,b.name FROM deployment_batches b WHERE
- (b.status IN ('deploying','rolling_back','rollback_failed') AND EXISTS(SELECT 1 FROM deployment_batch_items i WHERE i.batch_id=b.id AND i.node_id=?1))
+ (b.status IN ('deploying','rolling_back') AND EXISTS(SELECT 1 FROM deployment_batch_items i WHERE i.batch_id=b.id AND i.node_id=?1))
  OR (b.tunnel_finalized=0 AND EXISTS(SELECT 1 FROM json_each(b.tunnel_publication_json,'$.nodes') n WHERE n.value=?1)) ORDER BY b.id`, nid)
 		if e != nil {
 			return p, e
@@ -281,6 +281,11 @@ func (s *Service) applyRelayDeletion(ctx context.Context, tx *sql.Tx, p relayDel
 	if err := checkCanvasRemovalRows(ctx, tx, p.guards); err != nil {
 		return err
 	}
+	return s.applyRelayDeletionChecked(ctx, tx, p)
+}
+
+// applyRelayDeletionChecked deletes the plan after its guards were checked.
+func (s *Service) applyRelayDeletionChecked(ctx context.Context, tx *sql.Tx, p relayDeletionPlan) error {
 	exec := func(query, id string) error { _, err := tx.ExecContext(ctx, query, id); return err }
 	for _, id := range sortedDeletionKeys(p.schemes) {
 		if err := exec("DELETE FROM canvas_schemes WHERE id=?", id); err != nil {
@@ -414,8 +419,24 @@ func (s *Service) PrepareNodeDeletion(ctx context.Context, id string) (node.Dele
 	if err != nil {
 		return node.DeletionCascade{}, err
 	}
+	references, err := s.planNodeReferences(ctx, id, p)
+	if err != nil {
+		return node.DeletionCascade{}, err
+	}
 	// Node blocker kinds use public names; A1 uses chain/group internally.
 	removed := map[string]bool{}
+	references.removedKeys(removed)
+	// What the reference plan removes or rewrites no longer blocks. Other
+	// servers still running a route through this server's egress get the
+	// rewritten configuration with their next publication.
+	blockers := []node.Blocker{}
+	for _, blocker := range p.preview.Blockers {
+		if blocker.Kind != "server_egress_published" && !removed[blocker.Kind+":"+blocker.ID] {
+			blockers = append(blockers, blocker)
+		}
+	}
+	p.preview.Blockers = blockers
+	references.preview(&p.preview)
 	for key, v := range p.removed {
 		removed[key] = v
 	}
@@ -427,7 +448,15 @@ func (s *Service) PrepareNodeDeletion(ctx context.Context, id string) (node.Dele
 			removed["outbound_target:"+o.ID] = true
 		}
 	}
-	return node.DeletionCascade{Preview: p.preview, Removed: removed, Apply: func(ctx context.Context, tx *sql.Tx) error { return s.applyRelayDeletion(ctx, tx, p) }, AfterCommit: func(ctx context.Context) ([]node.CleanupPendingNode, error) {
+	return node.DeletionCascade{Preview: p.preview, Removed: removed, Apply: func(ctx context.Context, tx *sql.Tx) error {
+		if err := checkCanvasRemovalRows(ctx, tx, p.guards); err != nil {
+			return err
+		}
+		if err := references.apply(ctx, tx); err != nil {
+			return err
+		}
+		return s.applyRelayDeletionChecked(ctx, tx, p)
+	}, AfterCommit: func(ctx context.Context) ([]node.CleanupPendingNode, error) {
 		s.Repository.notifyDraft()
 		items, err := s.deletionPendingNodes(ctx, p)
 		out := []node.CleanupPendingNode{}

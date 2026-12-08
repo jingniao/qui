@@ -338,7 +338,7 @@ systemctl start proxy-panel.service
 
 删除为**逻辑删除**（保历史流量/访问，立即吊销证书并退出分组/订阅，不可再启用；空白未登记节点直接“取消登记”移除）：
 
-1. 查「删除」预览（`GET /api/v1/nodes/{id}/deletion-preview`），先解除 `blockers`（手工出站/出口组/代理链/策略/未收尾 `deployment_batch`，否则返 409 `node_delete_blocked`）。
+1. 查「删除」预览（`GET /api/v1/nodes/{id}/deletion-preview`）。依赖这台的出站、出口组、代理链、分流规则与服务器出站组会被删除或修改（规则见[项目说明书](project-spec.md)「删除与连带清理」），预览逐项列出。只有仍在下发或回滚的发布批次、未收尾的隧道发布会阻止删除（409 `node_delete_blocked`），可在对话框选「发布结束后删除」。删除后被修改的服务器显示待发布，需要发布一次。
 2. 如需保离线节点未传数据，先复连补传 `/var/lib/proxy-agent/spool`；在节点停服或卸载 Agent（主机失联可直接删）。
 3. 确认删除后按第 21.1 节核对关联节点「待清理」标签。重新接入同机须按第 5 节建新节点并更新引用。
 

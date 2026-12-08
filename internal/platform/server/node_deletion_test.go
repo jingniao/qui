@@ -36,8 +36,19 @@ func TestNodeDeletionPermissionsPreviewAndBlockers(t *testing.T) {
 	owner := budgetOwner(t, app)
 	ctx := context.Background()
 	nodeID := enrolledTestNode(t, app, "Delete me")
-	if _, err := app.Database.ExecContext(ctx, "INSERT INTO outbounds(id,name,node_id,protocol,address,port,enabled,credential_id,encrypted_settings,support_tcp,support_udp,failure_policy,backup_outbound_id,created_at) VALUES('o1','手工出站',?,'direct','',0,1,'',x'00',1,1,'Block','','x')", nodeID); err != nil {
-		t.Fatal(err)
+	// A batch still deploying is what a server deletion waits for.
+	for _, query := range []string{
+		"INSERT INTO config_revisions(id,author,summary,status,created_at,encrypted_state) VALUES(1,'a','s','pending','x',x'00')",
+		"INSERT INTO deployment_batches(id,chain_id,name,author,status,created_at) VALUES('b1','c','进行中的批次','owner','deploying','x')",
+		"INSERT INTO deployment_batch_items(batch_id,position,node_id,revision,status) VALUES('b1',0,?,1,'pending')",
+	} {
+		args := []any{}
+		if strings.Contains(query, "?") {
+			args = append(args, nodeID)
+		}
+		if _, err := app.Database.ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if response := owner.call("POST", "/api/v1/admins", map[string]any{"username": "node_viewer", "password": "viewer-test-password", "role": "Viewer"}); response.Code != 201 {
 		t.Fatal(response.Code)
@@ -68,7 +79,7 @@ func TestNodeDeletionPermissionsPreviewAndBlockers(t *testing.T) {
 		Mode     string         `json:"mode"`
 		Blockers []node.Blocker `json:"blockers"`
 	}
-	if preview.Code != 200 || json.Unmarshal(preview.Body.Bytes(), &view) != nil || view.Mode != "delete" || len(view.Blockers) != 1 || view.Blockers[0].Kind != "outbound" || view.Blockers[0].Name != "手工出站" {
+	if preview.Code != 200 || json.Unmarshal(preview.Body.Bytes(), &view) != nil || view.Mode != "delete" || len(view.Blockers) != 1 || view.Blockers[0].Kind != "deployment_batch" || view.Blockers[0].Name != "进行中的批次" {
 		t.Fatalf("preview: %d %s", preview.Code, preview.Body.String())
 	}
 	blocked := owner.call("DELETE", "/api/v1/nodes/"+nodeID, nil)
@@ -79,7 +90,7 @@ func TestNodeDeletionPermissionsPreviewAndBlockers(t *testing.T) {
 			Blockers []node.Blocker `json:"blockers"`
 		} `json:"error"`
 	}
-	if blocked.Code != 409 || json.Unmarshal(blocked.Body.Bytes(), &failure) != nil || failure.Error.Code != "node_delete_blocked" || len(failure.Error.Blockers) != 1 || failure.Error.Blockers[0].Kind != "outbound" || failure.Error.Message == "" {
+	if blocked.Code != 409 || json.Unmarshal(blocked.Body.Bytes(), &failure) != nil || failure.Error.Code != "node_delete_blocked" || len(failure.Error.Blockers) != 1 || failure.Error.Blockers[0].Kind != "deployment_batch" || failure.Error.Message == "" {
 		t.Fatalf("blocked delete: %d %s", blocked.Code, blocked.Body.String())
 	}
 	var deleted int

@@ -359,9 +359,13 @@ func (r *Repository) advanceBatch(ctx context.Context, tx *sql.Tx, revision int6
 	}
 	return nil
 }
+
+// queueRollback reverts the last successful item. A deleted server is skipped:
+// it runs nothing the panel tracks, and a server can be deleted while a batch
+// it took part in is waiting for a manual rollback.
 func (r *Repository) queueRollback(ctx context.Context, tx *sql.Tx, batchID string) error {
 	var item BatchItem
-	err := tx.QueryRowContext(ctx, "SELECT position,node_id,revision,previous_revision FROM deployment_batch_items WHERE batch_id=? AND status='success' ORDER BY position DESC LIMIT 1", batchID).Scan(&item.Position, &item.NodeID, &item.Revision, &item.PreviousRevision)
+	err := tx.QueryRowContext(ctx, "SELECT i.position,i.node_id,i.revision,i.previous_revision FROM deployment_batch_items i JOIN nodes n ON n.id=i.node_id WHERE i.batch_id=? AND i.status='success' AND n.deleted_at IS NULL ORDER BY i.position DESC LIMIT 1", batchID).Scan(&item.Position, &item.NodeID, &item.Revision, &item.PreviousRevision)
 	if errors.Is(err, sql.ErrNoRows) {
 		_, err = tx.ExecContext(ctx, "UPDATE deployment_batches SET status='rolled_back' WHERE id=?", batchID)
 		return err
@@ -424,6 +428,13 @@ func (r *Repository) RollbackBatch(ctx context.Context, batchID string) error {
 		return errors.New("batch cannot be rolled back")
 	}
 	for _, item := range batch.Items {
+		var deleted bool
+		if err := tx.QueryRowContext(ctx, "SELECT deleted_at IS NOT NULL FROM nodes WHERE id=?", item.NodeID).Scan(&deleted); err != nil {
+			return err
+		}
+		if deleted {
+			continue
+		}
 		if err := nodeAvailable(ctx, tx, item.NodeID, batchID); err != nil {
 			return err
 		}

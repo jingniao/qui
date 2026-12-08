@@ -7,7 +7,9 @@ import (
 	"testing"
 )
 
-func TestNodeDeletionManualInboundReferenceReturnsBlocker(t *testing.T) {
+// A manual relay to a deleted server's inbound is removed with the server
+// (Owner decision 2026-12-08).
+func TestNodeDeletionRemovesManualRelayToItsInbound(t *testing.T) {
 	p := newCanvasPanel(t)
 	out, err := p.service.SaveOutbound(p.ctx, "", OutboundInput{Name: "manual relay", NodeID: p.nodeA, Protocol: "socks5", Enabled: true, TargetInboundID: p.inbound.ID, SupportTCP: true, SupportUDP: true})
 	if err != nil {
@@ -15,22 +17,21 @@ func TestNodeDeletionManualInboundReferenceReturnsBlocker(t *testing.T) {
 	}
 	nodes := p.service.Nodes.(*node.Repository)
 	nodes.RelayDeletion = p.service
-	_, err = nodes.DeleteWithResult(p.ctx, p.inbound.NodeID, nil, nil, "owner", "ip")
-	var blocked *node.BlockedError
-	if !errors.As(err, &blocked) {
-		t.Fatalf("want structured node blocker; got %v", err)
-	}
-	found := false
-	for _, b := range blocked.Items {
-		if b.ID == out.ID {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("missing outbound: %+v", blocked)
-	}
-	if _, err = p.service.Repository.Inbound(p.ctx, p.inbound.ID, false); err != nil {
+	preview, err := nodes.Preview(p.ctx, p.inbound.NodeID)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if len(preview.Blockers) != 0 || len(preview.Outbounds) != 1 || preview.Outbounds[0].ID != out.ID {
+		t.Fatalf("preview %+v", preview.DeletionImpact)
+	}
+	if _, err = nodes.DeleteWithResult(p.ctx, p.inbound.NodeID, nil, nil, "owner", "ip"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = p.service.Repository.Outbound(p.ctx, out.ID, false); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("manual relay survived: %v", err)
+	}
+	if _, err = p.service.Repository.Inbound(p.ctx, p.inbound.ID, false); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("inbound survived: %v", err)
 	}
 }
 

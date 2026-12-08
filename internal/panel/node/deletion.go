@@ -51,12 +51,30 @@ type DeletionInbound struct {
 	NodeName string `json:"nodeName"`
 }
 
+// DeletionChange is a configuration object a server deletion rewrites instead
+// of removing, such as a policy that loses one server from its scope.
+type DeletionChange struct {
+	Kind   string `json:"kind"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Change string `json:"change"`
+}
+
+// DeletionImpact lists what a deletion removes and rewrites. Outbounds,
+// outbound groups, proxy chains, policies and server egress groups are only
+// filled for a server deletion: they lose their purpose with the server.
 type DeletionImpact struct {
-	Schemes  []DeletionItem    `json:"schemes"`
-	Tunnels  []DeletionItem    `json:"tunnels"`
-	Rules    []DeletionItem    `json:"rules"`
-	Inbounds []DeletionInbound `json:"inbounds"`
-	Blockers []Blocker         `json:"blockers"`
+	Schemes            []DeletionItem    `json:"schemes"`
+	Tunnels            []DeletionItem    `json:"tunnels"`
+	Rules              []DeletionItem    `json:"rules"`
+	Inbounds           []DeletionInbound `json:"inbounds"`
+	Outbounds          []DeletionInbound `json:"outbounds"`
+	OutboundGroups     []DeletionInbound `json:"outboundGroups"`
+	ProxyChains        []DeletionItem    `json:"proxyChains"`
+	Policies           []DeletionItem    `json:"policies"`
+	ServerEgressGroups []DeletionItem    `json:"serverEgressGroups"`
+	Changes            []DeletionChange  `json:"changes"`
+	Blockers           []Blocker         `json:"blockers"`
 }
 
 type CleanupPendingNode struct {
@@ -91,8 +109,9 @@ type DeletionPreview struct {
 	Online        bool     `json:"online"`
 }
 
-func emptyDeletionImpact() DeletionImpact {
-	return DeletionImpact{Schemes: []DeletionItem{}, Tunnels: []DeletionItem{}, Rules: []DeletionItem{}, Inbounds: []DeletionInbound{}, Blockers: []Blocker{}}
+// EmptyDeletionImpact answers an impact whose lists encode as empty JSON arrays.
+func EmptyDeletionImpact() DeletionImpact {
+	return DeletionImpact{Schemes: []DeletionItem{}, Tunnels: []DeletionItem{}, Rules: []DeletionItem{}, Inbounds: []DeletionInbound{}, Outbounds: []DeletionInbound{}, OutboundGroups: []DeletionInbound{}, ProxyChains: []DeletionItem{}, Policies: []DeletionItem{}, ServerEgressGroups: []DeletionItem{}, Changes: []DeletionChange{}, Blockers: []Blocker{}}
 }
 
 type rowQuery interface {
@@ -101,8 +120,11 @@ type rowQuery interface {
 }
 
 // nodeBlockers lists the configuration that still references the node plus the
-// multi-node batches that are in flight. Batches are never closed by a deletion,
-// so they must be finished or rolled back first.
+// multi-node batches that are in flight. The server deletion cascade
+// (RelayDeletion) removes or rewrites the configuration; a batch that is still
+// deploying or rolling back must end first. A batch whose rollback failed is
+// history and does not block (Owner decision 2026-12-08); its later manual
+// rollback skips deleted servers.
 func nodeBlockers(ctx context.Context, q rowQuery, id string) ([]Blocker, error) {
 	items := []Blocker{}
 	for _, item := range []struct {
@@ -120,7 +142,7 @@ func nodeBlockers(ctx context.Context, q rowQuery, id string) ([]Blocker, error)
 			AND json_extract(action_json,'$.target_id')=? ORDER BY id`, []any{id}},
 		{"server_egress_group", `SELECT id,name FROM server_egress_groups WHERE EXISTS
 			(SELECT 1 FROM json_each(server_ids_json) WHERE value=?) ORDER BY id`, []any{id}},
-		{"deployment_batch", "SELECT DISTINCT b.id,b.name FROM deployment_batches b JOIN deployment_batch_items i ON i.batch_id=b.id WHERE i.node_id=? AND b.status IN ('deploying','rolling_back','rollback_failed') ORDER BY b.id", []any{id}},
+		{"deployment_batch", "SELECT DISTINCT b.id,b.name FROM deployment_batches b JOIN deployment_batch_items i ON i.batch_id=b.id WHERE i.node_id=? AND b.status IN ('deploying','rolling_back') ORDER BY b.id", []any{id}},
 	} {
 		rows, err := q.QueryContext(ctx, item.Query, item.Args...)
 		if err != nil {
@@ -262,7 +284,7 @@ func (r *Repository) Preview(ctx context.Context, id string) (DeletionPreview, e
 	if err != nil {
 		return DeletionPreview{}, err
 	}
-	preview := DeletionPreview{DeletionImpact: emptyDeletionImpact(), Mode: "delete", Groups: []string{}, LastHeartbeat: n.LastHeartbeat, Online: ConnectionAlive(n.Status, n.LastHeartbeat, time.Now(), n.Liveness)}
+	preview := DeletionPreview{DeletionImpact: EmptyDeletionImpact(), Mode: "delete", Groups: []string{}, LastHeartbeat: n.LastHeartbeat, Online: ConnectionAlive(n.Status, n.LastHeartbeat, time.Now(), n.Liveness)}
 	if n.DeletedAt != "" {
 		preview.Mode = "deleted"
 		return preview, nil

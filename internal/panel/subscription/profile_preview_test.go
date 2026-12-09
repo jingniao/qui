@@ -90,7 +90,8 @@ func TestProfilePreview(t *testing.T) {
 	if err := yaml.Unmarshal([]byte(draft.Body), &document); err != nil {
 		t.Fatal(err)
 	}
-	if len(document.Groups) != len(draft.Groups) {
+	// The YAML ends with the GLOBAL group the exporter adds for global mode.
+	if len(document.Groups) != len(draft.Groups)+1 || document.Groups[len(document.Groups)-1].Name != "GLOBAL" {
 		t.Fatal(document, draft.Groups)
 	}
 	for index, group := range draft.Groups {

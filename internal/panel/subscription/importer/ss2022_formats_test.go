@@ -87,7 +87,8 @@ func TestSS2022OmissionsPreserveRejectAndChainDependencies(t *testing.T) {
 	if err := yaml.Unmarshal(out.Body, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if len(doc.Proxies) != 0 || len(doc.Groups) != 1 || strings.Join(doc.Groups[0].Proxies, ",") != "REJECT" {
+	// The trailing GLOBAL group holds only DIRECT when no node is left.
+	if len(doc.Proxies) != 0 || len(doc.Groups) != 2 || strings.Join(doc.Groups[0].Proxies, ",") != "REJECT" || strings.Join(doc.Groups[1].Proxies, ",") != "DIRECT" {
 		t.Fatalf("omission leaked proxy or replaced REJECT: %s", out.Body)
 	}
 }

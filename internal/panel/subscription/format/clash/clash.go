@@ -320,6 +320,17 @@ func render(set capabilities, profile format.Profile) (format.Output, error) {
 		}
 		doc.ProxyGroups = append(doc.ProxyGroups, value)
 	}
+	// Global mode offers the nodes alone, then DIRECT (Owner 2026-12-09): the
+	// built-in GLOBAL lists every group as well. mihomo takes a GLOBAL group
+	// from the profile; Clash Premium always builds its own.
+	if set.id == meta.id {
+		global := group{Name: "GLOBAL", Type: "select", Proxies: []string{}}
+		for _, p := range doc.Proxies {
+			global.Proxies = append(global.Proxies, p.Name)
+		}
+		global.Proxies = append(global.Proxies, rules.TargetDirect)
+		doc.ProxyGroups = append(doc.ProxyGroups, global)
+	}
 	providers := map[string]rules.ResolvedProvider{}
 	for _, provider := range resolved.Providers {
 		providers[provider.Name] = provider

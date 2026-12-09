@@ -222,6 +222,7 @@ Owner 在节点组页维护授权账号与成员（原用户授权 API 保留）
 
 **格式导出与协议边界**：支持通用 URI 列表、Base64 URI 列表、sing-box JSON（出站片段）、mihomo（`clash`，别名 `mihomo`/`clash-meta`）与 legacy Clash（`clash-legacy`，别名 `clash-premium`）。格式选择：`?format=` 优先（未知 400）→ 客户端 User-Agent 匹配（不区分大小写、较长优先：`clash`/`mihomo`/`clash.meta`/`clash-verge`/`clashmetaforandroid`/`flclash`/`clashx meta` → `clash`；`clashforwindows`/`clashx/` → `clash-legacy`；`sing-box`/`sfa/`/`sfi/`/`sfm/`/`sft/` → `sing-box`；`v2rayn`/`shadowrocket`/`nekobox`/`nekoray` → `base64`）→ 系统默认。
 - 通用 URI/Base64 省略钉了 `trusted_ca_pem` 的端点；sing-box 写 `tls.certificate`，mihomo 写第一张证书 DER 的 SHA-256 `fingerprint`。
+- mihomo 配置末尾自带 `GLOBAL` 组（select），成员为全部输出节点加 `DIRECT`，客户端切到全局模式时只列节点，不再列出各分流组（2026-12-09 起）。legacy Clash 不支持自定义 `GLOBAL`，不输出；sing-box 片段和 URI 列表没有模式切换。规则模板仍不能把分组命名为 `GLOBAL`。
 - legacy Clash 过滤 VLESS、Hysteria2、TUIC、WireGuard、GEOSITE 与 RULE-SET/provider 并向预览警告；sing-box 仅输出 Reality TCP Vision，不输出 Reality gRPC/xhttp 或客户端链（省略并警告）。mihomo 支持 Reality TCP（无 flow/Vision）、Reality gRPC、TLS/Reality xhttp（`auto`/`packet-up`/`stream-up`/`stream-one`，ALPN 允许空、`[h2]`、`[http/1.1]`、`[h2,http/1.1]`）与客户端链（链克隆保留 `chain-<方案>-<实例>`）。详见[协议矩阵](protocol-support-matrix.md)。
 - 面板规则集引用地址优先取「节点安装连接地址」（第 27.14 节），未设置则按订阅请求拼出；响应包含流量、到期、更新间隔与下载文件名头。
 

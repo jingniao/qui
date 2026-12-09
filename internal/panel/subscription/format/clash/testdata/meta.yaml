@@ -317,6 +317,31 @@ proxy-groups:
       type: select
       proxies:
         - DIRECT
+    - name: GLOBAL
+      type: select
+      proxies:
+        - http plain
+        - http tls
+        - socks5 plain
+        - socks5 tls
+        - ss default cipher
+        - ss aes-128-gcm
+        - ss aes-256-gcm
+        - ss xchacha20
+        - vless tcp plain
+        - vless tcp tls vision
+        - vless ws tls
+        - vless ws plain
+        - vless grpc tls
+        - trojan tcp
+        - trojan ws
+        - trojan grpc
+        - hysteria2
+        - hysteria2 pinned
+        - tuic
+        - tuic pinned
+        - wireguard
+        - DIRECT
 rule-providers:
     ads:
         type: http

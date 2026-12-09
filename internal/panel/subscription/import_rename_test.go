@@ -146,7 +146,8 @@ func TestImportedRenamePreservesReferencesAndSubscription(t *testing.T) {
 	if len(document.Proxies) != 1 || document.Proxies[0].Name != "Renamed" || document.Proxies[0].Username != "user" || document.Proxies[0].Password != "secret" {
 		t.Fatalf("subscription endpoints=%+v", document.Proxies)
 	}
-	if len(document.Groups) != 1 || document.Groups[0].Name != "Selected" || !reflect.DeepEqual(document.Groups[0].Proxies, []string{"Renamed"}) {
+	// The mihomo profile ends with the GLOBAL group of nodes and DIRECT.
+	if len(document.Groups) != 2 || document.Groups[0].Name != "Selected" || !reflect.DeepEqual(document.Groups[0].Proxies, []string{"Renamed"}) || document.Groups[1].Name != "GLOBAL" || !reflect.DeepEqual(document.Groups[1].Proxies, []string{"Renamed", "DIRECT"}) {
 		t.Fatalf("subscription groups=%+v", document.Groups)
 	}
 }

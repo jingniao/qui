@@ -809,8 +809,8 @@ const pendingIssues = computed<PendingIssue[]>(() => {
   // C. 配置发布失败
   const failedRevs = latestFailedRevisions(allRevisions.value);
   for (const r of failedRevs.slice(0, 3)) {
-    // A deleted server's cancelled deployment needs nothing more.
-    if (!allNodes.value.some(n => n.id === r.nodeId && !n.deletedAt)) continue;
+    // A deleted server's cancelled deployment (node_deleted) needs nothing more.
+    if (r.resultCode === 'node_deleted') continue;
     issues.push({
       title: `配置发布失败: 版本 #${r.id}`,
       desc: r.summary || '节点配置发布未成功应用。',

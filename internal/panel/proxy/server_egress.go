@@ -22,6 +22,17 @@ const serverEgressOutboundPrefix = "_server_egress_to_"
 
 var ErrServerEgressListenerInUse = errors.New("服务器出站监听仍被引用")
 
+// HostEgressOutbound is the outbound a snapshot synthesizes for the server
+// egress listener; like ServerEgressOutboundTarget's outbounds it has no
+// outbounds row.
+const HostEgressOutbound = hostEgressOutbound
+
+// ServerEgressOutboundTarget answers the target server of an outbound a
+// snapshot synthesizes for a server egress policy.
+func ServerEgressOutboundTarget(outboundID string) (string, bool) {
+	return strings.CutPrefix(outboundID, serverEgressOutboundPrefix)
+}
+
 type serverEgressPolicies interface {
 	ServerEgressTargets(context.Context, string, string) ([]node.Node, error)
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"proxycontrol/internal/panel/node"
+	"proxycontrol/internal/panel/proxy"
 	"proxycontrol/pkg/contracts/desiredstate"
 )
 
@@ -264,8 +265,27 @@ func (d *RelayCleanupDeployer) withoutDeleted(ctx context.Context, published des
 			return next, nil, err
 		}
 	}
+	// Snapshots synthesize the server egress outbounds; they live as long as
+	// their target server.
+	live := map[string]bool{}
+	rows, err := d.repository.Database.QueryContext(ctx, "SELECT id FROM nodes WHERE deleted_at IS NULL")
+	if err != nil {
+		return next, nil, err
+	}
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			rows.Close()
+			return next, nil, err
+		}
+		live[id] = true
+	}
+	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
+		return next, nil, err
+	}
 	removedCredentials := map[string]bool{}
 	keptCredentials := map[string]bool{}
+	removedTargets := map[string]bool{}
 	inbounds := next.Inbounds[:0]
 	for _, inbound := range next.Inbounds {
 		kept := ids["inbounds"][inbound.ID]
@@ -286,7 +306,8 @@ func (d *RelayCleanupDeployer) withoutDeleted(ctx context.Context, published des
 		// Snapshot synthesizes a continuation outbound for each chain. Its
 		// owning chain identity, rather than an outbound row, determines lifetime.
 		continuation := strings.TrimPrefix(outbound.ID, "_chain_continue_")
-		kept := outbound.ID == "direct" || outbound.ID == "block" || ids["outbounds"][outbound.ID] || (continuation != outbound.ID && ids["proxy_chains"][continuation])
+		target, egress := proxy.ServerEgressOutboundTarget(outbound.ID)
+		kept := outbound.ID == "direct" || outbound.ID == "block" || outbound.ID == proxy.HostEgressOutbound || egress && live[target] || ids["outbounds"][outbound.ID] || (continuation != outbound.ID && ids["proxy_chains"][continuation])
 		if outbound.CredentialID != "" {
 			if kept {
 				keptCredentials[outbound.CredentialID] = true
@@ -296,6 +317,8 @@ func (d *RelayCleanupDeployer) withoutDeleted(ctx context.Context, published des
 		}
 		if kept {
 			outbounds = append(outbounds, outbound)
+		} else {
+			removedTargets[outbound.ID] = true
 		}
 	}
 	next.Outbounds = outbounds
@@ -303,9 +326,24 @@ func (d *RelayCleanupDeployer) withoutDeleted(ctx context.Context, published des
 	for _, chain := range next.ProxyChains {
 		if ids["proxy_chains"][chain.ID] {
 			chains = append(chains, chain)
+		} else {
+			removedTargets[chain.ID] = true
 		}
 	}
 	next.ProxyChains = chains
+	// A policy that routes to a removed target would leave the Agent a dangling
+	// reference it refuses to render; the deletion removed it from the drafts.
+	policies := next.Policies[:0]
+	for _, policy := range next.Policies {
+		if (policy.Action.Type == "Outbound" || policy.Action.Type == "ProxyChain") && removedTargets[policy.Action.TargetID] {
+			continue
+		}
+		if policy.Action.BackupID != "" && removedTargets[policy.Action.BackupID] {
+			policy.Action.BackupID, policy.Action.Failover = "", "Block"
+		}
+		policies = append(policies, policy)
+	}
+	next.Policies = policies
 	credentials := next.Credentials[:0]
 	for _, credential := range next.Credentials {
 		if !credential.Internal || !removedCredentials[credential.ID] || keptCredentials[credential.ID] {

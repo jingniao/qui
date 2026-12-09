@@ -359,7 +359,7 @@ Owner 创建节点并签发一次性注册码 → 节点运行 `deploy/linux/nod
 - 旧 `port_forward`/GOST 画布连接以只读保留（可删除、不可新增或修改）。
 - 三步快速创建（`POST /relay-schemes/quick/plan`、`/relay-schemes/quick`）最多一个中间服务器，内部通道统一为 Trojan over TLS/TCP（1 年期自签证书与独立中转凭据），`requestId` 经绑定表防重。
 - 入口绑定 `entryBinding.mode` 仅接受 `create`（新建独立入口）。VLESS 新入口可选 Reality（支持系统预设）、自签 TLS 或不加密，及 TCP/TCP Vision/xhttp；发布后安全设置在方案内只读，须在节点列表编辑入站（方案重发不覆盖安全设置）。
-- **撤除与后台待清理**：`POST /api/v1/canvas-schemes/{id}/remove`（与 `DELETE /api/v1/canvas-schemes/{id}` 同义，体须带 `updatedAt`）在事务中立即删除方案、入口、专用内部监听、中转出站、规则及无引用通道，返回 `{schemeId,removed:true,pendingNodes}`。受影响节点写入 `relay_cleanup_nodes`，仅以已发布状态减去已删对象生成 `auto: relay cleanup` 修订（不夹带草稿）：在线立即下发，离线重连下发，失败按 1/5/30 分钟及之后每 30 分钟重试，启动与每分钟扫描；逻辑删除节点清除自身待清理行。
+- **撤除与后台待清理**：`POST /api/v1/canvas-schemes/{id}/remove`（与 `DELETE /api/v1/canvas-schemes/{id}` 同义，体须带 `updatedAt`）在事务中立即删除方案、入口、专用内部监听、中转出站、规则及无引用通道，返回 `{schemeId,removed:true,pendingNodes}`。受影响节点写入 `relay_cleanup_nodes`，仅以已发布状态减去已删对象生成 `auto: relay cleanup` 修订（不夹带草稿）。快照合成的服务器出站（`_server_egress_direct`，以及目标服务器未删除的 `_server_egress_to_<id>`）没有数据库行，照常保留；目标已删除的出站或代理链连同指向它的分流规则一起去掉，备用目标被删的改为失败阻断（v1.16.3 起）。修订在线立即下发，离线重连下发，失败按 1/5/30 分钟及之后每 30 分钟重试，启动与每分钟扫描；逻辑删除节点清除自身待清理行。
 - **展示与状态**：节点列表隐藏内部监听与 `managedBy.kind=tunnel` 监听，方案入口与 `linked` 规则收进出口节点「中转线路」；维护或离线服务器上的自建节点不展示为独立条目。`GET /canvas-schemes/{id}/status` 返回六项状态（`draft`/`batch`/`nodes`/`entries`/`subscription`/`probe`），其中 TCP 探测不代表代理认证或全路径连通；只读 `routeSummary` 来自草稿，异常标 `pathIncomplete`。
 
 # 15. 出口组模块

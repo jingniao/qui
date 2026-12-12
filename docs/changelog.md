@@ -2,6 +2,8 @@
 
 本页按倒序保留 v1.7.5 起的版本摘要；更早记录全文见[历史归档](archive/changelog-before-1.7.5.md)。各版门禁、失败及附件核验见对应发布说明，带日期的阶段结论按当时状态读取。当前规则见[项目说明书](project-spec.md)，验收边界见[实施决定](implementation-decisions.md)，生产运行状态见[运维手册](operations.md#当前生产环境)。
 
+**v1.18.0（2026-12-12 UTC，tag → `a80176c`，新增迁移 0173）** Owner 可直接切换到自己的用户端。页面与分流编辑器按需加载，静态资源支持 Brotli 和 gzip，列表读取合并重复请求。详见[发布说明](releases/release-notes-1.18.0.md)。
+
 **v1.17.0（2026-12-12 UTC，tag → `cc2ddc7`，新增迁移 0172）** 用户可按设备创建订阅，在简单卡片和高级编辑器之间切换，复用后台和个人规则集。原链接继续使用管理员策略。详见[发布说明](releases/release-notes-1.17.0.md)。
 
 **v1.16.3（2026-12-09 UTC，tag → `6dff9d0`，迁移头 0171，无新迁移）** mihomo 订阅自带只含节点与 DIRECT 的 `GLOBAL` 组，全局模式不再列出分流组。修复自动清理修订丢掉快照合成的服务器出站（`_server_egress_direct`、`_server_egress_to_<id>`），导致使用服务器出站的节点渲染失败或校验失败；总览不再把已删除服务器的取消下发列为发布失败。详见[发布说明](releases/release-notes-1.16.3.md)。

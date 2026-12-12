@@ -8,7 +8,7 @@ const routes: RouteRecordRaw[] = [
   // MainLayout route below, which shares the path '/'.
   { path: '/', name: 'PortalLogin', component: () => import('../portal/LoginPage.vue'), meta: { title: '用户登录' } },
   { path: '/portal', redirect: '/portal/overview' },
-  { path: '/portal/:section(overview|subscription|nodes|traffic|account)', component: () => import('../portal/PortalLayout.vue'), meta: { title: '我的账号' } },
+  { path: '/portal/:section(overview|subscription|routing|nodes|traffic|account)', component: () => import('../portal/PortalLayout.vue'), meta: { title: '我的账号' } },
   { path: '/portal-preview', component: () => import('../modules/users/pages/PortalPreviewPage.vue'), meta: { title: '用户门户预览', adminPage: true } },
   // The admin login page exists only on the page load the panel marked as the
   // admin login path (see app/adminEntry.ts).

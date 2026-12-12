@@ -249,11 +249,18 @@ func (s *Service) DefaultFormat(ctx context.Context) string {
 // the link a client fetches a panel service rule from; it carries the token, so
 // only the HTTP layer knows it.
 func (s *Service) Render(ctx context.Context, plaintext, requested, userAgent string, providerURL func(serviceSetID string) string) (Rendered, error) {
+	return s.renderProfile(ctx, plaintext, requested, userAgent, providerURL, "")
+}
+
+func (s *Service) renderProfile(ctx context.Context, plaintext, requested, userAgent string, providerURL func(serviceSetID string) string, profile string) (Rendered, error) {
 	token, err := s.Repository.Resolve(ctx, plaintext)
 	if err != nil {
 		return Rendered{}, err
 	}
-	template, err := s.template(ctx)
+	template, err := s.userTemplate(ctx, token.UserID, profile)
+	if errors.Is(err, rules.ErrPersonalMissing) || errors.Is(err, rules.ErrServiceSetUnavailable) {
+		return Rendered{}, err
+	}
 	if err != nil {
 		return Rendered{}, fmt.Errorf("%w: %v", ErrSettings, err)
 	}
@@ -286,6 +293,22 @@ func (s *Service) render(ctx context.Context, userID, deviceID, requested, userA
 	proxies, sourceWarnings, err := s.collect(ctx, viewer)
 	if err != nil {
 		return Rendered{}, err
+	}
+	if len(template.PersonalEndpoints) > 0 {
+		selected := map[string]bool{}
+		for _, ref := range template.PersonalEndpoints {
+			selected[ref] = true
+		}
+		filtered := make([]proxy.Proxy, 0, len(proxies))
+		for _, endpoint := range proxies {
+			if endpoint.ClientChain == "" && selected[rules.MemberEndpoint+rules.EndpointRef(endpoint)] {
+				filtered = append(filtered, endpoint)
+			}
+		}
+		if len(filtered) == 0 {
+			return Rendered{}, ErrRoutes
+		}
+		proxies = filtered
 	}
 	policy, err := s.policy(ctx)
 	if err != nil {

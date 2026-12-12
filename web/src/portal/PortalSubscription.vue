@@ -5,6 +5,7 @@
         <h2 class="text-base font-semibold leading-normal">我的订阅</h2>
         <button v-if="!preview" :disabled="busy" class="ios-btn-secondary" @click="resetVisible = true">重置订阅链接</button>
       </div>
+      <router-link v-if="!preview" class="block text-sm text-ios-blue" to="/portal/routing">这些链接跟随管理员策略。为不同设备配置个人分流 →</router-link>
       <p v-if="subscription.state === 'not_recoverable'" class="text-ios-secondary">重置后可查看：旧订阅链接无法恢复，原链接仍可使用。</p>
       <p v-else-if="subscription.state === 'missing'" class="text-ios-secondary">尚无订阅链接，请重置以创建。</p>
       <template v-else>

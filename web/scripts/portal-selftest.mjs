@@ -17,6 +17,17 @@ function inspect(source, name, allowTransport = false) {
   function visit(node) {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
       const target = node.moduleSpecifier.text;
+      // Shared editor and pure codecs only. Never import an admin transport or API object.
+      const clause = node.importClause;
+      const sharedEditor = path.basename(name) === 'PortalRouting.vue' &&
+        target === '../modules/routing/pages/ClientPolicyPage.vue' &&
+        clause?.name?.text === 'ClientPolicyPage' && !clause.namedBindings;
+      const bindings = clause?.namedBindings;
+      const codecs = target === '../modules/routing/api' && !clause?.name &&
+        bindings && ts.isNamedImports(bindings) && bindings.elements.length > 0 &&
+        bindings.elements.every(item => clause.isTypeOnly || item.isTypeOnly ||
+          ['formatGroupMembers', 'parseGroupMembers'].includes((item.propertyName ?? item.name).text));
+      if (sharedEditor || codecs) return;
       if (target.includes('apiClient') || target.includes('/modules/') || target.endsWith('/app/auth')) failures.push('admin import');
     }
     if (ts.isCallExpression(node)) {
@@ -54,6 +65,8 @@ for (const file of files(root).filter(f => /\.(ts|vue)$/.test(f))) {
 }
 console.log('PASS A7.1 all portal request/fetch targets are portal-only; no admin client or import links');
 for (const bad of [
+  "import { clientPolicyProfilesAPI as parseGroupMembers } from '../modules/routing/api'",
+  "import * as admin from '../modules/routing/api'",
   "request('/api/v1/users')", "fetch('/api/v1/auth/session')",
   'request(path)', "window.fetch('/api/v1/nodes')",
   'request(`/api/v1/${module}/me`)', "import { request } from '../app/apiClient'"
@@ -83,8 +96,15 @@ try {
   await api.portalAPI.me(); await api.portalAPI.nodes(); await api.portalAPI.subscription();
   await api.portalAPI.traffic('24h'); await api.portalAPI.traffic('7d'); await api.portalAPI.traffic('30d');
   await api.portalAPI.reset(); await api.portalAPI.password('test-only', 'changed-test-only');
+  const library = { revision: 0, profiles: [], sets: [] };
+  await api.portalAPI.routing();
+  await api.portalAPI.saveRouting(library);
+  await api.portalAPI.previewRouting(library, 'clash');
+  assert.deepEqual(calls.slice(-3).map(c => [c.method, c.url]), [
+    ['GET', prefix + 'routing'], ['PUT', prefix + 'routing'], ['POST', prefix + 'routing/preview?format=clash']
+  ]);
   await api.portalAPI.logout();
-  assert.equal(calls.length, 11);
+  assert.equal(calls.length, 14);
   for (const call of calls) {
     assert.equal(call.credentials, 'same-origin');
     assert.equal(call.cache, 'no-store');

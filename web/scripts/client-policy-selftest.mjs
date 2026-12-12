@@ -99,6 +99,7 @@ const paginationSource = readFileSync(path.resolve(here, '..', 'src', 'app', 'pa
 const paginationJS = ts.transpileModule(paginationSource.replace('export ', ''), { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.None } }).outputText.replace('export ', '');
 const allPages = new Function(paginationJS + '\nreturn allPages;')();
 const state = {
+  personal: null,
   previewGeneration: 0, candidateGeneration: 0,
   previewUserId: ref(''), previewUsers: ref([]), previewUsersLoaded: ref(false), loadingPreviewUsers: ref(false), previewUsersError: ref(''),
   candidates: ref({ items: [], autoSelected: true }), candidateError: ref(''), selectedEndpoints: ref([]), allPages,

@@ -3,11 +3,11 @@
     <div v-if="conflictVersion" role="alert" class="panel-card p-4 text-sm text-amber-800">{{ conflictVersion }}</div>
     <!-- Header -->
     <PageHeader
-      title="客户端策略"
+      :title="personal ? '我的分流' : '客户端策略'"
       parent="分流控制"
-      description="管理 Clash / Mihomo 客户端的分流规则、优先级、策略组与运行参数。通过完整配置订阅下发，用户更新订阅后生效。"
+      :description="personal ? '按设备生成独立订阅。选择节点和模板，编排代理组与规则，保存后复制链接。原订阅继续跟随管理员。' : '管理 Clash / Mihomo 客户端的分流规则、优先级、策略组与运行参数。通过完整配置订阅下发，用户更新订阅后生效。'"
     >
-      <template #badge>
+      <template v-if="!personal" #badge>
         <span
           v-if="isDirty"
           class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200/80 inline-flex items-center gap-1.5 shadow-2xs"
@@ -35,7 +35,7 @@
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
             </svg>
-            <span>新建配置</span>
+            <span>{{ personal ? '生成订阅' : '新建配置' }}</span>
           </button>
         </div>
       </template>
@@ -58,7 +58,8 @@
               </p>
             </div>
             <span
-              v-if="activePolicyId === policy.id"
+              v-if="personal" class="text-xs text-ios-blue shrink-0" @click="copyPersonal(policy.id)" role="button" tabindex="0" @keydown.enter="copyPersonal(policy.id)">复制配置</span>
+            <span v-else-if="activePolicyId === policy.id"
               class="shrink-0 text-xs bg-emerald-50 text-emerald-700 border border-emerald-200/80 font-bold px-2 py-0.5 rounded-full inline-flex items-center gap-1"
             >
               <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
@@ -96,7 +97,7 @@
 
           <div class="flex items-center justify-between text-xs text-neutral-400 pt-0.5 font-mono">
             <span>端口: {{ policy.card.mixedPort }}</span>
-            <span>{{ formatDateTime(policy.updatedAt) }}</span>
+            <span>{{ personal && !policy.updatedAt ? '已保存' : formatDateTime(policy.updatedAt) }}</span>
           </div>
         </div>
 
@@ -117,7 +118,8 @@
 
           <!-- 2. 启用 / 已启用 -->
           <button
-            v-if="activePolicyId !== policy.id"
+            v-if="personal" class="ios-btn-primary h-8 px-2" @click="personal.subscribe(policy.id)">订阅</button>
+          <button v-else-if="activePolicyId !== policy.id"
             type="button"
             @click="enablePolicy(policy)"
             :disabled="saving"
@@ -170,35 +172,41 @@
       </div>
       <div>
         <h3 class="text-neutral-900 text-sm font-semibold leading-normal">暂无客户端策略配置</h3>
-        <p class="text-xs text-neutral-500 mt-1">点击右上角「新建配置」创建首个分流策略</p>
+        <p class="text-xs text-neutral-500 mt-1">点击下方按钮创建首个分流策略</p>
       </div>
       <button
         type="button"
         @click="openNewConfigModal"
         class="ios-btn-primary inline-flex items-center gap-1.5"
       >
-        <span>新建配置</span>
+        <span>{{ personal ? '生成订阅' : '新建配置' }}</span>
       </button>
     </div>
 
     <!-- 弹窗页面：配置编辑与详细内容模态弹窗 (AppDialog) -->
     <AppDialog
-      v-model="configModalVisible"
+      :model-value="configModalVisible"
+      @update:model-value="!$event && handleCloseModal()"
       :title="modalTitle"
-      description="左侧选择配置模块，右侧修改模块内容。订阅模板保存后，客户端更新订阅后生效。"
+      :description="personal ? '' : '左侧选择配置模块，右侧修改模块内容。订阅模板保存后，客户端更新订阅后生效。'"
       maxWidth="full"
-      maxWidthClass="max-w-[1400px] xl:max-w-[1520px] 2xl:max-w-[1640px] w-full"
-      heightClass="h-[88vh] max-h-[900px] min-h-[640px]"
-      bodyClass="flex flex-col flex-1 min-h-0 p-6 overflow-hidden"
+      :max-width-class="simpleEdit ? 'max-w-[760px]' : 'max-w-[1400px] xl:max-w-[1520px] 2xl:max-w-[1640px] w-full'"
+      :height-class="simpleEdit ? 'max-h-[92dvh]' : 'h-[88vh] max-h-[900px] min-h-[min(640px,92dvh)]'"
+      :body-class="simpleEdit ? 'p-4 sm:p-6 overflow-y-auto' : 'flex flex-col flex-1 min-h-0 p-6 overflow-hidden'"
       :showFooter="false"
     >
       <!-- 右上角 3 个按钮：版本、保存、关闭 -->
       <template #header-actions>
         <div class="flex items-center gap-2">
+          <div v-if="personal" role="group" aria-label="编辑模式" class="hidden sm:inline-flex gap-1 bg-black/[.05] rounded-xl p-1">
+            <button v-for="item in editorModes" :key="item.label" :aria-pressed="simpleEdit===item.simple"
+              :disabled="saving" class="rounded-lg px-3 py-1.5 text-sm whitespace-nowrap aria-pressed:bg-white aria-pressed:shadow-sm aria-pressed:text-ios-blue"
+              @click="simpleEdit=item.simple">{{item.label}}</button>
+          </div>
           <!-- 1. 版本 -->
           <button
             type="button"
-            @click="showVersionDialog = true"
+            v-if="!personal" @click="showVersionDialog = true"
             class="ios-btn-secondary px-2.5 py-1.5 inline-flex items-center gap-1 font-mono"
             title="查看策略修订版本与更新记录"
           >
@@ -222,7 +230,7 @@
               <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
               <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
             </svg>
-            <span>{{ saving ? '保存中…' : (isDirty ? '保存 (已修改)' : '保存') }}</span>
+            <span>{{ saving ? '保存中…' : (personal ? (modalMode==='create'?'生成订阅':'保存') : (isDirty ? '保存 (已修改)' : '保存')) }}</span>
           </button>
 
           <!-- 3. 关闭 -->
@@ -237,8 +245,14 @@
       </template>
 
       <div v-if="conflictVersion" role="alert" class="mb-3 text-sm text-amber-800">{{ conflictVersion }}</div>
+      <select v-if="personal" v-model="simpleEdit" aria-label="编辑模式" class="form-input-base sm:hidden mb-3 shrink-0">
+        <option v-for="item in editorModes" :key="item.label" :value="item.simple">{{item.label}}</option>
+      </select>
+      <SimplePolicyFields v-if="personal && configModalVisible" v-show="simpleEdit" ref="simpleFields" :key="draftID"
+        :data="personal.data" :config="clientConfig" :personal-sets="sets" :initial-mode="simpleTemplate"
+        v-model:name="policyNameInput" v-model:all="followAll" v-model:selected="picked" @mode="setSimpleTemplate" />
       <!-- 弹窗内部：左边选择模块，右边设置对应模块内容 -->
-      <div @click="activeRuleMenuId = null" class="flex flex-col md:flex-row gap-6 flex-1 min-h-0 h-full overflow-hidden">
+      <div v-show="!simpleEdit" @click="activeRuleMenuId = null" class="flex flex-col md:flex-row gap-6 flex-1 min-h-0 h-full overflow-hidden">
         <!-- 左侧导航：模块选择（紧凑缩窄，悬停浮窗查看详细描述） -->
         <div class="w-full md:w-56 lg:w-60 shrink-0 space-y-2 border-b md:border-b-0 md:border-r border-black/[0.06] pb-4 md:pb-0 md:pr-4 overflow-y-auto h-full pr-1">
           <div class="px-2 py-1 text-xs font-semibold text-neutral-400 uppercase tracking-wider">
@@ -299,10 +313,10 @@
               v-else-if="mod.id === 'providers'"
               class="text-xs px-1.5 py-0.5 rounded-md font-mono bg-black/[0.04] text-neutral-600 shrink-0"
             >
-              {{ clientConfig.extra.providers.length + serviceSets.length }}
+              {{ clientConfig.extra.providers.length + (personal ? personal.data.services.length + sets.length : serviceSets.length) }}
             </span>
           </button>
-          <details v-if="isOwner" class="pt-3 text-sm space-y-3" @toggle="handlePreviewContextToggle">
+          <details v-if="isOwner && !personal" class="pt-3 text-sm space-y-3" @toggle="handlePreviewContextToggle">
             <summary class="cursor-pointer font-medium text-neutral-700">高级预览上下文</summary>
             <div class="space-y-2 px-1">
               <label for="client-policy-preview-user" class="block text-sm text-neutral-700">预览用户</label>
@@ -354,8 +368,27 @@
                   />
                 </div>
               </div>
+              <section v-if="personal" class="space-y-3">
+                <div class="flex flex-wrap items-center gap-3">
+                  <strong class="text-sm">1 · 选择节点</strong>
+                  <span class="text-xs text-ios-blue">已选 {{usedNodes.length}} / {{personal.data.nodes.length}}</span>
+                  <label class="text-sm"><input type="checkbox" v-model="followAll" /> 跟随全部授权节点</label>
+                </div>
+                <div class="flex gap-3 items-center text-sm">
+                  <input class="form-input-base flex-1" type="search" placeholder="按节点名称或协议筛选" v-model="nodeQuery"/>
+                  <button class="text-ios-blue shrink-0" @click="followAll=false; picked=shownNodes.map(n=>n.id)">全选筛选结果</button>
+                  <button class="text-ios-secondary shrink-0" @click="followAll=false; picked=[]">清空</button>
+                </div>
+                <div class="grid sm:grid-cols-2 gap-2 max-h-52 overflow-auto text-sm">
+                  <label v-for="n in shownNodes" :key="n.id" class="rounded-xl bg-white p-3 border flex items-center gap-2">
+                    <input type="checkbox" :checked="followAll || picked.includes(n.id)" @change="toggleNode(n.id)"/>{{n.name}}
+                  </label>
+                  <p v-if="!shownNodes.length">没有匹配的可用节点</p>
+                </div>
+                <p v-if="!followAll && picked.length!==usedNodes.length" class="text-amber-700 text-xs">存在已失效节点，请清空后重新选择。</p>
+              </section>
               <div v-if="modalMode === 'create' && presetTemplates.length > 0" class="space-y-2" data-testid="client-policy-presets">
-                <span class="block text-xs font-semibold text-neutral-700">从内置模板开始</span>
+                <span class="block text-xs font-semibold text-neutral-700">{{ personal ? '2 · 选择模板或自定义' : '从内置模板开始' }}</span>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button
                     v-for="preset in presetTemplates"
@@ -370,7 +403,8 @@
                   </button>
                 </div>
               </div>
-              <div v-if="modalMode === 'create'" class="pt-1">
+              <button v-if="personal" class="ios-btn-secondary" @click="activeModule='groups'">下一步 · 编排代理组 →</button>
+              <div v-else-if="modalMode === 'create'" class="pt-1">
                 <label class="inline-flex items-center gap-2 text-xs text-neutral-700 cursor-pointer">
                   <input v-model="setAsActiveOnSave" type="checkbox" />
                   <span>设为订阅模板，客户端更新订阅后生效</span>
@@ -1671,7 +1705,7 @@
               <div class="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  @click="openCreateService"
+                  @click="personal ? addSet() : openCreateService()"
                   class="ios-btn-primary px-3 py-1.5 inline-flex items-center gap-1.5"
                 >
                   <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1693,6 +1727,25 @@
             </div>
 
             <p v-if="serviceNotice" role="status" class="text-xs text-amber-700">{{ serviceNotice }}</p>
+            <div v-if="personal" class="space-y-4">
+              <h4 class="text-sm font-semibold">我的规则集 · 在个人订阅间共享</h4>
+              <p class="text-xs text-ios-secondary">每行一个域名后缀或“类型,值”。保存配置时同步保存，所有引用它的个人订阅都会更新。</p>
+              <div v-for="(s,i) in sets" :key="s.id" class="panel-card p-4 space-y-3">
+                <div class="flex items-center gap-3">
+                  <input v-model.trim="s.name" placeholder="规则集名称" class="form-input-base flex-1"/>
+                  <button class="ios-btn-secondary" @click="quickCreateRuleForService(s,'personal:')">添加分流</button>
+                  <button class="text-ios-red text-sm" @click="sets.splice(i,1)">删除</button>
+                </div>
+                <textarea v-model="s.lines" class="form-input-base font-mono" rows="4" placeholder="example.org&#10;DOMAIN,api.example.com&#10;IP-CIDR,192.168.0.0/16"></textarea>
+              </div>
+              <h4 class="text-sm font-semibold">后台规则集 · 只读引用</h4>
+              <div class="grid sm:grid-cols-2 gap-2">
+                <button v-for="s in personal.data.services" :key="s.id" class="flex items-center justify-between p-3 rounded-xl border text-sm hover:bg-blue-50" @click="quickCreateRuleForService(s,'')">
+                  {{s.name}}<span class="text-ios-blue">＋ 添加分流</span>
+                </button>
+              </div>
+            </div>
+            <template v-else>
             <!-- 规则集定位与两端更新生效机制提示 (与图2保持一致) -->
             <div class="p-3.5 bg-blue-50/60 rounded-2xl border border-blue-100 text-xs text-neutral-600 leading-relaxed">
               <div class="flex items-center gap-2 font-bold text-neutral-800 mb-1">
@@ -1819,6 +1872,7 @@
               <span>共 {{ serviceSets.length }} 条记录</span>
             </div>
 
+            </template>
             <!-- 外部订阅规则集 (External Rule Providers) -->
             <div class="space-y-3 pt-3 border-t border-black/[0.06]">
               <div class="flex items-center justify-between">
@@ -2158,9 +2212,9 @@
 
 
     <!-- Rule-Provider Dialog (同步自图2) -->
-    <ServiceProviderDialog v-model="providerModalVisible" :service="selectedService" />
+    <ServiceProviderDialog v-if="!personal" v-model="providerModalVisible" :service="selectedService" />
 
-    <ServiceSetEditor
+    <ServiceSetEditor v-if="!personal"
       v-model="serviceEditorOpen"
       :service="serviceEditorTarget"
       :clone="serviceEditorClone"
@@ -2221,7 +2275,7 @@
     <ConfirmDialog
       v-model="confirmDeletePolicyVisible"
       title="删除策略配置"
-      :message="'确定要删除策略配置「' + (deletingPolicy?.name || '') + '」吗？删除后此配置无法恢复。'"
+      :message="'确定要删除策略配置「' + (deletingPolicy?.name || '') + '」吗？删除后此配置无法恢复。' + (personal ? '使用该链接的设备将无法更新订阅。' : '')"
       is-danger
       confirm-text="确认删除"
       @confirm="executeDeletePolicy"
@@ -2290,6 +2344,62 @@ import AppDialog from '../../../components/AppDialog.vue';
 import { recommendGroupOrder } from '../groupOrder';
 import AppSelect, { type SelectOption } from '../../../components/AppSelect.vue';
 
+import { nextTick } from 'vue';
+import SimplePolicyFields from '../../../portal/SimplePolicyFields.vue';
+import type { PersonalEditor } from '../../../portal/personalEditor';
+import type { RoutingLibrary } from '../../../portal/api';
+
+const { personal } = defineProps<{personal?:PersonalEditor}>();
+const sets = ref<RoutingLibrary['sets']>([]);
+const picked = ref<string[]>([]);
+const followAll = ref(true);
+const nodeQuery = ref('');
+const shownNodes = computed(() => (personal?.data.nodes || []).filter(n=>n.name.toLowerCase().includes(nodeQuery.value.trim().toLowerCase())));
+const usedNodes = computed(() => (personal?.data.nodes || []).filter(n=>followAll.value || picked.value.includes(n.id)));
+const draftID = ref('');
+function uid() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2,'0')).join('');
+}
+function startPersonal(id?:string) {
+  if(!personal) return;
+  const row = personal.data.library.profiles.find(p=>p.id===id);
+  draftID.value=id || uid();
+  nodeQuery.value='';
+  sets.value=JSON.parse(JSON.stringify(personal.data.library.sets));
+  followAll.value=!row?.endpoints?.length;
+  picked.value=[...(row?.endpoints || [])];
+}
+function scopeRefs() {
+  if(followAll.value) return [];
+  if(!picked.value.length) throw new Error('请至少选择一个节点，或开启全部授权节点');
+  return picked.value;
+}
+function syncCards(){
+  savedPolicies.value=personal.data.library.profiles.map(p=>personal.get(p.id).profile);
+}
+function addSet() {
+  sets.value.unshift({id:uid(),name:'',lines:''});
+}
+function copyPersonal(id:string) {
+  editPolicy(savedPolicies.value.find(p=>p.id===id)).then(()=>{
+    if(!configModalVisible.value || editingPolicyId.value!==id) return;
+    draftID.value=uid();
+    editingPolicyId.value=null;
+    const original = policyNameInput.value.slice(0, 54);
+    let suffix=1;
+    do { policyNameInput.value=original+' 副本 '+suffix++; }
+    while (savedPolicies.value.some(p=>p.name===policyNameInput.value));
+    modalMode.value='create';
+    isDirty.value=true;
+  });
+}
+
+function toggleNode(id:string) {
+  const next=new Set(usedNodes.value.map(n=>n.id));
+  if(next.has(id)) next.delete(id); else next.add(id);
+  followAll.value=false;
+  picked.value=[...next];
+}
 // 已建好的策略配置接口与持久化 Key
 export interface SavedClientPolicy {
   id: string;
@@ -2319,10 +2429,19 @@ const showVersionDialog = ref(false);
 
 // 配置弹窗模态页面状态
 const configModalVisible = ref(false);
+const simpleEdit = ref(false);
+const simpleFields = ref<InstanceType<typeof SimplePolicyFields>>();
+const simpleTemplate = computed(()=>String(draftMetadata.value.simpleMode || 'custom'));
+function setSimpleTemplate(value:string){
+  draftMetadata.value.simpleMode=value;
+  isDirty.value=true;
+}
 const modalMode = ref<'create' | 'edit'>('edit');
 const activeModule = ref<'settings' | 'groups' | 'rules' | 'dns' | 'providers' | 'preview'>('settings');
 
+const editorModes=[{label:'简单模式',simple:true},{label:'高级模式',simple:false}];
 const modalTitle = computed(() => {
+  if(personal) return modalMode.value==='create'?'新建订阅':'编辑订阅';
   if (modalMode.value === 'create') {
     return '新建客户端分流策略配置';
   }
@@ -2447,14 +2566,34 @@ function profileFailure(error: unknown) {
   }
 }
 
+defineExpose({ async openPersonal(id?:string) {
+  if (!personal) return;
+  if (id) {
+    const card=savedPolicies.value.find(p=>p.id===id);
+    if(card) await editPolicy(card,true);
+    return;
+  }
+  openNewConfigModal();
+  simpleEdit.value=true;
+  policyNameInput.value='';
+  clientConfig.value.extra.dns=JSON.parse(JSON.stringify(personal.data.recommendedDns));
+  clientConfig.value.proxyGroups=[];
+  clientConfig.value.activePreset='';
+  await nextTick();
+  simpleFields.value?.start();
+  originalSnapshot.value=JSON.stringify(clientConfig.value);
+  isDirty.value=false;
+}});
 let editGeneration = 0;
 onUnmounted(() => { editGeneration++; });
 watch(configModalVisible, visible => { if (!visible) editGeneration++; });
-async function editPolicy(summary: PolicyCard) {
+async function editPolicy(summary: PolicyCard, simple=false) {
+  simpleEdit.value=!!personal && simple;
   const current = ++editGeneration;
   let policy: SavedClientPolicy;
   try {
-    const result = await clientPolicyProfilesAPI.get(summary.id);
+    const result = personal ? personal.get(summary.id) : await clientPolicyProfilesAPI.get(summary.id);
+    startPersonal(summary.id);
     if (current !== editGeneration) return;
     policy = acceptProfile(result);
   } catch (e) { if (current === editGeneration) profileFailure(e); return; }
@@ -2475,6 +2614,7 @@ async function editPolicy(summary: PolicyCard) {
 }
 
 async function enablePolicy(policy: PolicyCard) {
+  if(personal) return;
   if (activePolicyId.value === policy.id) return;
   saving.value = true;
   try {
@@ -2488,7 +2628,7 @@ async function enablePolicy(policy: PolicyCard) {
 }
 
 function promptDeletePolicy(policy: PolicyCard) {
-  if (savedPolicies.value.length <= 1) {
+  if (!personal && savedPolicies.value.length <= 1) {
     showToast('至少需要保留一个策略配置，无法删除全部配置', 'warning');
     return;
   }
@@ -2504,7 +2644,8 @@ async function executeDeletePolicy() {
   if (!deletingPolicy.value) return;
   const policy = deletingPolicy.value;
   try {
-    await clientPolicyProfilesAPI.delete(policy.id, policy.revision);
+    if(personal) await personal.remove(policy.id);
+    else await clientPolicyProfilesAPI.delete(policy.id, policy.revision);
     savedPolicies.value = savedPolicies.value.filter(item => item.id !== policy.id);
     confirmDeletePolicyVisible.value = false;
     deletingPolicy.value = null;
@@ -2515,10 +2656,14 @@ async function executeDeletePolicy() {
 }
 
 function openNewConfigModal() {
+  simpleEdit.value=false;
+  startPersonal();
   editingPolicyId.value = null;
   draftMetadata.value = {};
   groupCategories.value = {};
-  policyNameInput.value = '自定义策略 #' + (savedPolicies.value.length + 1);
+  let number = savedPolicies.value.length + 1;
+  while (personal && savedPolicies.value.some(p=>p.name==='个人订阅 '+number)) number++;
+  policyNameInput.value = (personal ? '个人订阅 ' : '自定义策略 #') + number;
   policyDescInput.value = '';
   setAsActiveOnSave.value = false;
 
@@ -2540,6 +2685,7 @@ function openNewConfigModal() {
 }
 
 function handleCloseModal() {
+  if(saving.value)return;
   if (isDirty.value) {
     confirmDiscardVisible.value = true;
   } else {
@@ -2704,7 +2850,7 @@ const ruleTargetFilterOptions = computed<SelectOption[]>(() => [
 
 function markDirty() {
   if (!loaded.value) return;
-  isDirty.value = JSON.stringify(clientConfig.value) !== originalSnapshot.value;
+  isDirty.value = (personal && isDirty.value) || JSON.stringify(clientConfig.value) !== originalSnapshot.value;
 }
 
 // 混合端口校验
@@ -2761,6 +2907,7 @@ function eligiblePreviewUser(user: UserSummary) {
 }
 
 async function loadPreviewUsers() {
+  if(personal) return;
   loadingPreviewUsers.value = true;
   previewUsersError.value = '';
   try {
@@ -2795,6 +2942,7 @@ async function changePreviewUser() {
 }
 
 async function loadCandidates() {
+  if(personal) return;
   const generation = ++candidateGeneration;
   candidateError.value = '';
   try {
@@ -3471,6 +3619,10 @@ const ruleSetPayloadOptions = computed<SelectOption[]>(() => {
   const list: SelectOption[] = [
     { value: '', label: '-- 请选择统一规则集 --' }
   ];
+  if(personal) {
+    for(const s of sets.value) list.push({group:'我的规则集',value:'personal:'+s.id,label:s.name});
+    for(const s of personal.data.services) list.push({group:'后台规则集',value:s.id,label:s.name});
+  }
   serviceSets.value.forEach(set => {
     list.push({
       group: '系统统一服务规则集',
@@ -3963,7 +4115,7 @@ function toggleFallbackFilter() {
 }
 async function applyRecommendedDns() {
   try {
-    const { recommendedDns } = await clientPolicyAPI.presets();
+    const { recommendedDns } = personal ? personal.data : await clientPolicyAPI.presets();
     if (!recommendedDns) throw new Error('未取得推荐 DNS');
     clientConfig.value.extra.dns = JSON.parse(JSON.stringify(recommendedDns));
     markDirty();
@@ -4114,13 +4266,13 @@ function removeProvider(idx: number) {
   showToast('已移除规则集提供者');
 }
 
-function quickCreateRuleForService(set: ServiceSet) {
+function quickCreateRuleForService(set: Pick<ServiceSet,'id'|'name'>,prefix='service:') {
   const maxPriority = clientConfig.value.rules
     .filter(r => r.type !== 'MATCH')
     .reduce((max, r) => Math.max(max, r.priority), 0);
   form.value = {
     type: 'RULE-SET',
-    payload: 'service:' + set.id,
+    payload: prefix + set.id,
     target: clientConfig.value.proxyGroups[0]?.name || 'PROXY',
     noResolve: false,
     enabled: true,
@@ -4195,15 +4347,18 @@ async function saveAll() {
   saving.value = true;
   try {
     const input = { name: policyNameInput.value.trim(), description: policyDescInput.value.trim(), template: fromConfig(clientConfig.value), uiMetadata: { ...draftMetadata.value, groupCategories: Object.fromEntries(clientConfig.value.proxyGroups.map(group => [group.name, getGroupCategory(group)])) } };
-    const result = editingPolicyId.value
+
+    const result = personal ? await personal.save(draftID.value,input,scopeRefs(),sets.value) : editingPolicyId.value
       ? await clientPolicyProfilesAPI.update(editingPolicyId.value, { ...input, expectedRevision: clientConfig.value.version, expectedActiveRevision: editingActiveRevision.value })
       : await clientPolicyProfilesAPI.create({ ...input, activate: setAsActiveOnSave.value, expectedActiveRevision: setAsActiveOnSave.value ? activeRevision.value : undefined });
     const card = acceptProfile(result);
+    if(personal) syncCards();
     clientConfig.value = JSON.parse(JSON.stringify(card.config));
     originalSnapshot.value = JSON.stringify(clientConfig.value);
     isDirty.value = false;
     conflictVersion.value = '';
     configModalVisible.value = false;
+    if(personal && (simpleEdit.value || modalMode.value==='create')) personal.subscribe(card.id);
     showToast(card.id === activePolicyId.value ? '设为订阅模板，客户端更新订阅后生效' : '配置已保存');
   } catch (error) {
     profileFailure(error);
@@ -4214,6 +4369,7 @@ async function saveAll() {
 
 
 function getRuleSetName(payload: string): string {
+  if(personal) return sets.value.find(s=>'personal:'+s.id===payload)?.name || personal.data.services.find(s=>s.id===payload)?.name || payload;
   const id = payload.startsWith('service:') ? payload.slice('service:'.length) : '';
   const set = serviceSets.value.find(s => s.id === id);
   return set ? set.name : (payload || '未指定规则集');
@@ -4289,6 +4445,7 @@ const copied = ref(false);
 let previewGeneration = 0;
 
 watch(clientConfig, () => {
+  if(personal && configModalVisible.value) markDirty();
   previewGeneration++;
   previewResult.value = null;
   previewError.value = '';
@@ -4303,7 +4460,7 @@ async function loadPreview() {
     const input = isDirty.value || !editingPolicyId.value
       ? { template: fromConfig(clientConfig.value) }
       : { profileId: editingPolicyId.value, profileRevision: clientConfig.value.version };
-    const result = await clientPolicyProfilesAPI.preview({ ...input, format: previewFormat.value, ...(previewUserId.value ? { userId: previewUserId.value } : {}) });
+    const result = personal ? await personal.preview({name:policyNameInput.value.trim() || '草稿',description:policyDescInput.value,template:fromConfig(clientConfig.value),uiMetadata:{}},scopeRefs(),sets.value,previewFormat.value) : await clientPolicyProfilesAPI.preview({ ...input, format: previewFormat.value, ...(previewUserId.value ? { userId: previewUserId.value } : {}) });
     if (generation === previewGeneration) previewResult.value = result;
   } catch (e) {
     if (generation === previewGeneration) previewError.value = (e as Error).message;
@@ -4390,7 +4547,25 @@ async function loadChoices() {
 
 }
 
+watch(()=>personal?.data.library.revision,()=>{if(personal)syncCards()});
+watch([picked,followAll,sets,policyNameInput,policyDescInput],()=>{
+  if(!personal) return;
+  candidates.value={...personal.data.candidates,items:personal.data.candidates.items.filter(c=>followAll.value||picked.value.includes('@endpoint:'+c.ref))};
+  if(configModalVisible.value){isDirty.value=true;previewGeneration++;previewResult.value=null;}
+},{deep:true,flush:'sync'});
 onMounted(() => {
+  if(personal){
+    syncCards();
+    candidates.value=personal.data.candidates;
+    presetTemplates.value=JSON.parse(JSON.stringify(personal.data.presets));
+    for(const p of presetTemplates.value) p.template.client.allowLan=false;
+    const custom=JSON.parse(JSON.stringify(presetTemplates.value.find(p=>p.id==='standard')));
+    custom.id='custom'; custom.name='自定义规则'; custom.description='仅保留代理组和默认出口，自行添加分流规则。';
+    custom.template.preset='custom';
+    custom.template.rules=custom.template.rules.filter(r=>r.type==='MATCH');
+    presetTemplates.value.unshift(custom);
+    return;
+  }
   void loadConfiguration();
   void loadChoices();
   if (isOwner.value) void loadCandidates();

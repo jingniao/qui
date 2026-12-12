@@ -14,6 +14,8 @@ package rules
 
 // Template is the stored rule template.
 type Template struct {
+	// PersonalEndpoints is populated only after resolving a portal profile.
+	PersonalEndpoints []string `json:"-"`
 	// Preset names the preset the template was last built from; it is a label
 	// for the page, not a live link.
 	Preset    string     `json:"preset"`

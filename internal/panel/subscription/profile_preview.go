@@ -1,6 +1,7 @@
 package subscription
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -113,25 +114,44 @@ func (h *Handler) profilePreview(w http.ResponseWriter, r *http.Request) {
 			h.fail(w, err)
 			return
 		}
-		result.Context.User = &rendered.User
-		result.Body, result.ContentType = string(rendered.Body), rendered.ContentType
-		if rendered.Resolved != nil {
-			for _, group := range rendered.Resolved.Groups {
-				item := previewGroup{Name: group.Name, Members: []previewMember{}}
-				for _, member := range group.Members {
-					value := previewMember{Kind: member.Kind, Name: member.Name}
-					if member.Kind == rules.KindProxy {
-						value.Ref = rendered.Resolved.EndpointRefs[member.Name]
-					}
-					item.Members = append(item.Members, value)
-				}
-				result.Groups = append(result.Groups, item)
-			}
-		}
-		for _, warning := range rendered.Warnings {
-			result.Warnings = append(result.Warnings, previewWarning{Stage: warning.Stage, Ref: warning.Ref, Message: warning.Message})
-		}
+		result.populate(rendered)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	httpapi.JSON(w, http.StatusOK, result)
+}
+
+func (result *profilePreviewResult) populate(rendered Rendered) {
+	result.Context.User = &rendered.User
+	result.Body, result.ContentType = string(rendered.Body), rendered.ContentType
+	if rendered.Resolved != nil {
+		for _, group := range rendered.Resolved.Groups {
+			item := previewGroup{Name: group.Name, Members: []previewMember{}}
+			for _, member := range group.Members {
+				value := previewMember{Kind: member.Kind, Name: member.Name}
+				if member.Kind == rules.KindProxy {
+					value.Ref = rendered.Resolved.EndpointRefs[member.Name]
+				}
+				item.Members = append(item.Members, value)
+			}
+			result.Groups = append(result.Groups, item)
+		}
+	}
+	for _, warning := range rendered.Warnings {
+		result.Warnings = append(result.Warnings, previewWarning{Stage: warning.Stage, Ref: warning.Ref, Message: warning.Message})
+	}
+}
+
+func (s *Service) PersonalPreview(ctx context.Context, userID, format string, template rules.Template) (profilePreviewResult, error) {
+	result := profilePreviewResult{PreviewSource: "draft", Format: format, Groups: []previewGroup{}, Warnings: []previewWarning{}}
+	digest, err := rules.Digest(template)
+	if err != nil {
+		return result, err
+	}
+	result.TemplateDigest = digest
+	rendered, err := s.render(ctx, userID, "", format, "", nil, template)
+	if err != nil {
+		return result, err
+	}
+	result.populate(rendered)
+	return result, nil
 }

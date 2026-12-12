@@ -22,7 +22,7 @@ import { portalAPI, portalState, refreshPortalSession, type Snapshot } from './a
 import PortalPage from './PortalPage.vue';
 const props = defineProps<{ preview?: boolean; snapshot?: Snapshot }>();
 const route = useRoute(), router = useRouter(), previewSection = ref('overview');
-const sections = [{ id: 'overview', label: '概览' }, { id: 'subscription', label: '订阅' }, { id: 'nodes', label: '节点' }, { id: 'traffic', label: '流量' }, { id: 'account', label: '账号' }];
+const sections = [{ id: 'overview', label: '概览' }, { id: 'subscription', label: '订阅' }, ...(props.preview ? [] : [{ id: 'routing', label: '我的分流' }]), { id: 'nodes', label: '节点' }, { id: 'traffic', label: '流量' }, { id: 'account', label: '账号' }];
 const section = computed(() => props.preview ? previewSection.value : String(route.params.section || 'overview'));
 const name = computed(() => {
   const me = props.preview ? props.snapshot?.me : portalState.session?.currentUser;

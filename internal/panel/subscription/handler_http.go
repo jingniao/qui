@@ -11,6 +11,7 @@ import (
 	"proxycontrol/internal/panel/auth"
 	"proxycontrol/internal/panel/subscription/format/uri"
 	"proxycontrol/internal/panel/subscription/proxy"
+	"proxycontrol/internal/panel/subscription/rules"
 	"proxycontrol/internal/panel/user"
 	"proxycontrol/internal/platform/httpapi"
 )
@@ -46,7 +47,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 // client User-Agent when the Owner enabled detection, then from the Owner default;
 // the exporter decides the content type and the download name.
 func (h *Handler) content(w http.ResponseWriter, r *http.Request) {
-	rendered, err := h.Service.Render(r.Context(), r.PathValue("token"), r.URL.Query().Get("format"), r.UserAgent(), providerURLFor(r, r.PathValue("token"), h.PanelAddress))
+	rendered, err := h.Service.renderProfile(r.Context(), r.PathValue("token"), r.URL.Query().Get("format"), r.UserAgent(), providerURLFor(r, r.PathValue("token"), h.PanelAddress), r.URL.Query().Get("routing"))
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -64,6 +65,10 @@ func (h *Handler) content(w http.ResponseWriter, r *http.Request) {
 // the shape of the failure is echoed back.
 func (h *Handler) fail(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, rules.ErrServiceSetUnavailable):
+		httpapi.Error(w, 409, "profile_unavailable", "A routing rule set is unavailable")
+	case errors.Is(err, rules.ErrPersonalMissing):
+		httpapi.Error(w, 404, "profile_missing", "Subscription profile unavailable")
 	case errors.Is(err, ErrFormat):
 		httpapi.Error(w, 400, "invalid_format", "Unknown subscription format")
 	case errors.Is(err, ErrSettings):

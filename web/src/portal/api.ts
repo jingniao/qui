@@ -1,3 +1,18 @@
+import type { RuleTemplate, RulePreset, ClientPolicyPreview, ClientPolicyCandidates } from '../modules/routing/api';
+export interface Choice { id: string; name: string }
+export interface RoutingLibrary {
+ revision: number;
+ profiles: (Choice & { template: RuleTemplate; endpoints?:string[]; description?:string; createdAt?:string; updatedAt?:string; uiMetadata?:Record<string,unknown> })[];
+ sets: (Choice & { lines: string })[];
+}
+export interface RoutingData {
+ library: RoutingLibrary;
+ nodes: Choice[];
+ services: Choice[];
+ presets: RulePreset[];
+ candidates:ClientPolicyCandidates;
+ recommendedDns:RuleTemplate["dns"];
+}
 import { reactive } from 'vue';
 
 export interface Profile {
@@ -39,6 +54,7 @@ async function request<T>(path: `/api/v1/portal/${string}`, method = 'GET', body
       response.status === 401 && path.endsWith('/auth/login') ? '用户名或密码错误。' :
       response.status === 401 ? '登录已失效，请重新登录。' :
       response.status === 429 ? '请求过多，请 15 分钟后再试。' :
+      data.error?.code === 'routing_invalid' ? data.error.message :
       data.error?.code === 'invalid_request' ? '输入无效，请检查密码是否符合要求（12 至 128 个字符）。' :
       data.error?.code === 'subscription_unavailable' ? '账号已禁用、到期或额度已用完，暂时无法重置订阅。' : '请求失败，请稍后重试。'), { status: response.status });
   }
@@ -86,6 +102,9 @@ export const portalAPI = {
  me: () => request<Profile>('/api/v1/portal/me'),
   nodes: () => request<{ items: PortalNode[] }>('/api/v1/portal/nodes'),
   subscription: () => request<Subscription>('/api/v1/portal/subscription'),
+  routing: () => request<RoutingData>('/api/v1/portal/routing'),
+  saveRouting: (library: RoutingLibrary) => request<RoutingLibrary>('/api/v1/portal/routing', 'PUT', library),
+  previewRouting: (library: RoutingLibrary, format: string) => request<ClientPolicyPreview>(`/api/v1/portal/routing/preview?format=${encodeURIComponent(format)}`, 'POST', library),
   reset: () => request<Subscription>('/api/v1/portal/subscription/reset', 'POST'),
   traffic: (range: '24h' | '7d' | '30d') => request<Traffic>(`/api/v1/portal/traffic?range=${range}`),
   password: (currentPassword: string, newPassword: string) =>

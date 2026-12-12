@@ -5,6 +5,7 @@
     <template v-else-if="ready">
       <PortalOverview v-if="section === 'overview'" :me="me!" :subscription="subscription!" :addresses="onlineAddresses" :preview="preview" />
       <PortalSubscription v-else-if="section === 'subscription'" :subscription="subscription!" :preview="preview" @update="subscription = $event" />
+      <PortalRouting v-else-if="section === 'routing' && !preview" :subscription="subscription!" />
       <PortalNodes v-else-if="section === 'nodes'" :items="nodes" />
       <PortalTraffic v-else-if="section === 'traffic'" :traffic="traffic" :range="displayedRange" :preview="preview" @range="selectRange" />
       <PortalAccount v-else-if="section === 'account'" :me="me!" :preview="preview" />
@@ -19,6 +20,7 @@ import ErrorState from '../components/ErrorState.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 const PortalOverview = defineAsyncComponent(() => import('./PortalOverview.vue'));
 const PortalSubscription = defineAsyncComponent(() => import('./PortalSubscription.vue'));
+const PortalRouting = defineAsyncComponent(() => import('./PortalRouting.vue'));
 const PortalNodes = defineAsyncComponent(() => import('./PortalNodes.vue'));
 const PortalTraffic = defineAsyncComponent(() => import('./PortalTraffic.vue'));
 const PortalAccount = defineAsyncComponent(() => import('./PortalAccount.vue'));
@@ -56,7 +58,7 @@ async function load() {
       const [profile, sub, devices] = await readTogether([portalAPI.me(), portalAPI.subscription(), portalAPI.devicesOnline()]);
       if (current !== generation) return;
       me.value = profile; subscription.value = sub; onlineAddresses.value = devices.items;
-    } else if (section === 'subscription') {
+    } else if (section === 'subscription' || section === 'routing') {
       const result = await portalAPI.subscription(); if (current !== generation) return; subscription.value = result;
     } else if (section === 'nodes') {
       const result = await portalAPI.nodes(); if (current !== generation) return; nodes.value = result.items;

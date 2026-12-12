@@ -33,6 +33,10 @@ func (h *Handler) token(r *http.Request) string {
 	}
 	return cookie.Value
 }
+
+// SessionHash identifies the parent session after Require has authenticated it.
+func (h *Handler) SessionHash(r *http.Request) string { return HashToken(h.token(r)) }
+
 func (h *Handler) setCookie(w http.ResponseWriter, token string, expires time.Time) {
 	http.SetCookie(w, &http.Cookie{Name: h.cookieName(), Value: token, Path: "/", HttpOnly: true, Secure: h.Secure, SameSite: http.SameSiteStrictMode, Expires: expires, MaxAge: int(time.Until(expires).Seconds())})
 }

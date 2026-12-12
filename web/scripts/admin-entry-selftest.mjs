@@ -30,7 +30,7 @@ console.log(`PASS every router first segment (${segments.size}) is reserved`);
 assert.doesNotMatch(router, /path:\s*'\/login'/, 'the admin login must not be a fixed /login route');
 assert.match(router, /adminEntryPage \? \[\{ path: adminEntryPage/, 'admin login route must come from the marked page load');
 assert.match(router, /\{ path: '\/', name: 'PortalLogin'/, 'the site root must be the user login');
-assert.ok(router.indexOf("name: 'PortalLogin'") < router.indexOf('component: MainLayout'), 'the user login route must precede MainLayout');
+assert.ok(router.indexOf("name: 'PortalLogin'") < router.indexOf("component: () => import('../layouts/MainLayout.vue')"), 'the user login route must precede MainLayout');
 assert.doesNotMatch(router, /path: '\/portal\/login'/, 'obsolete portal login alias is retired');
 console.log('PASS router serves the user login at / and the admin login only at the marked path');
 

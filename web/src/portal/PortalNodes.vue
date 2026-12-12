@@ -2,7 +2,7 @@
   <section class="panel-card p-6 space-y-4">
     <h2 class="text-base font-semibold leading-normal">可用节点</h2>
     <p v-if="!nodes.length" class="text-ios-tertiary">暂无授权节点</p>
-    <div v-for="node in nodes" :key="node.id" class="flex flex-wrap justify-between gap-2 border-b border-black/[0.05] py-3">
+    <div v-for="node in nodes" :class="{ 'defer-row': nodes.length > 30 }" :key="node.id" class="flex flex-wrap justify-between gap-2 border-b border-black/[0.05] py-3">
       <div class="space-y-1">
         <div>{{ node.name }} <small class="text-ios-tertiary">{{ node.region || '—' }}</small></div>
         <div v-if="node.protocols && node.protocols.length" class="flex flex-wrap gap-1">

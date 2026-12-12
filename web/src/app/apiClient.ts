@@ -2,7 +2,7 @@ let csrfToken = '';
 let adminScope = 0;
 export function advanceRequestScope() { adminScope++; }
 export function requestScope() { return adminScope; }
-const pendingGets = new Map<string, Promise<unknown>>();
+const pendingGets = new Map<string, { result: Promise<unknown>; shared: boolean }>();
 function pendingGetKey(path: string, timeoutMs = 15000) {
   return JSON.stringify([adminScope, path, timeoutMs]);
 }
@@ -111,13 +111,18 @@ export async function request<T>(path: string, method = 'GET', body?: unknown, o
   const key = pendingGetKey(path, options.timeoutMs);
   let pending = pendingGets.get(key);
   if (!pending) {
-    pending = performRequest<T>(path, method, body, options).finally(() => {
+    const result = performRequest<T>(path, method, body, options).finally(() => {
       if (pendingGets.get(key) === pending) pendingGets.delete(key);
     });
+    pending = { result, shared: false };
     pendingGets.set(key, pending);
+  } else {
+    pending.shared = true;
   }
-  // Each consumer owns its editable objects; only the transport is shared.
-  return structuredClone(await pending) as T;
+  // The transport removes itself before consumers resume. A sole reader
+  // already owns the parsed JSON, so large list responses need no deep copy.
+  const value = await pending.result as T;
+  return pending.shared ? structuredClone(value) : value;
 }
 
 async function performRequest<T>(path: string, method: string, body: unknown, options: { timeoutMs?: number }): Promise<T> {

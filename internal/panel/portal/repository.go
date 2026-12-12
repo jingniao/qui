@@ -138,15 +138,6 @@ func (r *Repository) AccountByUsername(ctx context.Context, username string) (Ac
 	return r.Account(ctx, u.ID)
 }
 
-// SessionExpiry is kept alongside the session lookup rather than exposing stored tokens.
-func (r *Repository) SessionExpiry(ctx context.Context, hash string) (time.Time, error) {
-	var value string
-	if err := r.Database.QueryRowContext(ctx, "SELECT expires_at FROM user_sessions WHERE token_hash=?", hash).Scan(&value); err != nil {
-		return time.Time{}, err
-	}
-	return time.Parse(time.RFC3339Nano, value)
-}
-
 // ChangePassword atomically changes the password and revokes every other session.
 // The expected hash prevents a concurrent Owner reset from being overwritten.
 func (r *Repository) ChangePassword(ctx context.Context, userID, expected, replacement, keep string) error {
@@ -170,23 +161,30 @@ func (r *Repository) ChangePassword(ctx context.Context, userID, expected, repla
 	return tx.Commit()
 }
 
-// SessionUser returns the user a live session belongs to. An expired row is
-// removed on the way out, so a stale cookie cannot be revived by a clock skip.
 func (r *Repository) SessionUser(ctx context.Context, tokenHash string) (string, error) {
+	id, _, _, err := r.sessionInfo(ctx, tokenHash)
+	return id, err
+}
+
+// sessionInfo returns the user a live session belongs to. An expired row is
+// removed on the way out, so a stale cookie cannot be revived by a clock skip.
+func (r *Repository) sessionInfo(ctx context.Context, tokenHash string) (string, time.Time, bool, error) {
 	var userID, expires string
-	err := r.Database.QueryRowContext(ctx, "SELECT user_id,expires_at FROM user_sessions WHERE token_hash=?", tokenHash).Scan(&userID, &expires)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", sql.ErrNoRows
-	}
+	var switched bool
+	err := r.Database.QueryRowContext(ctx, `SELECT u.user_id,u.expires_at,p.portal_session IS NOT NULL
+ FROM user_sessions u LEFT JOIN owner_portal_sessions p ON p.portal_session=u.token_hash
+ WHERE u.token_hash=?`, tokenHash).Scan(&userID, &expires, &switched)
 	if err != nil {
-		return "", err
+		return "", time.Time{}, false, err
 	}
-	deadline, err := time.Parse("2006-01-02T15:04:05.000000000Z", expires)
-	if err != nil || time.Now().After(deadline) {
-		_, _ = r.Database.ExecContext(ctx, "DELETE FROM user_sessions WHERE token_hash=?", tokenHash)
-		return "", sql.ErrNoRows
+	deadline, err := time.Parse(time.RFC3339Nano, expires)
+	if err != nil || !time.Now().Before(deadline) {
+		if err := r.DeleteSession(ctx, tokenHash); err != nil {
+			return "", time.Time{}, false, err
+		}
+		return "", time.Time{}, false, sql.ErrNoRows
 	}
-	return userID, nil
+	return userID, deadline, switched, nil
 }
 
 // DeleteSession ends one session (logout).

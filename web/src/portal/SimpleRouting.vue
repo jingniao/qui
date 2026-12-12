@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { PersonalEditor } from './personalEditor';
-const { editor } = defineProps<{editor:PersonalEditor}>();
-const emit = defineEmits<{ edit:[id?:string] }>();
-const data=editor.data;
+import type { RoutingCards } from './api';
+const { data } = defineProps<{ data: RoutingCards }>();
+const emit = defineEmits<{ edit:[id?:string]; warm:[]; subscribe:[id:string] }>();
 const cards=computed(()=>data.library.profiles.map(profile=>{
   const rules=profile.template.rules.filter(r=>r.enabled);
   const target=rules.find(r=>r.type==='MATCH')?.target;
@@ -19,7 +18,7 @@ const cards=computed(()=>data.library.profiles.map(profile=>{
 </script>
 <template>
   <section aria-label="个人订阅" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-    <article v-for="{profile,count,nodes,exit} in cards" :key="profile.id" :aria-label="profile.name"
+    <article v-for="{profile,count,nodes,exit} in cards" :class="{ 'defer-card': cards.length > 24 }" :key="profile.id" :aria-label="profile.name"
       class="panel-card min-w-0 p-5 flex flex-col gap-5">
       <header class="flex gap-3 items-center">
         <span class="rounded-xl bg-blue-50 p-2.5 text-ios-blue shrink-0" aria-hidden="true">
@@ -38,11 +37,11 @@ const cards=computed(()=>data.library.profiles.map(profile=>{
         </div>
       </dl>
       <footer class="grid grid-cols-2 gap-3 pt-4 border-t border-black/[.06]">
-        <button class="ios-btn-secondary" :aria-label="'编辑 '+profile.name" @click="emit('edit',profile.id)">编辑</button>
-        <button class="ios-btn-primary" :aria-label="profile.name+' 订阅链接'" @click="editor.subscribe(profile.id)">订阅链接</button>
+        <button class="ios-btn-secondary" :aria-label="'编辑 '+profile.name" @pointerenter="emit('warm')" @focus="emit('warm')" @click="emit('edit',profile.id)">编辑</button>
+        <button class="ios-btn-primary" :aria-label="profile.name+' 订阅链接'" @click="emit('subscribe',profile.id)">订阅链接</button>
       </footer>
     </article>
-    <button v-if="!cards.length" class="panel-card min-h-40 text-ios-blue font-semibold border-dashed" @click="emit('edit')">＋ 新建订阅</button>
+    <button v-if="!cards.length" class="panel-card min-h-40 text-ios-blue font-semibold border-dashed" @pointerenter="emit('warm')" @focus="emit('warm')" @click="emit('edit')">＋ 新建订阅</button>
   </section>
 
 </template>

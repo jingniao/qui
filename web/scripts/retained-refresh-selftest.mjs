@@ -128,6 +128,24 @@ test('operation list keeps same-query rows beside errors and clears rows when ch
   p.page.value++; response = deferred(); const next = p.load(); assert.deepEqual(p.operations.value, []);
   response.resolve({ items: [{ id: 2 }], total: 2 }); await next; assert.equal(p.operations.value[0].id, 2);
 });
+test('routing starts subscription and policy reads together and ignores a late result after navigation', async () => {
+  const sub = deferred(), rules = deferred(), props = { section: 'routing' }, calls = [];
+  const bindings = { defineProps: () => props, defineAsyncComponent: () => ({}), watch() {}, readTogether,
+    portalAPI: {
+      subscription() { calls.push('subscription'); return sub.promise; },
+      routing() { calls.push('routing'); return rules.promise; },
+      nodes: async () => ({ items: [{ id: 'active' }] })
+    } };
+  const p = page('portal/PortalPage.vue', bindings, 'load,routing,subscription,nodes,ready');
+  const first = p.load();
+  assert.deepEqual(calls, ['subscription', 'routing']);
+  props.section = 'nodes'; await p.load();
+  sub.resolve({state:'ready'}); rules.resolve({library:{}}); await first;
+  assert.equal(p.ready.value, true);
+  assert.equal(p.nodes.value[0].id, 'active');
+  assert.equal(p.routing.value, undefined);
+  assert.equal(p.subscription.value, undefined);
+});
 test('portal traffic keeps displayed range and values together until the new read succeeds', async () => {
   let response;
   const bindings = { defineProps: () => ({ section: 'traffic' }), defineAsyncComponent: () => ({}), portalAPI: { traffic: () => response.promise }, watch() {} };

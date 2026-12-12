@@ -4,6 +4,18 @@ import ts from 'typescript';
 const read = path => readFileSync(new URL('../src/' + path, import.meta.url), 'utf8');
 const code = ts.transpileModule(read('app/apiClient.ts'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
 const { request, setCSRFToken } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+const pagination = ts.transpileModule(read('app/pagination.ts'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
+const { allPages } = await import(`data:text/javascript;base64,${Buffer.from(pagination).toString('base64')}`);
+let inflight = 0, peak = 0;
+const result = await allPages(async page => {
+  peak = Math.max(peak, ++inflight);
+  await new Promise(resolve => setTimeout(resolve, 9 - page));
+  inflight--;
+  return { items: [page], total: 8 };
+});
+assert.equal(peak, 3);
+assert.deepEqual(result.items, [1, 2, 3, 4, 5, 6, 7, 8]);
+await assert.rejects(allPages(async () => ({ items: [], total: 1 })), /分页读取不完整/);
 const originalFetch = globalThis.fetch;
 const calls = [];
 globalThis.fetch = (url, options) => new Promise((resolve, reject) => calls.push({ url, options, resolve, reject }));

@@ -98,13 +98,14 @@ try {
   await api.portalAPI.reset(); await api.portalAPI.password('test-only', 'changed-test-only');
   const library = { revision: 0, profiles: [], sets: [] };
   await api.portalAPI.routing();
+  await api.portalAPI.routingDefaults();
   await api.portalAPI.saveRouting(library);
   await api.portalAPI.previewRouting(library, 'clash');
-  assert.deepEqual(calls.slice(-3).map(c => [c.method, c.url]), [
-    ['GET', prefix + 'routing'], ['PUT', prefix + 'routing'], ['POST', prefix + 'routing/preview?format=clash']
+  assert.deepEqual(calls.slice(-4).map(c => [c.method, c.url]), [
+    ['GET', prefix + 'routing?view=cards'], ['GET', prefix + 'routing?view=defaults'], ['PUT', prefix + 'routing'], ['POST', prefix + 'routing/preview?format=clash']
   ]);
   await api.portalAPI.logout();
-  assert.equal(calls.length, 14);
+  assert.equal(calls.length, 15);
   for (const call of calls) {
     assert.equal(call.credentials, 'same-origin');
     assert.equal(call.cache, 'no-store');

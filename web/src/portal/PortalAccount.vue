@@ -8,7 +8,7 @@
         <dt v-if="sessionExpiresAt" class="text-ios-secondary">本次登录到期</dt><dd v-if="sessionExpiresAt">{{ formatDateTime(sessionExpiresAt) }}</dd>
       </dl>
     </section>
-    <form class="panel-card p-6 space-y-4" @submit.prevent="submit">
+    <form v-if="preview || !portalState.session?.ownerPortal" class="panel-card p-6 space-y-4" @submit.prevent="submit">
       <h2 class="text-base font-semibold leading-normal">修改登录密码</h2>
       <label class="block text-sm">当前密码<input v-model="currentPassword" :readonly="preview" type="password" autocomplete="current-password" required class="form-input-base mt-2" /></label>
       <label class="block text-sm">新密码<input v-model="newPassword" :readonly="preview" type="password" autocomplete="new-password" required class="form-input-base mt-2" /></label>

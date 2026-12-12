@@ -17,8 +17,12 @@ const modes = [{id:'smart',title:'智能分流'},{id:'global',title:'全局代�
 type Mode = typeof modes[number]['id'];
 const mode = ref<Mode>(modes.find(m=>m.id===props.initialMode)?.id || 'custom');
 const query = ref('');
-const activeNodes = computed(()=>props.data.nodes.filter(n=>all.value || selected.value.includes(n.id)));
-const filtered = computed(()=>props.data.nodes.filter(n=>n.name.toLowerCase().includes(query.value.trim().toLowerCase())));
+const selectedIds = computed(() => new Set(selected.value));
+const activeNodes = computed(() => all.value ? props.data.nodes : props.data.nodes.filter(n => selectedIds.value.has(n.id)));
+const filtered = computed(() => {
+  const key = query.value.trim().toLowerCase();
+  return key ? props.data.nodes.filter(n => n.name.toLowerCase().includes(key)) : props.data.nodes;
+});
 const sets = computed(()=>[
   ...props.personalSets.map(s=>({id:'personal:'+s.id,name:s.name+' · 个人'})),
   ...props.data.services,
@@ -26,7 +30,11 @@ const sets = computed(()=>[
 ]);
 const manualTypes = [['DOMAIN-SUFFIX','域名及子域名'],['DOMAIN','完整域名'],['DOMAIN-KEYWORD','域名关键词'],['IP-CIDR','IPv4 网段'],['IP-CIDR6','IPv6 网段'],['GEOIP','国家代码'],['GEOSITE','GEOSITE'],['DST-PORT','目标端口']];
 const displayRows = computed(()=>[...props.config.rules].sort((a,b)=>a.priority-b.priority));
-const availableSet = computed(()=>sets.value.find(s=>!displayRows.value.some(r=>r.payload===s.id)));
+const setIds = computed(() => new Set(sets.value.map(s => s.id)));
+const availableSet = computed(() => {
+  const used = new Set(props.config.rules.map(r => r.payload));
+  return sets.value.find(s => !used.has(s.id));
+});
 function toggle(key:string){
   const next=new Set(activeNodes.value.map(n=>n.id));
   if(next.has(key)) next.delete(key); else next.add(key);
@@ -58,14 +66,15 @@ const targets=computed(()=>[
   {id:'DIRECT',name:'直连'},{id:'REJECT',name:'拦截'},
   ...props.config.proxyGroups.filter(g=>g.name!=='自动选择' || g.type!=='url-test').map(g=>({id:g.name,name:g.name}))
 ]);
-function targetValue(target:string){
-  const group=props.config.proxyGroups.find(g=>g.name===target);
-  if(!group) return target;
-  if(group.type==='url-test' && group.name==='自动选择') return '@auto';
+const targetIds = computed(() => new Set(targets.value.map(t => t.id)));
+const groupTargets = computed(() => new Map(props.config.proxyGroups.map(group => {
+  const target = group.name;
+  if(group.type==='url-test' && group.name==='自动选择') return [target, '@auto'] as const;
   const members=parseGroupMembers(group.proxies);
-  if(group.type==='select' && members.length===1 && members[0].startsWith('@endpoint:')) return members[0];
-  return target;
-}
+  const single = group.type==='select' && members.length===1 && members[0].startsWith('@endpoint:');
+  return [target, single ? members[0] : target] as const;
+})));
+function targetValue(target:string) { return groupTargets.value.get(target) ?? target; }
 function changeTarget(r:ClientRule,value:string){
   if(value==='@auto'){r.target=autoGroup(); return}
   if(!value.startsWith('@endpoint:')){r.target=value;return}
@@ -141,7 +150,7 @@ defineExpose({start:()=>applyMode('smart',true)});
           <input v-if="data.nodes.length>6" class="form-input-base" v-model="query" type="search" placeholder="搜索节点" aria-label="搜索节点"/>
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-40 overflow-auto">
             <label v-for="n in filtered" :key="n.id" class="option flex gap-2 items-center cursor-pointer">
-              <input type="checkbox" :checked="all||selected.includes(n.id)" @change="toggle(n.id)"/>
+              <input type="checkbox" :checked="all || selectedIds.has(n.id)" @change="toggle(n.id)"/>
               <span class="truncate" :title="n.name">{{n.name}}</span>
             </label>
             <p v-if="!filtered.length">暂无匹配节点</p>
@@ -159,7 +168,7 @@ defineExpose({start:()=>applyMode('smart',true)});
             <div v-for="(r,i) in displayRows" :key="r.id" :class="{'opacity-60': !r.enabled, 'bg-slate-50': r.type==='MATCH'}" class="rule" role="group" :aria-label="r.type==='MATCH'?'默认出口':'规则 '+(i+1)">
               <strong v-if="r.type==='MATCH'" class="text-sm">{{mode==='global'?'全部流量':'其他流量'}}</strong>
               <select v-else-if="r.type==='RULE-SET'" v-model="r.payload" @change="r.noResolve=false" aria-label="网站或规则集">
-                <option v-if="!sets.some(s=>s.id===r.payload)" :value="r.payload">已失效，请更换</option>
+                <option v-if="!setIds.has(r.payload)" :value="r.payload">已失效，请更换</option>
                 <option v-for="s in sets" :key="s.id" :value="s.id">{{s.name}}</option>
               </select>
               <div v-else class="grid gap-1 min-w-0">
@@ -167,7 +176,7 @@ defineExpose({start:()=>applyMode('smart',true)});
                 <input v-model.trim="r.payload" class="form-input-base" aria-label="匹配内容" :placeholder="r.type==='GEOIP'?'CN':r.type==='IP-CIDR'?'192.168.0.0/16':r.type==='IP-CIDR6'?'2001:db8::/32':'example.com'"/>
               </div>
               <select :value="targetValue(r.target)" @change="changeTarget(r,($event.target as HTMLSelectElement).value)" aria-label="使用节点">
-                <option v-if="!targets.some(t=>t.id===targetValue(r.target))" :value="r.target" disabled>请重新选择</option>
+                <option v-if="!targetIds.has(targetValue(r.target))" :value="r.target" disabled>请重新选择</option>
                 <option v-for="t in targets" :key="t.id" :value="t.id">{{t.name}}</option>
               </select>
               <div v-if="r.type!=='MATCH'" class="flex items-center justify-end gap-1">

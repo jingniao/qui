@@ -1,5 +1,6 @@
 <template>
-  <div class="flex h-screen w-screen overflow-hidden bg-ios-bg">
+  <div class="flex h-screen w-screen overflow-hidden bg-ios-bg"
+    @pointerover="onIntent" @pointerout="cancelIntent" @focusin="onIntent" @pointerdown="onIntent">
     <!-- Desktop & Tablet Sidebar -->
     <div :class="['hidden lg:block shrink-0 transition-all duration-300', sidebarCollapsed ? 'w-20' : 'w-[17rem]']">
       <AppSidebar :collapsed="sidebarCollapsed" @toggle="sidebarCollapsed = !sidebarCollapsed" />
@@ -44,7 +45,7 @@
           <!-- Keyed by path (not fullPath) so a different :id always gets a fresh
                instance, while query-only changes such as ?tab= keep the page. -->
           <router-view v-slot="{ Component, route: viewRoute }">
-            <transition name="fade-fast" mode="out-in">
+            <transition name="fade-fast">
               <component :is="Component" :key="viewRoute.path" />
             </transition>
           </router-view>
@@ -58,12 +59,44 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue';
-import { useRoute } from 'vue-router';
+import { ref, computed, onUnmounted, watch } from 'vue';
+import { useRoute, useRouter, loadRouteLocation } from 'vue-router';
+import { allowPreload } from '../app/preload';
 import AppSidebar from '../components/AppSidebar.vue';
 import ToastContainer from '../components/ToastContainer.vue';
 
 const route = useRoute();
+const router = useRouter();
+let intentTimer: ReturnType<typeof setTimeout> | undefined;
+let pendingLink: HTMLAnchorElement | null = null;
+const warming = new Set<string>();
+
+function cancelIntent(event?: PointerEvent) {
+  if (event?.relatedTarget instanceof Node && pendingLink?.contains(event.relatedTarget)) return;
+  clearTimeout(intentTimer);
+  pendingLink = null;
+}
+function onIntent(event: PointerEvent | FocusEvent) {
+  if (!allowPreload() || !(event.target instanceof Element)) return;
+  const link = event.target.closest<HTMLAnchorElement>('a[href^="/"]');
+  if (!link || link.origin !== location.origin || link.hasAttribute('download')) return;
+  if (event.type === 'pointerover' && (pendingLink === link || (event as PointerEvent).pointerType === 'touch')) return;
+  cancelIntent();
+  const target = router.resolve(link.pathname + link.search);
+  if (!target.meta.adminPage || target.path === route.path || warming.has(target.path)) return;
+  pendingLink = link;
+  const start = () => {
+    pendingLink = null;
+    warming.add(target.path);
+    // Resolve JS only. No component mount, guard bypass or API requests.
+    void loadRouteLocation(target).catch(error => console.warn('页面预加载失败', error))
+      .finally(() => warming.delete(target.path));
+  };
+  if (event.type === 'pointerover') intentTimer = setTimeout(start, 100);
+  else start();
+}
+watch(() => route.fullPath, () => { cancelIntent(); mobileSidebarOpen.value = false; });
+onUnmounted(() => cancelIntent());
 const sidebarCollapsed = ref(false);
 const mobileSidebarOpen = ref(false);
 
@@ -73,12 +106,9 @@ const isFluidPage = computed(() => {
 </script>
 
 <style scoped>
-.fade-fast-enter-active,
-.fade-fast-leave-active {
-  transition: opacity 0.15s ease;
+@media (prefers-reduced-motion: no-preference) {
+  .fade-fast-enter-active { transition: opacity 90ms ease-out; }
+  .fade-fast-enter-from { opacity: 0.65; }
 }
-.fade-fast-enter-from,
-.fade-fast-leave-to {
-  opacity: 0;
-}
+.fade-fast-leave-active { display: none; }
 </style>

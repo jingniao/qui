@@ -683,3 +683,11 @@ legend {
 legend + * {
   clear: both;
 }
+
+/* Skip offscreen layout and paint, retaining DOM, keyboard navigation and find. */
+@supports (content-visibility: auto) {
+  .defer-card, .defer-row { content-visibility: auto; }
+  .defer-card { contain-intrinsic-block-size: auto 260px; }
+  .defer-row { contain-intrinsic-block-size: auto 76px; }
+  .defer-card:focus-within, .defer-row:focus-within { content-visibility: visible; }
+}

@@ -292,6 +292,7 @@
     >
       <div
         v-for="node in filteredNodes"
+        :class="{ 'defer-card': activeMoreId !== node.id && filteredNodes.length > 24 }"
         :key="node.id"
         class="bg-white rounded-[24px] p-5 shadow-[0_4px_24px_rgba(0,0,0,0.03)] border border-black/[0.05] hover:shadow-[0_8px_30px_rgba(0,0,0,0.08)] hover:-translate-y-0.5 transition-all duration-300 flex flex-col justify-between space-y-4"
       >
@@ -1335,9 +1336,10 @@ const {
 watch([searchKeyword, filterSource, filterProtocol, filterStatus], applyFilter);
 
 // Flag resolution helper
+const serverIndex = computed(() => new Map(servers.value.map(server => [server.id, server])));
 function getCountryInfo(node: ProxyNodeItem): CountryInfo {
   // Self-hosted inbounds take their server's flag; imported nodes only have a name.
-  const server = node.sourceType === 'self_hosted' ? servers.value.find(item => item.id === node.sourceId) : undefined;
+  const server = node.sourceType === 'self_hosted' ? serverIndex.value.get(node.sourceId!) : undefined;
   if (server) return resolveCountryInfo({ region: getNodeMeta(server.id).region, countryCode: server.countryCode, name: server.name, hostname: server.hostname });
   return resolveCountryInfo({ name: node.name, hostname: node.server });
 }

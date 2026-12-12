@@ -245,20 +245,16 @@
       </div>
     </div>
 
-    <!-- User Account & Logout Area (Left Sidebar) -->
-    <div v-if="!isCollapsed" class="border-t border-black/[0.05] p-3 space-y-2 shrink-0">
-      <!-- Portal Preview Link for Owner -->
-      <router-link
-        v-if="isOwner"
-        to="/portal-preview"
-        class="flex items-center justify-between px-3 py-1.5 rounded-xl text-xs font-medium text-ios-blue bg-ios-blue/[0.06] hover:bg-ios-blue/[0.12] transition-colors"
-      >
-        <span>前台使用 · 只读预览</span>
-        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+    <div v-if="isOwner" class="shrink-0 border-t border-black/[0.05] px-3 pt-3">
+      <button type="button" class="w-full flex items-center justify-center gap-2 rounded-xl text-sm font-medium text-ios-blue bg-ios-blue/[0.07] hover:bg-ios-blue/[0.13] transition-colors h-10"
+        title="切换到用户端" aria-label="切换到用户端" :aria-busy="switchingPortal" :disabled="switchingPortal" @click="switchPortal">
+        <svg aria-hidden="true" class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 7h17l-4-4M21 17H4l4 4" />
         </svg>
-      </router-link>
-
+        <span v-if="!isCollapsed">{{ switchingPortal ? '切换中…' : '切换到用户端' }}</span>
+      </button>
+    </div>
+    <div v-if="!isCollapsed" class="p-3 space-y-2 shrink-0">
       <!-- User Card with Profile & Logout -->
       <div class="flex items-center justify-between gap-2 p-2 rounded-2xl bg-white border border-black/[0.06] shadow-2xs">
         <button
@@ -298,7 +294,7 @@
     </div>
 
     <!-- Collapsed mode User Profile & Logout -->
-    <div v-else class="border-t border-black/[0.05] p-2 flex flex-col items-center space-y-2 shrink-0">
+    <div v-else class="p-2 flex flex-col items-center space-y-2 shrink-0">
       <!-- User Center Avatar Button -->
       <div class="relative group/user">
         <button
@@ -521,6 +517,19 @@ function toggleCollapse() {
 
 // User Center state
 const userCenterOpen = ref(false);
+const switchingPortal = ref(false);
+async function switchPortal() {
+  if (switchingPortal.value) return;
+  switchingPortal.value = true;
+  try {
+    await request<void>('/auth/switch-portal', 'POST');
+    // Drop any previous portal identity and its cached data before rendering.
+    window.location.assign('/portal/overview');
+  } catch (error) {
+    switchingPortal.value = false;
+    showToast((error as Error).message, 'error');
+  }
+}
 const currentPassword = ref('');
 const newPassword = ref('');
 const confirmPassword = ref('');

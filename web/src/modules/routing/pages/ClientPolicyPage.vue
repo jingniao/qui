@@ -252,7 +252,7 @@
         :data="personal.data" :config="clientConfig" :personal-sets="sets" :initial-mode="simpleTemplate"
         v-model:name="policyNameInput" v-model:all="followAll" v-model:selected="picked" @mode="setSimpleTemplate" />
       <!-- 弹窗内部：左边选择模块，右边设置对应模块内容 -->
-      <div v-show="!simpleEdit" @click="activeRuleMenuId = null" class="flex flex-col md:flex-row gap-6 flex-1 min-h-0 h-full overflow-hidden">
+      <div v-if="!personal || advancedMounted" v-show="!simpleEdit" @click="activeRuleMenuId = null" class="flex flex-col md:flex-row gap-6 flex-1 min-h-0 h-full overflow-hidden">
         <!-- 左侧导航：模块选择（紧凑缩窄，悬停浮窗查看详细描述） -->
         <div class="w-full md:w-56 lg:w-60 shrink-0 space-y-2 border-b md:border-b-0 md:border-r border-black/[0.06] pb-4 md:pb-0 md:pr-4 overflow-y-auto h-full pr-1">
           <div class="px-2 py-1 text-xs font-semibold text-neutral-400 uppercase tracking-wider">
@@ -381,7 +381,7 @@
                 </div>
                 <div class="grid sm:grid-cols-2 gap-2 max-h-52 overflow-auto text-sm">
                   <label v-for="n in shownNodes" :key="n.id" class="rounded-xl bg-white p-3 border flex items-center gap-2">
-                    <input type="checkbox" :checked="followAll || picked.includes(n.id)" @change="toggleNode(n.id)"/>{{n.name}}
+                    <input type="checkbox" :checked="followAll || pickedIds.has(n.id)" @change="toggleNode(n.id)"/>{{n.name}}
                   </label>
                   <p v-if="!shownNodes.length">没有匹配的可用节点</p>
                 </div>
@@ -2287,7 +2287,6 @@
       title="策略版本与修订信息"
       :message="'配置修订版本：#' + clientConfig.version + '\n订阅模板版本：#' + activeRevision + '\n最后更新时间：' + formatDateTime(clientConfig.updatedAt) + '\n最后操作人：' + (clientConfig.updatedBy || 'Owner') + '\n\n配置有修改时推进配置版本；设为订阅模板时推进订阅模板版本。客户端更新订阅后生效。'"
       confirmText="知道了"
-      :showCancel="false"
       @confirm="showVersionDialog = false"
     />
 
@@ -2354,8 +2353,13 @@ const sets = ref<RoutingLibrary['sets']>([]);
 const picked = ref<string[]>([]);
 const followAll = ref(true);
 const nodeQuery = ref('');
-const shownNodes = computed(() => (personal?.data.nodes || []).filter(n=>n.name.toLowerCase().includes(nodeQuery.value.trim().toLowerCase())));
-const usedNodes = computed(() => (personal?.data.nodes || []).filter(n=>followAll.value || picked.value.includes(n.id)));
+const pickedIds = computed(() => new Set(picked.value));
+const shownNodes = computed(() => {
+  const nodes = personal?.data.nodes ?? [];
+  const key = nodeQuery.value.trim().toLowerCase();
+  return key ? nodes.filter(n => n.name.toLowerCase().includes(key)) : nodes;
+});
+const usedNodes = computed(() => (personal?.data.nodes ?? []).filter(n => followAll.value || pickedIds.value.has(n.id)));
 const draftID = ref('');
 function uid() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2,'0')).join('');
@@ -2430,6 +2434,11 @@ const showVersionDialog = ref(false);
 // 配置弹窗模态页面状态
 const configModalVisible = ref(false);
 const simpleEdit = ref(false);
+const advancedMounted = ref(false);
+watch([configModalVisible, simpleEdit], ([visible, simple]) => {
+  if (!visible) advancedMounted.value = false;
+  else if (!simple) advancedMounted.value = true;
+});
 const simpleFields = ref<InstanceType<typeof SimplePolicyFields>>();
 const simpleTemplate = computed(()=>String(draftMetadata.value.simpleMode || 'custom'));
 function setSimpleTemplate(value:string){
@@ -4548,9 +4557,13 @@ async function loadChoices() {
 }
 
 watch(()=>personal?.data.library.revision,()=>{if(personal)syncCards()});
+watch([pickedIds, followAll], () => {
+  if (!personal) return;
+  const source = personal.data.candidates;
+  candidates.value = { ...source, items: source.items.filter(c => followAll.value || pickedIds.value.has('@endpoint:' + c.ref)) };
+}, { flush: 'sync' });
 watch([picked,followAll,sets,policyNameInput,policyDescInput],()=>{
   if(!personal) return;
-  candidates.value={...personal.data.candidates,items:personal.data.candidates.items.filter(c=>followAll.value||picked.value.includes('@endpoint:'+c.ref))};
   if(configModalVisible.value){isDirty.value=true;previewGeneration++;previewResult.value=null;}
 },{deep:true,flush:'sync'});
 onMounted(() => {

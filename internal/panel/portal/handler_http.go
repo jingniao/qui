@@ -21,6 +21,7 @@ type Handler struct {
 
 // Register wires Owner account management and the separate end-user API.
 func (h *Handler) Register(mux *http.ServeMux) {
+	mux.Handle("POST /api/v1/auth/switch-portal", h.Auth.Require(http.HandlerFunc(h.switchPortal), true))
 	mux.Handle("GET /api/v1/users/{id}/portal-preview", h.Auth.Require(http.HandlerFunc(h.preview), true))
 	mux.Handle("PUT /api/v1/users/{id}/login", h.Auth.Require(http.HandlerFunc(h.setLogin), true))
 	mux.Handle("DELETE /api/v1/users/{id}/sessions", h.Auth.Require(http.HandlerFunc(h.deleteSessions), true))

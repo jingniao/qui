@@ -211,7 +211,7 @@ func (r *Repository) Save(ctx context.Context, userID string, input Input) (User
 	// max_devices and max_connections are retired (plan C10): a new user gets
 	// values the CHECK constraints accept and an update leaves them alone.
 	if create {
-		_, err = tx.ExecContext(ctx, "INSERT INTO users(id,username,display_name,status,expires_at,traffic_limit,max_devices,max_connections,protocols_json,remark,created_at) VALUES(?,?,?,?,?,?,1,10000,?,?,?)", userID, input.Username, input.DisplayName, input.Status, input.ExpiresAt, input.TrafficLimit, string(protocols), input.Remark, created)
+		err = insertUser(ctx, tx, userID, input, protocols, created)
 	} else {
 		_, err = tx.ExecContext(ctx, "UPDATE users SET display_name=?,status=?,expires_at=?,traffic_limit=?,protocols_json=?,remark=? WHERE id=?", input.DisplayName, input.Status, input.ExpiresAt, input.TrafficLimit, string(protocols), input.Remark, userID)
 	}
@@ -566,4 +566,39 @@ func (r *Repository) RotateCredential(ctx context.Context, deviceID, protocol st
 		return result, err
 	}
 	return result, nil
+}
+
+func insertUser(ctx context.Context, tx *sql.Tx, userID string, input Input, protocols []byte, created string) error {
+	_, err := tx.ExecContext(ctx, "INSERT INTO users(id,username,display_name,status,expires_at,traffic_limit,max_devices,max_connections,protocols_json,remark,created_at) VALUES(?,?,?,?,?,?,1,10000,?,?,?)", userID, input.Username, input.DisplayName, input.Status, input.ExpiresAt, input.TrafficLimit, string(protocols), input.Remark, created)
+	return err
+}
+
+// OwnerPortalUser creates an independent proxy identity without grants. A matching
+// username is never proof that an existing proxy account belongs to this Owner.
+func (r *Repository) OwnerPortalUser(ctx context.Context, tx *sql.Tx, adminID, username string) (string, error) {
+	var uid string
+	err := tx.QueryRowContext(ctx, "SELECT user_id FROM owner_portal_users WHERE admin_id=?", adminID).Scan(&uid)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return uid, err
+	}
+	uid, err = id.New()
+	if err != nil {
+		return "", err
+	}
+	input := Input{Username: "owner_" + uid[:16], DisplayName: username, Remark: "管理员自带账号"}
+	if err := input.Validate(); err != nil {
+		return "", err
+	}
+	protocols, err := json.Marshal(input.AllowedProtocols)
+	if err != nil {
+		return "", err
+	}
+	if err := insertUser(ctx, tx, uid, input, protocols, timestamp(time.Now())); err != nil {
+		return "", err
+	}
+	if _, err := r.ensureAccessIdentityTx(ctx, tx, uid); err != nil {
+		return "", err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO owner_portal_users(admin_id,user_id) VALUES(?,?)", adminID, uid)
+	return uid, err
 }

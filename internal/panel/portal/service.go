@@ -73,7 +73,7 @@ func (s *Service) Session(ctx context.Context, token string) (Session, error) {
 	if token == "" || len(token) > 128 {
 		return Session{}, auth.ErrUnauthorized
 	}
-	id, err := s.Repository.SessionUser(ctx, auth.HashToken(token))
+	id, expires, switched, err := s.Repository.sessionInfo(ctx, auth.HashToken(token))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, auth.ErrUnauthorized
 	}
@@ -81,7 +81,7 @@ func (s *Service) Session(ctx context.Context, token string) (Session, error) {
 		return Session{}, err
 	}
 	a, err := s.Repository.Account(ctx, id)
-	if errors.Is(err, ErrNotFound) || err == nil && !a.LoginEnabled {
+	if errors.Is(err, ErrNotFound) || err == nil && !a.LoginEnabled && !switched {
 		return Session{}, auth.ErrUnauthorized
 	}
 	if err != nil {
@@ -91,11 +91,7 @@ func (s *Service) Session(ctx context.Context, token string) (Session, error) {
 	if err != nil {
 		return Session{}, err
 	}
-	expires, err := s.Repository.SessionExpiry(ctx, auth.HashToken(token))
-	if errors.Is(err, sql.ErrNoRows) {
-		return Session{}, auth.ErrUnauthorized
-	}
-	return Session{IsAuthenticated: true, CurrentUser: p, CSRFToken: auth.CSRF(token), ExpiresAt: expires}, err
+	return Session{IsAuthenticated: true, CurrentUser: p, CSRFToken: auth.CSRF(token), ExpiresAt: expires, OwnerPortal: switched}, nil
 }
 
 func (s *Service) Login(ctx context.Context, username, password, ip string) (string, Session, error) {

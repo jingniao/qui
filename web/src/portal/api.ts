@@ -5,6 +5,8 @@ export interface RoutingLibrary {
  profiles: (Choice & { template: RuleTemplate; endpoints?:string[]; description?:string; createdAt?:string; updatedAt?:string; uiMetadata?:Record<string,unknown> })[];
  sets: (Choice & { lines: string })[];
 }
+export type RoutingDefaults = Pick<RoutingData, 'presets' | 'recommendedDns'>;
+export type RoutingCards = Omit<RoutingData, keyof RoutingDefaults>;
 export interface RoutingData {
  library: RoutingLibrary;
  nodes: Choice[];
@@ -26,7 +28,7 @@ export interface Profile {
 export interface PortalNode { id: string; name: string; region: string; status: string; online: boolean; /** absent on an older panel */ protocols?: string[]; }
 export interface Subscription { state: 'ready' | 'missing' | 'not_recoverable'; path?: string; formats?: { id: string; url: string }[]; defaultFormat?: string; }
 export interface Snapshot { me: Profile; nodes: { items: PortalNode[] }; subscription: Subscription; }
-export interface Session { isAuthenticated: boolean; currentUser: Profile; csrfToken: string; expiresAt?: string; }
+export interface Session { ownerPortal?: boolean; isAuthenticated: boolean; currentUser: Profile; csrfToken: string; expiresAt?: string; }
 export interface Traffic { items: { bucket: string; uploadBytes: number; downloadBytes: number }[]; granularity: string; }
 export const portalState = reactive<{ session: Session | null }>({ session: null });
 
@@ -102,7 +104,8 @@ export const portalAPI = {
  me: () => request<Profile>('/api/v1/portal/me'),
   nodes: () => request<{ items: PortalNode[] }>('/api/v1/portal/nodes'),
   subscription: () => request<Subscription>('/api/v1/portal/subscription'),
-  routing: () => request<RoutingData>('/api/v1/portal/routing'),
+  routing: () => request<RoutingCards>('/api/v1/portal/routing?view=cards'),
+  routingDefaults: () => request<RoutingDefaults>('/api/v1/portal/routing?view=defaults'),
   saveRouting: (library: RoutingLibrary) => request<RoutingLibrary>('/api/v1/portal/routing', 'PUT', library),
   previewRouting: (library: RoutingLibrary, format: string) => request<ClientPolicyPreview>(`/api/v1/portal/routing/preview?format=${encodeURIComponent(format)}`, 'POST', library),
   reset: () => request<Subscription>('/api/v1/portal/subscription/reset', 'POST'),

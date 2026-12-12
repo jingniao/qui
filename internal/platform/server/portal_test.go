@@ -561,3 +561,96 @@ func TestPortalMeExplainsWireGuardAndValidatesTrafficRange(t *testing.T) {
 		t.Fatalf("invalid traffic range: %d", r.Code)
 	}
 }
+
+func TestOwnerPortalSwitch(t *testing.T) {
+	t.Parallel()
+	app := testServer(t)
+	owner := budgetOwner(t, app)
+	const path = "/api/v1/auth/switch-portal"
+	const sessionPath = "/api/v1/portal/auth/session"
+	other := portalUser(t, app, owner, "budget_owner")
+	normal := portalLogin(t, app, other.Username, portalPassword)
+	bad := owner
+	bad.csrf = ""
+	if r := bad.call("POST", path, nil); r.Code != 403 {
+		t.Fatal("missing CSRF", r.Code)
+	}
+	if r := owner.call("POST", "/api/v1/admins", map[string]any{"username": "portal_viewer", "password": "portal-viewer-password", "displayName": "Viewer", "role": "Viewer"}); r.Code != 201 {
+		t.Fatal(r.Code)
+	}
+	login := (budgetHTTP{app: app}).call("POST", "/api/v1/auth/login", map[string]string{"username": "portal_viewer", "password": "portal-viewer-password"})
+	var authView auth.Session
+	if login.Code != 200 || json.Unmarshal(login.Body.Bytes(), &authView) != nil {
+		t.Fatal("viewer login", login.Code)
+	}
+	viewer := budgetHTTP{app: app, cookie: login.Result().Cookies()[0], csrf: authView.CSRFToken}
+	if r := viewer.call("POST", path, nil); r.Code != 403 {
+		t.Fatal("viewer", r.Code)
+	}
+	enter := func() (budgetHTTP, string) {
+		t.Helper()
+		r := owner.call("POST", path, map[string]string{"userId": other.ID})
+		if r.Code != 204 || len(r.Result().Cookies()) != 1 {
+			t.Fatal("switch", r.Code, r.Body.String())
+		}
+		c := budgetHTTP{app: app, cookie: r.Result().Cookies()[0]}
+		resp := c.call("GET", sessionPath, nil)
+		var view portal.Session
+		if resp.Code != 200 || json.Unmarshal(resp.Body.Bytes(), &view) != nil || !view.OwnerPortal || view.CurrentUser.ID == other.ID || view.CurrentUser.ID == "" {
+			t.Fatal("dedicated identity", resp.Code)
+		}
+		c.csrf = view.CSRFToken
+		if c.csrf == owner.csrf || c.cookie.Name == owner.cookie.Name {
+			t.Fatal("shared credentials")
+		}
+		if x := c.call("GET", "/api/v1/portal/routing", nil); x.Code != 200 {
+			t.Fatal("routing", x.Code, x.Body.String())
+		}
+		return c, view.CurrentUser.ID
+	}
+	first, id := enter()
+	if r := first.call("POST", "/api/v1/portal/auth/logout", nil); r.Code != 204 {
+		t.Fatal("return", r.Code)
+	}
+	second, id2 := enter()
+	third, id3 := enter()
+	if id != id2 || id != id3 || second.call("GET", sessionPath, nil).Code != 401 {
+		t.Fatal("identity reuse or session rotation")
+	}
+	if r := owner.call("POST", "/api/v1/auth/logout", nil); r.Code != 204 {
+		t.Fatal("admin logout", r.Code)
+	}
+	if third.call("GET", sessionPath, nil).Code != 401 || normal.call("GET", sessionPath, nil).Code != 200 {
+		t.Fatal("logout isolation")
+	}
+}
+
+func TestPortalRoutingReadViews(t *testing.T) {
+	t.Parallel()
+	app := testServer(t)
+	owner := budgetOwner(t, app)
+	account := portalUser(t, app, owner, "routing_views")
+	client := portalLogin(t, app, account.Username, portalPassword)
+	get := func(query string) map[string]any {
+		t.Helper()
+		r := client.call("GET", "/api/v1/portal/routing"+query, nil)
+		var data map[string]any
+		if r.Code != 200 || r.Header().Get("Cache-Control") != "no-store" || json.Unmarshal(r.Body.Bytes(), &data) != nil {
+			t.Fatal(query, r.Code)
+		}
+		return data
+	}
+	full, cards, defaults := get(""), get("?view=cards"), get("?view=defaults")
+	if len(defaults) != 2 || defaults["presets"] == nil || defaults["recommendedDns"] == nil {
+		t.Fatal("unexpected editor defaults")
+	}
+	for k, v := range defaults {
+		if _, ok := cards[k]; ok {
+			t.Fatal("duplicate editor field", k)
+		}
+		cards[k] = v
+	}
+	if !reflect.DeepEqual(full, cards) {
+		t.Fatal("split reads differ from full routing data")
+	}
+}

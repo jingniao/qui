@@ -1,18 +1,57 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type Connect } from 'vite'
+import { brotliCompressSync, brotliDecompressSync, constants, gzipSync, gunzipSync } from 'node:zlib'
+import compression from 'compression'
 import vue from '@vitejs/plugin-vue'
 import path from 'path'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 // https://vitejs.dev/config/
 let embedOutputDirectory = path.resolve(__dirname, 'dist')
 export default defineConfig({
   plugins: [vue(), {
     name: 'local-admin-login',
+    configureServer(server) {
+      // Only compress the dev module graph. Leave proxied requests and HMR alone.
+      // compression supports Connect at runtime, but its declarations target Express.
+      const compress = compression({
+        threshold: 1024, level: 4,
+        brotli: { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } }
+      }) as Connect.NextHandleFunction
+      server.middlewares.use((req, res, next) => {
+        if (req.method !== 'GET' || !/^\/(src|node_modules\/\.vite|@vite)\//.test(req.url ?? '')) return next()
+        compress(req, res, next)
+      })
+    },
     apply: 'serve',
     transformIndexHtml(_html, { originalUrl, path }) {
       const pathname = new URL(originalUrl ?? path, 'http://localhost').pathname
       if (pathname === '/login' || pathname === '/login/') {
         return [{ tag: 'meta', attrs: { name: 'qui-entry', content: 'admin' }, injectTo: 'head' }]
+      }
+    }
+  }, {
+    name: 'compressed-static-assets',
+    apply: 'build',
+    enforce: 'post',
+    // Vite injects chunk dependency maps after user generateBundle hooks.
+    // Only compress the final bytes written to disk.
+    writeBundle(output, bundle) {
+      for (const entry of Object.values(bundle)) {
+        const name = entry.fileName
+        if (!/^assets\/.+\.(js|css|svg)$/.test(name)) continue
+        const file = path.resolve(output.dir ?? embedOutputDirectory, name)
+        const raw = readFileSync(file)
+        if (raw.length < 1024) continue
+        const variants = {
+          br: brotliCompressSync(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } }),
+          gz: gzipSync(raw, { level: 6 }),
+        }
+        for (const [suffix, source] of Object.entries(variants)) {
+          if (source.length >= raw.length) continue
+          const decoded = suffix === 'br' ? brotliDecompressSync(source) : gunzipSync(source)
+          if (!decoded.equals(raw)) throw new Error('静态文件压缩校验失败 ' + name)
+          writeFileSync(file + '.' + suffix, source)
+        }
       }
     }
   }, {

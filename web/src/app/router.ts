@@ -1,5 +1,4 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
-import MainLayout from '../layouts/MainLayout.vue';
 import { setupNavigationGuards } from './guards';
 import { adminEntryPage } from './adminEntry';
 
@@ -35,7 +34,7 @@ const routes: RouteRecordRaw[] = [
   // Main application routes wrapped with MainLayout
   {
     path: '/',
-    component: MainLayout,
+    component: () => import('../layouts/MainLayout.vue'),
     meta: { adminPage: true },
     children: [
       // 1. Dashboard

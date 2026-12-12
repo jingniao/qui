@@ -5,7 +5,7 @@
     <template v-else-if="ready">
       <PortalOverview v-if="section === 'overview'" :me="me!" :subscription="subscription!" :addresses="onlineAddresses" :preview="preview" />
       <PortalSubscription v-else-if="section === 'subscription'" :subscription="subscription!" :preview="preview" @update="subscription = $event" />
-      <PortalRouting v-else-if="section === 'routing' && !preview" :subscription="subscription!" />
+      <PortalRouting v-else-if="section === 'routing' && !preview && routing" :data="routing" :subscription="subscription!" />
       <PortalNodes v-else-if="section === 'nodes'" :items="nodes" />
       <PortalTraffic v-else-if="section === 'traffic'" :traffic="traffic" :range="displayedRange" :preview="preview" @range="selectRange" />
       <PortalAccount v-else-if="section === 'account'" :me="me!" :preview="preview" />
@@ -13,20 +13,24 @@
   </div>
 </template>
 <script setup lang="ts">
+import { sections, warmSection } from './sections';
 import { readTogether } from '../app/readTogether';
 import { ref, watch, computed, defineAsyncComponent, onMounted, onUnmounted } from 'vue';
-import { portalAPI, type Snapshot, type Traffic, type Profile, type Subscription, type PortalNode } from './api';
+import { portalAPI, type RoutingCards, type Snapshot, type Traffic, type Profile, type Subscription, type PortalNode } from './api';
 import ErrorState from '../components/ErrorState.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
-const PortalOverview = defineAsyncComponent(() => import('./PortalOverview.vue'));
-const PortalSubscription = defineAsyncComponent(() => import('./PortalSubscription.vue'));
-const PortalRouting = defineAsyncComponent(() => import('./PortalRouting.vue'));
-const PortalNodes = defineAsyncComponent(() => import('./PortalNodes.vue'));
-const PortalTraffic = defineAsyncComponent(() => import('./PortalTraffic.vue'));
-const PortalAccount = defineAsyncComponent(() => import('./PortalAccount.vue'));
+const PortalOverview = defineAsyncComponent(() => sections.overview());
+const PortalSubscription = defineAsyncComponent(() => sections.subscription());
+const PortalRouting = defineAsyncComponent(() => sections.routing());
+const PortalNodes = defineAsyncComponent(() => sections.nodes());
+const PortalTraffic = defineAsyncComponent(() => sections.traffic());
+const PortalAccount = defineAsyncComponent(() => sections.account());
 const props = defineProps<{ section: string; preview?: boolean; snapshot?: Snapshot }>();
 const me = ref<Profile>(), subscription = ref<Subscription>(), nodes = ref<PortalNode[]>([]);
 const loading = ref(false), error = ref('');
+const routing = ref<RoutingCards>();
+// Only retain read-only lists in this mounted portal, never tokens or drafts.
+const recent = { nodes: 0, traffic: 0 };
 const loadedSection = ref('');
 const ready = computed(() => loadedSection.value === props.section);
 const onlineAddresses = ref<{ address: string; allowed: boolean; active: boolean }[]>([]);
@@ -37,11 +41,12 @@ async function loadTraffic() {
   const current = ++trafficGeneration, requested = range.value;
   try {
     const result = await portalAPI.traffic(requested);
-    if (current === trafficGeneration) { traffic.value = result; displayedRange.value = requested; loadedSection.value = 'traffic'; error.value = ''; }
+    if (current === trafficGeneration) { traffic.value = result; displayedRange.value = requested; recent.traffic = Date.now(); loadedSection.value = 'traffic'; error.value = ''; }
   } catch (e) { if (current === trafficGeneration) showReadError(e); }
 }
 function showReadError(errorValue: unknown) {
   if ([401, 403, 404].includes((errorValue as { status: number }).status)) {
+    recent.nodes = recent.traffic = 0; routing.value = undefined;
     loadedSection.value = ''; me.value = undefined; subscription.value = undefined;
     nodes.value = []; onlineAddresses.value = []; traffic.value = { items: [], granularity: 'daily' };
   }
@@ -58,10 +63,15 @@ async function load() {
       const [profile, sub, devices] = await readTogether([portalAPI.me(), portalAPI.subscription(), portalAPI.devicesOnline()]);
       if (current !== generation) return;
       me.value = profile; subscription.value = sub; onlineAddresses.value = devices.items;
-    } else if (section === 'subscription' || section === 'routing') {
+    } else if (section === 'routing') {
+      const [sub, data] = await readTogether([portalAPI.subscription(), portalAPI.routing()]);
+      if (current !== generation) return;
+      subscription.value = sub;
+      routing.value = data;
+    } else if (section === 'subscription') {
       const result = await portalAPI.subscription(); if (current !== generation) return; subscription.value = result;
     } else if (section === 'nodes') {
-      const result = await portalAPI.nodes(); if (current !== generation) return; nodes.value = result.items;
+      const result = await portalAPI.nodes(); if (current !== generation) return; nodes.value = result.items; recent.nodes = Date.now();
     } else if (section === 'account') {
       const result = await portalAPI.me(); if (current !== generation) return; me.value = result;
     } else if (section === 'traffic') { await loadTraffic(); return; }
@@ -69,7 +79,15 @@ async function load() {
   } catch (e) { if (current === generation) showReadError(e); }
   finally { if (current === generation) loading.value = false; }
 }
-watch(() => [props.section, props.snapshot], () => void load(), { immediate: true });
+watch(() => [props.section, props.snapshot], () => {
+  const section = props.section;
+  warmSection(section);
+  if (section !== 'routing') routing.value = undefined;
+  if (!props.preview && (section === 'nodes' || section === 'traffic') && Date.now() - recent[section] < 15000) {
+    loadedSection.value = section;
+  }
+  void load();
+}, { immediate: true });
 function selectRange(next: typeof range.value) {
   range.value = next;
   if (!props.preview && props.section === 'traffic') void loadTraffic();

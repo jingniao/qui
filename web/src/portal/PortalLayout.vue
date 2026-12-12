@@ -3,13 +3,15 @@
     <header class="bg-white border-b border-black/[0.08] px-4 sm:px-6 py-4 flex justify-between items-center gap-3">
       <span class="font-semibold truncate">{{ name }} <span v-if="preview" class="text-ios-blue text-xs">只读预览</span></span>
       <router-link v-if="preview" to="/users" class="ios-btn-secondary shrink-0">返回用户管理</router-link>
-      <button v-else class="ios-btn-secondary shrink-0" @click="logout">退出登录</button>
+      <button v-else class="ios-btn-secondary shrink-0" :disabled="leaving" @click="logout">
+        {{ portalState.session?.ownerPortal ? '返回后台' : '退出登录' }}
+      </button>
     </header>
     <main class="max-w-6xl mx-auto p-4 sm:p-6 space-y-6">
       <p v-if="sessionError" role="status" class="text-sm text-ios-red">{{ sessionError }}</p>
       <nav class="flex gap-2 overflow-x-auto flex-nowrap -mx-1 px-1 pb-1">
         <button v-for="item in sections" :key="item.id" class="ios-btn-secondary shrink-0 whitespace-nowrap"
-          :class="section === item.id ? 'text-ios-blue bg-blue-50' : ''" @click="navigate(item.id)">{{ item.label }}</button>
+          :class="section === item.id ? 'text-ios-blue bg-blue-50' : ''" @pointerenter="warmSection(item.id, true)" @focus="warmSection(item.id, true)" @click="navigate(item.id)">{{ item.label }}</button>
       </nav>
       <PortalPage :section="section" :preview="preview" :snapshot="snapshot" />
     </main>
@@ -19,6 +21,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { portalAPI, portalState, refreshPortalSession, type Snapshot } from './api';
+import { warmSection } from './sections';
 import PortalPage from './PortalPage.vue';
 const props = defineProps<{ preview?: boolean; snapshot?: Snapshot }>();
 const route = useRoute(), router = useRouter(), previewSection = ref('overview');
@@ -37,8 +40,18 @@ async function visibilityChanged() {
 }
 onMounted(() => document.addEventListener('visibilitychange', visibilityChanged));
 onUnmounted(() => document.removeEventListener('visibilitychange', visibilityChanged));
+const leaving = ref(false);
 async function logout() {
-  try { await portalAPI.logout(); await router.replace('/'); }
-  catch (e) { window.alert((e as Error).message); }
+  if (leaving.value) return;
+  const returnToAdmin = portalState.session?.ownerPortal;
+  leaving.value = true;
+  try {
+    await portalAPI.logout();
+    if (returnToAdmin) window.location.replace('/dashboard');
+    else await router.replace('/');
+  } catch (e) {
+    leaving.value = false;
+    window.alert((e as Error).message);
+  }
 }
 </script>

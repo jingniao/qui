@@ -873,6 +873,9 @@ func staticHandler(files fs.FS, adminEntry func(context.Context) string) http.Ha
 		if err == nil && !stat.IsDir() {
 			if strings.HasPrefix(name, "assets/") {
 				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				if serveCompressedAsset(files, fileServer, w, r, name) {
+					return
+				}
 			} else {
 				w.Header().Set("Cache-Control", "no-cache")
 			}

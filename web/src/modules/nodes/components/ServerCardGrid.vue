@@ -14,7 +14,7 @@
         @dragend="dragging = ''; dropTarget = ''"
         @click="handleCardClick(node)"
         class="rounded-[24px] px-5 py-4 shadow-[0_4px_24px_rgba(0,0,0,0.03)] border border-black/[0.05] hover:shadow-[0_8px_30px_rgba(0,0,0,0.08)] hover:-translate-y-0.5 transition-all duration-300 flex flex-col justify-between space-y-3 cursor-pointer group"
-        :class="[serverStatus(node, clockNow).key === 'offline' ? 'bg-ios-fill' : 'bg-white', { 'ring-2 ring-ios-blue/40': dropTarget === node.id && dragging !== node.id, 'opacity-50': dragging === node.id }]"
+        :class="[serverStatus(node, clockNow).key === 'offline' ? 'bg-ios-fill' : 'bg-white', { 'defer-card': nodes.length > 24 && !dragging, 'ring-2 ring-ios-blue/40': dropTarget === node.id && dragging !== node.id, 'opacity-50': dragging === node.id }]"
       >
         <!-- Card Top Details -->
         <div class="space-y-2.5">

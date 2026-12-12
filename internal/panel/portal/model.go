@@ -24,6 +24,7 @@ type Profile struct {
 }
 
 type Session struct {
+	OwnerPortal     bool      `json:"ownerPortal,omitempty"`
 	IsAuthenticated bool      `json:"isAuthenticated"`
 	CurrentUser     Profile   `json:"currentUser"`
 	CSRFToken       string    `json:"csrfToken"`

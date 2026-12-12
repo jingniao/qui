@@ -11,7 +11,9 @@ import (
 	"proxycontrol/internal/panel/auth"
 	"proxycontrol/internal/panel/node"
 	"proxycontrol/internal/panel/proxy"
+	"proxycontrol/internal/panel/subscription"
 	subproxy "proxycontrol/internal/panel/subscription/proxy"
+	"proxycontrol/internal/panel/subscription/rules"
 	"proxycontrol/internal/panel/subscription/source/published"
 	pb "proxycontrol/pkg/contracts/agentpb"
 )
@@ -154,9 +156,80 @@ func TestNodeRelayRealCredentialShareAndPortal(t *testing.T) {
 	if response.Code != 200 || !strings.Contains(response.Body.String(), "Quota Node 经 HK to US") || strings.Contains(response.Body.String(), ca.Secret) {
 		t.Fatal(response.Code, response.Body.String())
 	}
+	created := f.owner.call("POST", "/api/v1/subscription-sources", map[string]any{"name": "external", "content": "vless://12345678-1234-4123-8123-123456789abc@example.com:443?security=tls#external", "intervalSeconds": 60})
+	var imported struct{ ID string }
+	if created.Code != 200 || json.Unmarshal(created.Body.Bytes(), &imported) != nil {
+		t.Fatalf("create import: %d", created.Code)
+	}
+	items, err := f.app.importStore.Items(f.ctx)
+	if err != nil || len(items) != 1 {
+		t.Fatal("expected one import", err)
+	}
+	importID := items[0]["id"].(string)
+	importKey := "@endpoint:import:" + imported.ID + ":id:" + importID
+	group.Imports = []node.GroupImport{{SourceID: imported.ID, ProxyKey: "id:" + importID}}
+	saveGroup(group.InboundIDs, []string{relay.Rule.ID})
+	// Personal routing lists grants independently of instantaneous delivery.
+	directKey, relayKey := "@endpoint:inbound:"+inbound.ID, "@endpoint:relay:"+relay.Rule.ID
+	checkChoices := func(client budgetHTTP, want ...string) {
+		t.Helper()
+		want = append(want, importKey)
+		r := client.call("GET", "/api/v1/portal/routing?view=cards", nil)
+		var data struct {
+			Nodes      []struct{ ID string }
+			Candidates subscription.Candidates
+		}
+		if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &data) != nil || strings.Contains(r.Body.String(), ca.Secret) {
+			t.Fatalf("routing choices: HTTP %d", r.Code)
+		}
+		if len(data.Nodes) != len(want) || len(data.Candidates.Items) != len(want) {
+			t.Fatalf("routing choices: got %v, want %v", data.Nodes, want)
+		}
+		seen := map[string]bool{}
+		for i, item := range data.Candidates.Items {
+			key := "@endpoint:" + item.Ref
+			if seen[key] || !slices.Contains(want, key) || data.Nodes[i].ID != key || item.Name == "" || !slices.Equal(item.NodeGroupIDs, []string{f.groupID}) {
+				t.Fatalf("unexpected routing choice %q", key)
+			}
+			seen[key] = true
+		}
+	}
+	checkChoices(portal, directKey, relayKey)
+	if _, err = f.app.Database.Exec("UPDATE nodes SET maintenance=1 WHERE id=?", f.nodeID); err != nil {
+		t.Fatal(err)
+	}
+	checkChoices(portal, directKey, relayKey)
+	lib := rules.PersonalLibrary{Sets: []rules.PersonalSet{}, Profiles: []rules.PersonalProfile{{ID: "mobile", Name: "Mobile", Endpoints: []string{relayKey}, Template: rules.Default()}}}
+	if r := portal.call("PUT", "/api/v1/portal/routing", lib); r.Code != 200 {
+		t.Fatal(r.Code, r.Body.String())
+	}
+	if r := portal.call("POST", "/api/v1/portal/routing/preview?format=clash", lib); r.Code != 400 {
+		t.Fatalf("unavailable relay preview: %d", r.Code)
+	}
+	repo := &subscription.Repository{Database: f.app.Database}
+	_, token, err := repo.Rotate(f.ctx, a.ID, entriesDevice(t, f, a.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	subscriptionPath := "/sub/" + token + "?format=clash&routing=mobile"
+	if r := f.owner.call("GET", subscriptionPath, nil); r.Code != 400 {
+		t.Fatalf("unavailable relay download: %d", r.Code)
+	}
+	if _, err = f.app.Database.Exec("UPDATE nodes SET maintenance=0 WHERE id=?", f.nodeID); err != nil {
+		t.Fatal(err)
+	}
+	r := f.owner.call("GET", subscriptionPath, nil)
+	if r.Code != 200 || !strings.Contains(r.Body.String(), "203.0.113.1") || strings.Contains(r.Body.String(), "203.0.113.2") || strings.Contains(r.Body.String(), "example.com") {
+		t.Fatalf("expected only the selected relay, HTTP %d", r.Code)
+	}
 	// The rule alone, without the target inbound, still reaches the user and
 	// keeps their credential on the target server.
 	saveGroup([]string{}, []string{relay.Rule.ID})
+	checkChoices(portal, relayKey)
+	lib.Profiles[0].Endpoints = []string{directKey}
+	if r := portal.call("PUT", "/api/v1/portal/routing", lib); r.Code != 400 {
+		t.Fatalf("relay grant authorized its target: %d", r.Code)
+	}
 	var portalNodes struct {
 		Items []struct {
 			ID        string   `json:"id"`
@@ -181,6 +254,22 @@ func TestNodeRelayRealCredentialShareAndPortal(t *testing.T) {
 		t.Fatal(groups, err)
 	}
 	saveGroup(group.InboundIDs, []string{relay.Rule.ID})
+	// A newly granted user may prepare a profile before the next credential publication.
+	newUser, _ := f.addUser(t, "relay_later", "")
+	if r := f.owner.call("PUT", "/api/v1/users/"+newUser.ID+"/login", map[string]any{"enabled": true, "password": portalPassword}); r.Code != 204 {
+		t.Fatal(r.Code)
+	}
+	later := portalLogin(t, f.app, newUser.Username, portalPassword)
+	checkChoices(later, directKey, relayKey)
+	// An inbound allowlist applies to both the direct grant and its relays.
+	if _, err = f.app.Database.Exec("UPDATE inbounds SET allowed_users_json=json_array(?) WHERE id=?", a.ID, inbound.ID); err != nil {
+		t.Fatal(err)
+	}
+	checkChoices(later)
+	checkChoices(portal, directKey, relayKey)
+	if _, err = f.app.Database.Exec("UPDATE inbounds SET allowed_users_json='[]' WHERE id=?", inbound.ID); err != nil {
+		t.Fatal(err)
+	}
 	// Draft changes cannot remove or move the deployed subscription endpoint.
 	if _, err = f.app.Database.Exec("UPDATE tunnel_rules SET subscription_visible=0,listen_port=32002,status='modified' WHERE id=?", relay.Rule.ID); err != nil {
 		t.Fatal(err)

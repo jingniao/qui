@@ -19,7 +19,7 @@ func (h *Handler) routing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	svc := h.Service.Subscriptions
-	candidates, err := svc.Candidates(ctx, id)
+	candidates, err := svc.PersonalCandidates(ctx, id)
 	if err != nil {
 		h.fail(w, err)
 		return

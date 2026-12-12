@@ -2,10 +2,12 @@ package subscription
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
 
+	"proxycontrol/internal/panel/node"
 	"proxycontrol/internal/panel/subscription/proxy"
 	"proxycontrol/internal/panel/subscription/rules"
 	"proxycontrol/internal/platform/httpapi"
@@ -33,6 +35,19 @@ type candidateUser struct {
 }
 
 func (s *Service) Candidates(ctx context.Context, userID string) (Candidates, error) {
+	return s.candidates(ctx, userID, false)
+}
+
+// PersonalCandidates is the portal editor's grant list, independent of
+// delivery readiness. Rendering and admin previews still use collect.
+func (s *Service) PersonalCandidates(ctx context.Context, userID string) (Candidates, error) {
+	if userID == "" {
+		return Candidates{}, errors.New("missing portal user")
+	}
+	return s.candidates(ctx, userID, true)
+}
+
+func (s *Service) candidates(ctx context.Context, userID string, personal bool) (Candidates, error) {
 	result := Candidates{Items: []Candidate{}, AutoSelected: userID == ""}
 	userID, err := s.previewUser(ctx, userID)
 	if err != nil {
@@ -46,7 +61,15 @@ func (s *Service) Candidates(ctx context.Context, userID string) (Candidates, er
 	if err != nil {
 		return result, err
 	}
-	endpoints, _, err := s.collect(ctx, viewer)
+	var endpoints []proxy.Proxy
+	if personal {
+		// Read published names and imported endpoints before availability
+		// filtering. No client-chain clones are needed for selection.
+		viewer.RouteAvailability = s.Availability != nil
+		endpoints, _, err = s.sources().Collect(ctx, viewer)
+	} else {
+		endpoints, _, err = s.collect(ctx, viewer)
+	}
 	if err != nil {
 		return result, err
 	}
@@ -71,6 +94,29 @@ func (s *Service) Candidates(ctx context.Context, userID string) (Candidates, er
 			name = names[strings.TrimPrefix(endpoint.Origin.Source, "import:")]
 		}
 		result.Items = append(result.Items, Candidate{Ref: ref, Name: endpoint.Name, Protocol: endpoint.Protocol, OriginKind: kind, OriginName: name, NodeGroupIDs: candidateGroups(endpoint.Origin)})
+	}
+	if personal {
+		grants, err := node.RoutingGrants(ctx, s.Repository.reader(), account.ID)
+		if err != nil {
+			return Candidates{}, err
+		}
+		// Prefer existing subscription names. Merge grants across groups
+		// for entries still awaiting their first usable credential.
+		pending := map[string]int{}
+		for _, g := range grants {
+			ref := g.Kind + ":" + g.ID
+			if seen[ref] || !viewer.AllowsProtocol(g.Protocol) || !viewer.GrantsGroup(g.GroupID) {
+				continue
+			}
+			index, ok := pending[ref]
+			if !ok {
+				index = len(result.Items)
+				pending[ref] = index
+				result.Items = append(result.Items, Candidate{Ref: ref, Name: g.Name, Protocol: g.Protocol, OriginKind: g.Kind, OriginName: g.OriginName})
+			}
+			c := &result.Items[index]
+			c.NodeGroupIDs = append(c.NodeGroupIDs, g.GroupID)
+		}
 	}
 	return result, nil
 }

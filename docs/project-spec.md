@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-当前正式版为 **[v1.16.3](releases/release-notes-1.16.3.md)**（tag `6dff9d0`，迁移头 **0171**），最低兼容 **v1.7.5**，保留其有效面板数据与在途任务。版本变更与发布证据见[变更记录](changelog.md)。
+当前正式版为 **[v1.17.0](releases/release-notes-1.17.0.md)**（tag `cc2ddc7`，迁移头 **0172**），最低兼容 **v1.7.5**，保留其有效面板数据与在途任务。版本变更与发布证据见[变更记录](changelog.md)。
 
 生产状态见[运维手册「当前生产环境」](operations.md#当前生产环境)（管理员登录入口不写入文档），操作前须重新实机核实。
 
@@ -610,6 +610,7 @@ system        系统设置、备份恢复、证书库、通知与操作日志
 | `0169_egress_lists.sql` | `nodes` 新增 `outbound_source_mode`/`host_source_mode`（`all`/`only_listed`/`except_listed`，默认 `all`）与 `outbound_source_list_json`/`host_source_list_json`（默认 `{}`），用于按名单选择出口 IP |
 | `0170_inbound_egress_lists.sql` | 入站新增 `egress_source_mode`、`egress_source_list_json`，默认 `all`、`{}`。规则集用途默认 `routing`。为 v1.14.0 核心出站名单已引用的规则集复制内容、来源、缓存和版本，引用改指向 `egress_list` 副本。 |
 | `0171_operation_jobs.sql` | 新增后台操作任务 `operation_jobs` 与步骤 `operation_job_steps`（种类 `node_publish`/`tunnel_apply`/`baseline_upgrade`/`core_install`）；不改已有表 |
+| `0172_personal_routing.sql` | 新增 `personal_routing`，按用户存储个人分流策略、规则集及修订号，删除用户时级联清理 |
 
 **持续生效的运行时与数据兼容合同（v1.7.5 基线）**：
 - **隧道发布收尾（基线 0149 规则）**：部署批次含 Vault 密封收尾 journal 与完成标记，单节点发布亦使用持久批次；请求断开不取消发布，超 300 秒返回 202/`publishing`；终态、周期扫描与重启统一幂等收尾。**启动收尾失败只记日志，不阻止面板启动；未收尾批次继续占用其节点。**

@@ -1,26 +1,17 @@
 name: Check
+run-name: ${{ inputs.version && format('{0} {1}', inputs.publish && 'Release' || 'Rehearsal', inputs.version) || 'Check' }}
 
-# The per-commit evidence, real cores included, is the local gate on the Linux
-# test machine: scripts/check.sh followed by the real-core suite. GitHub is the
-# second opinion, not the per-change gate: `check` runs the same script on a
-# clean runner (as four parallel shards that the `check` job sums up), and it
-# runs per release commit (a manual dispatch) and weekly.
-# The `cores` jobs download the official Xray, sing-box and mihomo releases, verify
-# their SHA-256 and run the real-core integration tests (including `mihomo -t`
-# on every generated Clash profile); they run weekly (schedule) or when a manual
-# dispatch sets the `cores` input, and stay off by default because the local
-# gate already ran it. A push of a v* tag runs only `release`: it does not repeat
-# the gate but requires that an earlier run already passed `check` on exactly
-# that commit, then builds the archives and publishes them as a GitHub release.
-# A release commit that changed only web/ (no Go file) and docs/ since the
-# previous release tag runs the shorter web gate in `check` (frontend build,
-# self-tests and an embed check of the panel binary); the weekly run always runs
-# the whole gate.
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
+      version:
+        description: 'Version (vX.Y.Z or vX.Y.Z-rc.N). Leave empty for checks only.'
+        type: string
+        required: false
+      publish:
+        description: 'Publish this version from main after all checks pass'
+        type: boolean
+        default: false
       cores:
         description: 'Also run `cores` (official Xray, sing-box, mihomo and the qui sing-box build)'
         type: boolean
@@ -40,13 +31,8 @@ env:
   MIHOMO_VERSION: '1.19.33'
   GEODATA_COMMIT: '02ae05ac06e8c9287916fbabfe61ef5c8591407f'
 jobs:
-  # The gate itself lives in scripts/check.sh, so these jobs only provide the
-  # toolchain and the same script runs unchanged on the local Linux test machine,
-  # which is where every change is gated. A tag push does not run them again; see
-  # the `release` job below. `go test -race` is as slow as its slowest package, so
-  # the gate runs as four shards side by side (QUI_CHECK_SHARD in scripts/check.sh):
-  # three for the slow packages and `rest` for every other package, the frontend,
-  # go vet, the builds and the deploy script tests.
+  # A version selects the full gate, including real cores and archive checks.
+  # Tags are outputs of this workflow, never triggers.
   check-shard:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
@@ -78,13 +64,11 @@ jobs:
       # and a dispatch with `full_gate`, always run the whole gate.
       - name: Gate
         env:
-          QUI_GATE_SCOPE: ${{ (github.event_name == 'schedule' || github.event.inputs.full_gate == 'true') && 'full' || '' }}
+          QUI_GATE_SCOPE: ${{ (github.event_name == 'schedule' || inputs.full_gate || inputs.version != '' || inputs.publish) && 'full' || '' }}
           QUI_CHECK_SHARD: ${{ matrix.shard }}
         run: bash scripts/check.sh
 
-  # The release job requires a successful job named `check` on the tagged commit,
-  # so this job keeps that name and succeeds only when every shard succeeded; a
-  # failed, cancelled or skipped shard fails it.
+  # Fail closed if any shard failed, was cancelled or skipped.
   check:
     if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
     needs: check-shard
@@ -114,7 +98,7 @@ jobs:
   # build with the qui sing-box job's build, so the reproducibility check stays
   # while neither job waits for the other.
   cores-official:
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.cores == 'true')
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.cores || inputs.version != '' || inputs.publish))
     runs-on: ubuntu-latest
     timeout-minutes: 90
     name: cores (official)
@@ -156,7 +140,7 @@ jobs:
         run: bash scripts/ci-real-core-test.sh -p 1 -count=1 -run 'TestForwardGolden|TestRealForward' ./internal/agent/core/xray ./internal/agent/core/singbox
 
   cores-qui-singbox:
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.cores == 'true')
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.cores || inputs.version != '' || inputs.publish))
     runs-on: ubuntu-latest
     timeout-minutes: 90
     name: cores (qui sing-box)
@@ -203,6 +187,7 @@ jobs:
           name: qui-singbox-reference
           path: ${{ runner.temp }}/singbox-first/sing-box-1.14.4-qui.1-linux-*.tar.gz
           if-no-files-found: error
+          overwrite: true
           retention-days: 3
       - name: Use the qui sing-box build, cached or fresh
         run: |
@@ -221,11 +206,32 @@ jobs:
         run: bash scripts/ci-real-core-test.sh -p 4 -count=1 -timeout 60m $(bash scripts/real-core-packages.sh)
 
   cores-release:
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.cores == 'true')
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.cores || inputs.version != '' || inputs.publish))
     runs-on: ubuntu-latest
     timeout-minutes: 90
     name: cores (release)
     steps:
+      - name: Validate release request
+        env:
+          TAG: ${{ inputs.version }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          if [[ $PUBLISH == true ]]; then
+            [[ $GITHUB_REF == refs/heads/main && -n $TAG ]] || {
+              echo 'Publication requires main and an explicit version.' >&2
+              exit 1
+            }
+          fi
+          if [[ -n $TAG ]]; then
+            [[ $TAG =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$ ]] || {
+              echo 'Expected vX.Y.Z or vX.Y.Z-rc.N.' >&2
+              exit 1
+            }
+            echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+          else
+            echo 'VERSION=1.2.0' >> "$GITHUB_ENV"
+          fi
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
@@ -246,18 +252,18 @@ jobs:
           sudo apt-get install -y -qq qemu-user-binfmt
           sudo systemctl restart systemd-binfmt
           test -e /proc/sys/fs/binfmt_misc/qemu-aarch64
-      - name: Release dry-run (no publication)
+      - name: Build and verify release archives
         run: |
           set -euo pipefail
-          VERSION=1.2.0 SKIP_NPM_CI=1 OUTPUT_DIRECTORY="$RUNNER_TEMP/dry-release" bash scripts/build-release.sh
+          SKIP_NPM_CI=1 OUTPUT_DIRECTORY="$RUNNER_TEMP/dry-release" bash scripts/build-release.sh
           cd "$RUNNER_TEMP/dry-release"
           sha256sum --check --strict SHA256SUMS
           # The amd64 archive runs here, so check the version both binaries report.
-          bundle=proxy-control-1.2.0-linux-amd64
+          bundle=proxy-control-$VERSION-linux-amd64
           tar -xzf "$bundle.tar.gz"
-          test "$(cat "$bundle/VERSION")" = 1.2.0
-          test "$("$bundle/bin/proxy-panel" -version)" = "proxy-panel 1.2.0"
-          test "$("$bundle/bin/proxy-agent" -version)" = "proxy-agent 1.2.0"
+          test "$(cat "$bundle/VERSION")" = "$VERSION"
+          test "$("$bundle/bin/proxy-panel" -version)" = "proxy-panel $VERSION"
+          test "$("$bundle/bin/proxy-agent" -version)" = "proxy-agent $VERSION"
           for arch in amd64 arm64; do
             test -s "sing-box-1.14.4-qui.1-linux-$arch.tar.gz"
             test -s "sing-box-1.14.4-qui.1-linux-$arch.provenance.txt"
@@ -269,18 +275,23 @@ jobs:
               test "$(awk -v asset="$asset" '$2 == asset {n++} END {print n+0}' SHA256SUMS)" = 1
             done
           done
-      - name: Keep the dry-run sing-box archives for the release comparison
+      - name: Keep only distributable files for comparison and publication
         uses: actions/upload-artifact@v4
         with:
-          name: dry-release-singbox
-          path: ${{ runner.temp }}/dry-release/sing-box-1.14.4-qui.1-linux-*.tar.gz
+          name: verified-archives
+          compression-level: 0
+          path: |
+            ${{ runner.temp }}/dry-release/*.tar.gz
+            ${{ runner.temp }}/dry-release/*.provenance.txt
+            ${{ runner.temp }}/dry-release/SHA256SUMS
           if-no-files-found: error
+          overwrite: true
           retention-days: 3
 
   # Succeeds only when all three real-core jobs succeeded and the release
   # dry-run built sing-box archives byte-identical to the qui sing-box job's.
   cores:
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.cores == 'true')) }}
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.cores || inputs.version != '' || inputs.publish))) }}
     needs: [cores-official, cores-qui-singbox, cores-release]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -302,88 +313,56 @@ jobs:
           path: reference
       - uses: actions/download-artifact@v4
         with:
-          name: dry-release-singbox
+          name: verified-archives
           path: dry-release
-      - name: Compare the release dry-run sing-box build with the qui sing-box build
+      - name: Verify transferred archives and compare independent sing-box builds
         run: |
           set -euo pipefail
+          (cd dry-release && sha256sum --check --strict SHA256SUMS)
           for arch in amd64 arm64; do
             cmp "dry-release/sing-box-1.14.4-qui.1-linux-$arch.tar.gz" "reference/sing-box-1.14.4-qui.1-linux-$arch.tar.gz"
           done
 
-  # Publishing a release is a tag push, and a tag does not repeat the gate. This
-  # job only accepts vMAJOR.MINOR.PATCH[-rc.N] tags whose commit already has a
-  # `check` job that concluded success in a manual or weekly run of this
-  # workflow, so the release process is: dispatch the workflow on the release
-  # commit and let it run `check` only (`cores` stays off by default, because the
-  # local gate already ran the real cores on that commit), then tag it.
-  # build-release.sh produces one archive per architecture plus SHA256SUMS, and
-  # both are attached to the release that qui-update and the manual upgrade path
-  # download from. node-install.sh is attached as well, because the register dialog
-  # pipes it straight from the release URL into bash on a fresh node, and so is
-  # panel-install.sh, the one-command panel installer the installation guide tells
-  # a new operator to run.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [check, cores]
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      inputs.publish && inputs.version != '' &&
+      needs.check.result == 'success' && needs.cores.result == 'success'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: publish-${{ inputs.version }}
+      cancel-in-progress: false
     permissions:
-      actions: read
       contents: write
+    env:
+      TAG: ${{ inputs.version }}
     steps:
-      # Fail before anything is built or published when this commit was never
-      # gated here: one query, no retries. The check job name is the job id above.
-      - name: Require a successful check job for this commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/check.yml/runs?head_sha=$GITHUB_SHA&per_page=100" \
-            --jq '.workflow_runs[] | select(.event == "workflow_dispatch" or .event == "schedule") | .id')
-          for run in $runs; do
-            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" \
-              --jq '[.jobs[] | select(.name == "check" and .conclusion == "success")] | length')
-            if [[ $passed -gt 0 ]]; then
-              printf 'check succeeded in run %s for %s\n' "$run" "$GITHUB_SHA"
-              exit 0
-            fi
-          done
-          printf 'No successful check job for %s: run the Check workflow manually on %s first, then push the tag.\n' \
-            "$GITHUB_SHA" "$GITHUB_SHA" >&2
-          exit 1
       - uses: actions/checkout@v7
-      # vX.Y.Z-rc.N uses the grammar of qui-update/node-install.sh and is published
-      # as a pre-release, so /releases/latest (plain qui-update) never selects it.
-      - name: Reject a tag that is not vMAJOR.MINOR.PATCH[-rc.N]
-        run: |
-          set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$ ]] || {
-            printf 'Tag %s is not vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-rc.N.\n' "$GITHUB_REF_NAME" >&2
-            exit 1
-          }
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@v7
+      - uses: actions/download-artifact@v4
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - name: Register qemu-aarch64 for the arm64 Nginx build
+          name: verified-archives
+          path: ${{ runner.temp }}/dist
+      - name: Verify archives before signing
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-user-binfmt
-          sudo systemctl restart systemd-binfmt
-          test -e /proc/sys/fs/binfmt_misc/qemu-aarch64
-      - name: Build the release archives
-        run: VERSION="${GITHUB_REF_NAME#v}" OUTPUT_DIRECTORY="$RUNNER_TEMP/dist" scripts/build-release.sh
+          cd "$RUNNER_TEMP/dist"
+          sha256sum --check --strict SHA256SUMS
+          for arch in amd64 arm64; do
+            test -s "proxy-control-${TAG#v}-linux-$arch.tar.gz"
+          done
       - name: Sign the Agent binaries for formal releases
         env:
           AGENT_SIGNING_KEY: ${{ secrets.AGENT_SIGNING_KEY }}
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
+          version="${TAG#v}"
           if [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             if [[ -z "${AGENT_SIGNING_KEY:-}" ]]; then
               printf 'AGENT_SIGNING_KEY secret is required for formal releases.\n' >&2
@@ -399,7 +378,7 @@ jobs:
         run: |
           set -euo pipefail
           prerelease=()
-          [[ $GITHUB_REF_NAME == *-rc.* ]] && prerelease=(--prerelease)
+          [[ $TAG == *-rc.* ]] && prerelease=(--prerelease)
           # Every file listed in SHA256SUMS is attached: the archives and
           # provenance files from build-release.sh and the Agent binaries and
           # manifests sign-agent-release.sh appended, so nothing digested can be
@@ -413,6 +392,14 @@ jobs:
             deploy/linux/node-install.sh
             deploy/linux/panel-install.sh
           )
-          gh release create "$GITHUB_REF_NAME" "${assets[@]}" --title "$GITHUB_REF_NAME" --generate-notes "${prerelease[@]}"
+          (cd "$RUNNER_TEMP/dist" && sha256sum --check --strict SHA256SUMS)
+          # Never move an existing tag. A retry may resume after tag creation.
+          repo="repos/$GITHUB_REPOSITORY"
+          refs=$(gh api "$repo/git/matching-refs/tags/$TAG" --jq '.[].ref')
+          if ! grep -Fxq "refs/tags/$TAG" <<< "$refs"; then
+            gh api --method POST "$repo/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
+          fi
+          test "$(gh api "$repo/git/ref/tags/$TAG" --jq .object.sha)" = "$GITHUB_SHA"
+          gh release create "$TAG" --verify-tag "${assets[@]}" --title "$TAG" --generate-notes "${prerelease[@]}"
         env:
           GH_TOKEN: ${{ github.token }}

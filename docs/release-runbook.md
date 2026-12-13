@@ -2,14 +2,13 @@
 
 本文面向接手发布工作的人或 AI，按顺序给出从“改动完成”到“GitHub 发布、生产升级与文档入库”的完整步骤。规则来源为[项目说明书](project-spec.md)第 32 节、[部署与升级](deployment.md)第 2、5 节与 `.github/workflows/check.yml`；如有冲突以上述文档为准并同步修正本文。
 
-日常改动只跑按范围裁剪的 `scripts/quick-check.sh`；完整 Linux 门禁每个版本只在发布提交上跑一次，并与 GitHub `check` 在同一已推送提交上并行，因此一批改动应全部实现后再发布。
+发布只需在 GitHub Actions 运行一次 Check。测试与双架构构建并行，同一次运行通过后复用归档签名并发布。推送标签不会触发构建。
 
 ## 0. 必须遵守的规则
 
-- **Owner 授权：** 提交、推送、打 tag、发布与升级生产均为不可逆或对外操作，每次须经 Owner 明确同意（如“提交并推送到 main”“发布 X.Y.Z”“升级生产”）。一次授权不顺延到下一步。
-- **日常改动用裁剪检查：** 每批改动用 `bash scripts/quick-check.sh`（第 2 节，约 2–10 分钟），不频繁跑完整门禁。
-- **先做完整批改动，再统一门禁：** 一批改动全部实现后再在发布提交上跑一次完整 Linux 门禁并与 GitHub `check` 并行（第 4 节）。
-- **tag 只能打在通过检查的提交上：** `release` 要求同 SHA 已有成功的 GitHub `check`，本文还要求同 SHA 本地完整门禁通过。发布说明等纯 Markdown 文档在 tag **之后**另起提交。
+- **Owner 授权** 提交推送和发布需要明确授权。启动正式流程前确认版本号及自动打标签、发布的授权。升级生产另行授权。
+- **检查** 日常按范围检查，发版在 GitHub 上强制完整检查与真实核测试，无需另跑本地发布门禁。
+
 - **生产配置不改写：** 升级只替换程序，不改写已有 `/etc/proxy-panel/config.yaml`（新装默认端口 22550／18880；生产实际端口与运行状态须在操作前核实）。
 - **不在生产上随手运行程序：** 例如不带参数执行 `proxy-panel` 会按默认配置启动；仅执行本文明确列出的命令。
 - **前端规则：** 不可用选项直接隐藏而非置灰（请求中按钮、编辑表单当前值、只读展示除外）；不擅自替换已有页面布局。
@@ -56,89 +55,29 @@ Go 工具链可用仓库 `.tools/go/bin/go.exe`（配 `GOTOOLCHAIN=local` 及 `.
 3. 提交信息首行用 `type(scope): 摘要` 风格；发布提交可用 `release vX.Y.Z: <要点>`。
 4. 推送工作分支并快进 `main`（见第 1 节）。
 
-发布提交在推送**之后**立即门禁（第 4 节），此处先取得 Owner 对提交与推送的同意；tag、发布与生产升级各自独立确认。
+## 4. 单次发布
 
-## 4. 发布门禁（本地完整门禁 ＋ GitHub `check`，并行）
-
-推送发布提交后，在**同一 SHA** 上同时启动本地完整门禁与 GitHub `check`，两者均通过后才能打 tag。
-
-本地完整门禁 = `bash scripts/check.sh`（含 `go test -race`、前端构建/自测、部署脚本测试）＋ 真实核套件，两段并行合计约 16–21 分钟（命令见[部署与升级](deployment.md)第 2 节）。门禁必须在 Linux 测试机上执行，**不能用 Windows 本地测试替代**。
-
-**纯前端补丁短门禁**：自上一个 `v*` 标签以来仅改动 `web/**`（不含 `.go`）、`docs/**` 与根目录 `*.md` 时，`scripts/gate-scope.sh` 输出 `web`，两条门禁自动缩短：
-
-- `scripts/check.sh` 仅跑前端 `ci`/构建（含类型检查）/`test:time`/自测，再构建面板并验证 `web/dist/index.html` 引用资源均已嵌入，跳过 `go vet`、`go test -race`、Agent 构建与部署脚本测试（日志含 `GATE SCOPE web`）。
-- `~/.qui-local/gate.sh` 在有完整 git 历史处判定范围并传给测试机，跳过真实核套件（`PART cores SKIPPED scope=web`）。
-- GitHub `check` 自行检出完整历史判定。触及任何 Go、`go.mod`、迁移、proto、`deploy/**`、`scripts/**`、`.github/**` 或无法判定时一律走完整门禁；强制完整门禁可用 `QUI_GATE_SCOPE=full ~/.qui-local/gate.sh <SHA>` 与 GitHub 输入 `full_gate=true`（每周例行运行始终完整门禁）。
-
-Owner 本机封装（不在仓库内）：
-
-| 命令 | 作用 |
-| --- | --- |
-| `~/.qui-local/gate.sh <SHA>` | 将该提交 `git archive` 至测试机 `/root/qui-gate/<短 SHA>/`，并行执行 `check.sh` 与真实核套件（纯前端补丁自动跳过真实核） |
-| `~/.qui-local/gate-status.sh <短 SHA>` | 查看两段进度与尾部日志；末行 `GATE <sha> PASS total=<秒>` 为通过 |
-| `~/.qui-local/gate-rerun.sh <短 SHA>` | 仅重跑上次失败的包（第 4.2 节） |
-| `~/.qui-local/r.sh '<命令>'` | 在测试机执行命令 |
-
-### 4.1 GitHub `check`（与本地门禁同时启动）
-
-推送后立即对目标 SHA 派发 `check`（四片并行 `server`/`backup`/`system`/`rest`，汇总任务名为 `check`，约 12–14 分钟；纯前端走短门禁）。本地无 `gh` 时用 REST API（令牌仅命令行读取，不落盘不入日志）：
+核对远端 main 提交。在 Actions → Check → Run workflow 选择 main，填写带 v 的 version，勾选 Publish 后运行一次。也可使用以下命令，替换版本号后只执行一次。
 
 ```sh
-TOKEN=$(printf 'protocol=https\nhost=github.com\n\n' | git credential fill | sed -n 's/^password=//p')
-curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Accept: application/vnd.github+json' \
-  https://api.github.com/repos/jingniao/qui/actions/workflows/check.yml/dispatches \
-  -d '{"ref":"main","inputs":{"cores":false,"full_gate":false}}'
-# 查询本次运行结果
-curl -fsS -H "Authorization: Bearer $TOKEN" \
-  "https://api.github.com/repos/jingniao/qui/actions/workflows/check.yml/runs?head_sha=$(git rev-parse HEAD)&per_page=5"
+gh workflow run check.yml --ref main -f version=vX.Y.Z -F publish=true
 ```
 
-- 改动涉及核心适配、协议、订阅导出或 Agent 渲染时将 `cores` 设为 `true`。真实核分三个任务并行：`cores (official)`（官方核心套件）、`cores (qui sing-box)`（qui sing-box 构建与套件）、`cores (release)`（发布试构建）。汇总任务 `cores` 要求三者通过，并比较试构建与 qui sing-box 任务的 sing-box 归档是否逐字节相同。发布试构建中 sing-box 与 Nginx 并行构建（`scripts/build-release.sh`），缓存命中时总时长取决于发布试构建。
-- 已知偶发（如 `TestRealV14CompletionPaths/sing-box/P2-external`）只允许重跑一次并在发布说明中如实记录；其余失败按第 4.2 节处理。
+- 只填版本号、保留 publish=false 即演练。演练同样构建指定版本并验证传输后的归档，跳过签名、标签和发布。
+- 不填版本号且不勾选发布时，仅按 cores 和 full_gate 选项检查。每周定时检查不会发布。
+- 指定版本自动启用完整四分片检查和三组内核任务。双架构安装包在 cores-release 构建一次。cores 核对校验和，并与独立构建的 sing-box 逐字节比较。
+- check 和 cores 都成功后，release 下载同次运行的 verified-archives，校验后签名，给本次运行的提交打标签并发布。RC 标记为预发布，跳过正式版 Agent 签名。
+- 检查失败或取消时不发布。定位偶发失败后可在原运行重跑失败任务。归档保留三天，过期后重新运行全部任务。代码改变需重新发起。已有同名标签只允许指向本次 SHA，禁止覆盖或擅自删除。
 
-### 4.2 偶发失败：只重跑失败的包一次
+## 5. 核对 GitHub Release
 
-门禁失败时先读日志尾部定位原因，不预设为环境或旧问题：
+核对版本、标签对应的提交，以及以下附件。正式版的签名清单和二进制仅在发布阶段生成。
 
-```sh
-~/.qui-local/gate-rerun.sh <短SHA>              # 仅重跑上次失败的包
-~/.qui-local/gate-rerun.sh --status <短SHA>     # 查看重跑结果
-~/.qui-local/gate-rerun.sh --dry-run <短SHA>    # 仅打印将重跑的包
-```
-
-- 重跑通过且失败与本次改动无关（已知时序/端口类偶发）→ 记为偶发并在发布说明“验证”节写明包名与结果。
-- 重跑仍失败或与本次改动相关 → 视为真失败：修复、提交推送后在新 SHA 重跑完整门禁。
-
-### 4.3 门禁未提交的改动（可选）
-
-提交前预检可用游离快照，不动分支与暂存区（必须从**真实 index 副本**构建以保留脚本 `100755` 执行位，勿用 `git add -N`）：
-
-```sh
-idx=$(mktemp); cp .git/index "$idx"
-snap=$(GIT_INDEX_FILE="$idx" sh -c 'git add -A && git commit-tree "$(git write-tree)" -p HEAD -m "gate snapshot"')
-rm -f "$idx"
-~/.qui-local/gate.sh "$snap"
-```
-
-提交树须与通过门禁的快照完全一致（`git diff <快照> HEAD --stat` 为空），否则需重跑。
-
-## 5. 打 tag 发布（需 Owner 同意）
-
-本地门禁与 GitHub `check` 在同一 SHA 均通过后打 tag：
-
-```sh
-git tag -a vX.Y.Z -m "vX.Y.Z" <已通过两条门禁的 SHA>
-git push origin vX.Y.Z
-```
-
-推送 tag 触发 `release` 任务，核验同 SHA 已有成功 `check` 后构建并创建 GitHub Release。完成后核对附件齐全：
-
+- Nginx 双架构归档及各自来源记录
 - `proxy-control-X.Y.Z-linux-amd64.tar.gz`、`proxy-control-X.Y.Z-linux-arm64.tar.gz`
 - `sing-box-<版本>-qui.<序号>-linux-{amd64,arm64}.tar.gz` 及各自 `.provenance.txt`
 - `proxy-agent-X.Y.Z-linux-amd64.bin`、`proxy-agent-X.Y.Z-linux-arm64.bin` 及各自 `.manifest.json`（Ed25519 官方签名清单，由 Repository Secret `AGENT_SIGNING_KEY` 签发，正式版缺失会直接失败）
 - `SHA256SUMS`、`node-install.sh`、`panel-install.sh`
-
-若 `release` 报 “No successful check job”，先核对 tag 指向与 `check` 状态；删除远端 tag 前先问 Owner。
 
 ## 6. 升级生产（需 Owner 单独同意）
 
@@ -166,27 +105,9 @@ git push origin vX.Y.Z
 - `README.md`、`docs/README.md`：同步最新版本号与发布说明链接。
 - 清理其他文档中过期的“未发布”或旧迁移头措辞。
 
-## 8. 耗时参考
+## 8. 发布检查清单
 
-| 环节 | 约 |
-| --- | --- |
-| 日常裁剪检查（`bash scripts/quick-check.sh`） | 2–10 分钟 |
-| 发布批次提交前（`quick-check.sh --release`） | 1–2 分钟 |
-| 本地完整门禁（`scripts/check.sh` ＋ 真实核套件并行） | 16–21 分钟 |
-| GitHub `check`（四片并行，与本地门禁并行） | 12–14 分钟 |
-| 纯前端补丁短门禁（第 4 节） | 预计 5–10 分钟 |
-| `release` 构建 | 几分钟 |
-| 生产升级（面板 ＋ 逐台 Agent） | 每台约 1 分钟，视节点数 |
-
-涉及 Go 的小范围修复从改动完成到发布约 1 小时；纯前端补丁走短门禁预计约 15–20 分钟。
-
-## 9. 接手时的检查清单
-
-- [ ] `git status` 干净，或明确每个未提交文件所属批次
-- [ ] 本批改动全部完成，`bash scripts/quick-check.sh --release --base <上一个 tag>` 输出 `QUICK-CHECK PASS`
-- [ ] 新增/改动 `.sh` 为 `100755`，否则已 `git update-index --chmod=+x`
-- [ ] Owner 同意提交推送 → 推送工作分支并快进 `main`（第 3 节）
-- [ ] 推送后同时启动本地门禁 `GATE … PASS` 与 GitHub `check`，同 SHA 均通过（第 4、4.1 节）；偶发失败只重跑失败包一次并记录（第 4.2 节）
-- [ ] Owner 同意发布 → 打 tag，核对 Release 附件齐全（第 5 节）
-- [ ] Owner 同意升级 → 核实当前生产状态、建恢复点、先面板再逐台 Agent、升级后核对（第 6 节）
-- [ ] 文档合并提交并推送（第 7 节），向 Owner 简短汇报结果、恢复点与遗留事项
+- [ ] 核对待提交文件、版本、迁移和授权，快进推送 main。
+- [ ] 在 main 上输入版本并勾选 Publish，运行一次 Check。
+- [ ] 核对 check、cores、release 结果及标签、附件，记录运行链接。
+- [ ] 按授权同步文档。仅在另行授权后升级生产。

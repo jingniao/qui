@@ -1018,7 +1018,7 @@ POST /api/v1/notification-channels/{id}/test
 
 新增能力通过既有模块接口扩展，不修改已应用迁移（含 `0152_baseline.sql`）。
 
-日常增量检查（`scripts/quick-check.sh`）、发布前快速检查（`--release`）、完整 Linux 门禁与 GitHub `check` 并行校验、纯前端补丁作用域判断及打 tag 发布流程，统一遵循[发布手册](release-runbook.md)。
+日常增量检查（`scripts/quick-check.sh`）、GitHub Actions 单次运行完整检查、真实核测试及自动发布流程，统一遵循[发布手册](release-runbook.md)。
 
 # 33. 测试要求
 

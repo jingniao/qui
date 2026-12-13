@@ -63,12 +63,7 @@ VERSION=1.7.5 bash scripts/build-release.sh
 - 产物：双架构 `proxy-control-<version>-linux-<arch>.tar.gz`、`sing-box-1.14.4-qui.1-linux-<arch>.tar.gz`、`.provenance.txt` 及 `SHA256SUMS`。程序包内含 `VERSION`、`bin/proxy-panel`、`bin/proxy-agent`、`bin/qui-update-db`、`bin/qui-update-state`、`deploy/{linux,systemd,openrc,examples}`，单包同时适用 Debian/Ubuntu 与 Alpine。
 - 归档按提交时间可复现（支持 `SOURCE_DATE_EPOCH`），脚本不运行测试也不部署。
 
-**门禁**：日常改动跑增量检查 `bash scripts/quick-check.sh`（发布批次提交前用 `--release`）；完整 Linux 门禁与真实核套件在发布提交上运行并与 GitHub `check` 并行（纯前端补丁经 `scripts/gate-scope.sh` 自动走短门禁）：
-
-```sh
-bash scripts/check.sh
-bash scripts/ci-real-core-test.sh -p 4 -count=1 -timeout 60m $(scripts/real-core-packages.sh)
-```
+日常按范围运行 `scripts/quick-check.sh`。发布时一次 GitHub Actions 运行完成完整检查、真实核测试、构建、签名和发布。
 
 完整流程、分片与重跑规则见[发布手册](release-runbook.md)与 `.github/workflows/check.yml`。
 
@@ -323,7 +318,7 @@ Owner 在「系统管理 → 系统设置 → 系统信息 → 面板更新」�
 - 仅安装最新正式版，不支持选版本或降级；内部走与 `qui-update --component panel` 相同的备份、10 秒健康检查与自动回滚，期间页面短断重连。
 - 只更新面板，不更新 Agent；同机含 Agent 时须另行升级 Agent。
 
-推送 `vX.Y.Z` 标签触发 GitHub `release` 工作流构建双架构归档、签名清单与 `SHA256SUMS`，发布步骤见[发布手册](release-runbook.md)。
+在 main 手动运行 Check，填写 `vX.Y.Z` 并勾选 Publish，检查通过后自动打标签并发布，发布步骤见[发布手册](release-runbook.md)。
 
 ## 6. 卸载
 

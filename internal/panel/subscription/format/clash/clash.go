@@ -99,17 +99,18 @@ type document struct {
 }
 
 type dnsSection struct {
-	Enable                bool            `yaml:"enable"`
-	IPv6                  bool            `yaml:"ipv6"`
-	EnhancedMode          string          `yaml:"enhanced-mode,omitempty"`
-	Nameserver            []string        `yaml:"nameserver,omitempty"`
-	Fallback              []string        `yaml:"fallback,omitempty"`
-	RespectRules          bool            `yaml:"respect-rules,omitempty"`
-	DirectNameserver      []string        `yaml:"direct-nameserver,omitempty"`
-	DefaultNameserver     []string        `yaml:"default-nameserver,omitempty"`
-	ProxyServerNameserver []string        `yaml:"proxy-server-nameserver,omitempty"`
-	FakeIPFilter          []string        `yaml:"fake-ip-filter,omitempty"`
-	FallbackFilter        *fallbackFilter `yaml:"fallback-filter,omitempty"`
+	Enable                bool                `yaml:"enable"`
+	IPv6                  bool                `yaml:"ipv6"`
+	EnhancedMode          string              `yaml:"enhanced-mode,omitempty"`
+	Nameserver            []string            `yaml:"nameserver,omitempty"`
+	Fallback              []string            `yaml:"fallback,omitempty"`
+	RespectRules          bool                `yaml:"respect-rules,omitempty"`
+	NameserverPolicy      map[string][]string `yaml:"nameserver-policy,omitempty"`
+	DirectNameserver      []string            `yaml:"direct-nameserver,omitempty"`
+	DefaultNameserver     []string            `yaml:"default-nameserver,omitempty"`
+	ProxyServerNameserver []string            `yaml:"proxy-server-nameserver,omitempty"`
+	FakeIPFilter          []string            `yaml:"fake-ip-filter,omitempty"`
+	FallbackFilter        *fallbackFilter     `yaml:"fallback-filter,omitempty"`
 }
 
 type fallbackFilter struct {
@@ -294,7 +295,18 @@ func render(set capabilities, profile format.Profile) (format.Output, error) {
 		doc.DNS = &dnsSection{Enable: true, IPv6: resolved.Client.IPv6, EnhancedMode: resolved.DNS.EnhancedMode, Nameserver: resolved.DNS.Nameservers, Fallback: resolved.DNS.Fallback}
 		if set.id == meta.id {
 			doc.DNS.RespectRules = resolved.DNS.RespectRules
-			doc.DNS.DirectNameserver = resolved.DNS.DirectNameservers
+			dns := resolved.DNS
+			if dns.SplitMode != "remote" {
+				doc.DNS.DirectNameserver = dns.DirectNameservers
+			}
+			if dns.SplitMode == "smart" {
+				if dns.DomesticDefault {
+					doc.DNS.Nameserver = dns.DirectNameservers
+					doc.DNS.NameserverPolicy = map[string][]string{"geosite:geolocation-!cn": dns.Nameservers}
+				} else {
+					doc.DNS.NameserverPolicy = map[string][]string{"geosite:cn": dns.DirectNameservers}
+				}
+			}
 			doc.DNS.DefaultNameserver = resolved.DNS.DefaultNameservers
 			doc.DNS.ProxyServerNameserver = resolved.DNS.ProxyServerNameservers
 			doc.DNS.FakeIPFilter = resolved.DNS.FakeIPFilter

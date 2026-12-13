@@ -47,6 +47,9 @@ type DNS struct {
 	// DefaultNameservers use IP literals that resolve the DoH host names,
 	// ProxyServerNameservers resolve proxy server names, FakeIPFilter lists the
 	// names that must get a real address.
+	// Empty mode keeps existing custom resolvers unchanged.
+	SplitMode              string          `json:"splitMode,omitempty"`
+	DomesticDefault        bool            `json:"domesticDefault,omitempty"`
 	RespectRules           bool            `json:"respectRules,omitempty"`
 	DirectNameservers      []string        `json:"directNameservers,omitempty"`
 	DefaultNameservers     []string        `json:"defaultNameservers,omitempty"`
@@ -85,6 +88,7 @@ func RecommendedDNS() DNS {
 func PersonalDNS() DNS {
 	const localDoH = "https://223.5.5.5/dns-query"
 	dns := RecommendedDNS()
+	dns.SplitMode = "smart"
 	dns.RespectRules = true
 	dns.Nameservers = []string{"https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"}
 	dns.DefaultNameservers = []string{localDoH}

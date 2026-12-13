@@ -1,8 +1,27 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
+import ConfirmDialog from '../components/ConfirmDialog.vue';
+import { showToast } from '../app/api';
+import { removeProfile } from './personalEditor';
 import type { RoutingCards } from './api';
 const { data } = defineProps<{ data: RoutingCards }>();
 const emit = defineEmits<{ edit:[id?:string]; warm:[]; subscribe:[id:string] }>();
+const pendingId = ref('');
+const pending = computed(() => data.library.profiles.find(p => p.id === pendingId.value));
+const deleting = ref(false);
+async function confirmDelete() {
+  const profile = pending.value;
+  if (!profile || deleting.value) return;
+  deleting.value = true;
+  try {
+    await removeProfile(data, profile.id);
+    showToast('已删除订阅「' + profile.name + '」');
+  } catch (error) {
+    showToast((error as Error).message, 'error');
+  } finally {
+    deleting.value = false;
+  }
+}
 const cards=computed(()=>data.library.profiles.map(profile=>{
   const rules=profile.template.rules.filter(r=>r.enabled);
   const match=rules.find(r=>r.type==='MATCH');
@@ -39,12 +58,22 @@ const cards=computed(()=>data.library.profiles.map(profile=>{
           <dt class="text-ios-secondary shrink-0">默认出口</dt><dd class="truncate" :title="exit">{{exit}}</dd>
         </div>
       </dl>
-      <footer class="grid grid-cols-2 gap-3 pt-4 border-t border-black/[.06]">
+      <footer class="grid grid-cols-[2.5rem_auto_1fr] gap-2.5 pt-4 border-t border-black/[.06]">
+        <button type="button" title="删除订阅" :aria-label="'删除订阅 ' + profile.name"
+          class="grid place-items-center rounded-xl bg-black/[.035] text-ios-secondary transition-colors hover:bg-red-50 hover:text-ios-red focus-visible:bg-red-50 focus-visible:text-ios-red active:bg-red-100 disabled:opacity-50"
+          :disabled="deleting" @click="pendingId = profile.id">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 6h18M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M5 6l1 13a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-13M10 10v7m4-7v7"/>
+          </svg>
+        </button>
         <button class="ios-btn-secondary" :aria-label="'编辑 '+profile.name" @pointerenter="emit('warm')" @focus="emit('warm')" @click="emit('edit',profile.id)">编辑</button>
         <button class="ios-btn-primary" :aria-label="profile.name+' 订阅链接'" @click="emit('subscribe',profile.id)">订阅链接</button>
       </footer>
     </article>
     <button v-if="!cards.length" class="panel-card min-h-40 text-ios-blue font-semibold border-dashed" @pointerenter="emit('warm')" @focus="emit('warm')" @click="emit('edit')">＋ 新建订阅</button>
+    <ConfirmDialog :model-value="!!pending" title="删除订阅" confirm-text="确认删除" is-danger
+      :message="'确定删除「' + (pending?.name || '') + '」吗？删除后无法恢复，使用此链接的设备将无法更新订阅。'"
+      @update:model-value="pendingId = ''" @confirm="confirmDelete" />
   </section>
 
 </template>

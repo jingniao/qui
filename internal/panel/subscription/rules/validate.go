@@ -308,6 +308,18 @@ func isIPLiteral(host string) bool {
 
 // validateDNSExtras checks the mihomo-only DNS fields of v1.5.5.
 func validateDNSExtras(dns DNS) error {
+	switch dns.SplitMode {
+	case "", "remote":
+	case "smart":
+		if dns.Enable && len(dns.DirectNameservers) == 0 {
+			return fieldError("dns.directNameservers", "智能分流需要国内 DNS")
+		}
+	default:
+		return fieldError("dns.splitMode", "不支持的 DNS 分流模式")
+	}
+	if dns.SplitMode == "remote" && (len(dns.Fallback) > 0 || !dns.RespectRules) {
+		return fieldError("dns.splitMode", "隐私优先需启用 DNS 遵循分流，且不能配置回退 DNS")
+	}
 	if dns.Enable && dns.RespectRules && len(dns.ProxyServerNameservers) == 0 {
 		return fieldError("dns.proxyServerNameservers", "DNS 遵循分流规则时需要单独配置节点域名解析 DNS")
 	}

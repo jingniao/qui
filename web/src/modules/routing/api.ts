@@ -262,6 +262,8 @@ export interface ClientRule {
 }
 
 export interface RuleTemplateDNS {
+  splitMode?: 'smart' | 'remote';
+  domesticDefault?: boolean;
   respectRules?: boolean;
   directNameservers?: string[];
   defaultNameservers?: string[];
@@ -520,6 +522,6 @@ export function fromConfig(config: ClientPolicyConfig): RuleTemplate {
 
 export const clientPolicyAPI = {
   get: async (): Promise<ClientPolicyConfig> => toConfig(await request<StoredRuleTemplate>('/subscription-rules')),
-  presets: () => request<{ items: RulePreset[]; recommendedDns?: RuleTemplateDNS }>('/subscription-rules/presets')
+  presets: () => request<{ items: RulePreset[]; smartDns: RuleTemplateDNS; recommendedDns?: RuleTemplateDNS }>('/subscription-rules/presets')
 };
 

@@ -104,7 +104,7 @@ func TestPersonalDNSRouting(t *testing.T) {
 			t.Fatal(err)
 		}
 		if dialect.id != meta.id {
-			if doc.DNS["respect-rules"] != nil || doc.DNS["direct-nameserver"] != nil {
+			if doc.DNS["nameserver-policy"] != nil || doc.DNS["respect-rules"] != nil || doc.DNS["direct-nameserver"] != nil {
 				t.Fatal("legacy DNS gained Mihomo keys")
 			}
 			continue
@@ -120,6 +120,38 @@ func TestPersonalDNSRouting(t *testing.T) {
 			if !reflect.DeepEqual(doc.DNS[key], want) {
 				t.Errorf("%s: %v", key, doc.DNS[key])
 			}
+		}
+	}
+}
+
+func TestSplitDNSExport(t *testing.T) {
+	for _, tc := range []struct {
+		mode     string
+		domestic bool
+		key      string
+	}{
+		{"smart", false, "geosite:cn"}, {"smart", true, "geosite:geolocation-!cn"}, {"remote", false, ""}, {"", false, ""},
+	} {
+		dns := rules.PersonalDNS()
+		dns.SplitMode, dns.DomesticDefault = tc.mode, tc.domestic
+		r := rules.Expand(rules.Template{DNS: dns}, nil)
+		out, err := render(meta, format.Profile{Rules: &r})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			DNS dnsSection `yaml:"dns"`
+		}
+		if err = yaml.Unmarshal(out.Body, &doc); err != nil {
+			t.Fatal(err)
+		}
+		got := doc.DNS
+		base, selected := dns.Nameservers, dns.DirectNameservers
+		if tc.domestic {
+			base, selected = selected, base
+		}
+		if !reflect.DeepEqual(got.Nameserver, base) || (tc.key != "" && !reflect.DeepEqual(got.NameserverPolicy[tc.key], selected)) || (tc.key == "" && len(got.NameserverPolicy) > 0) || (tc.mode == "remote" && len(got.DirectNameserver) > 0) {
+			t.Fatalf("%+v: %+v", tc, got)
 		}
 	}
 }

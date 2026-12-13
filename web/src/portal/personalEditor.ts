@@ -1,6 +1,14 @@
 import { portalAPI, type RoutingData, type RoutingLibrary } from './api';
 import type { ClientPolicyInput, ClientPolicyProfile, ClientPolicyResult } from '../modules/routing/api';
 
+export async function removeProfile(data: Pick<RoutingData, 'library'>, id: string) {
+  const { library } = data;
+  data.library = await portalAPI.saveRouting({
+    ...library,
+    profiles: library.profiles.filter(profile => profile.id !== id)
+  });
+}
+
 export function personalEditor(data: RoutingData, subscribe: (id: string) => void) {
   function get(id: string): ClientPolicyResult {
     const row = data.library.profiles.find(p => p.id === id);
@@ -29,7 +37,7 @@ export function personalEditor(data: RoutingData, subscribe: (id: string) => voi
     return get(id);
   }
   async function remove(id:string) {
-    data.library = await portalAPI.saveRouting({...data.library, profiles:data.library.profiles.filter(p=>p.id!==id)});
+    await removeProfile(data, id);
   }
   return {data, get, save, remove, subscribe,
     preview:(input:ClientPolicyInput, endpoints:string[], sets:RoutingLibrary['sets'], format:string) =>

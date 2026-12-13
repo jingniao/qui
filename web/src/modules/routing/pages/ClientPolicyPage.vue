@@ -1500,50 +1500,7 @@
           </div>
 
           <!-- 模块 4：DNS 设置 (DNS) -->
-          <div v-else-if="activeModule === 'dns'" class="space-y-6">
-            <div class="border-b border-black/[0.06] pb-3">
-              <div class="flex items-center justify-between gap-3">
-                <h3 class="text-neutral-900 text-base font-semibold leading-normal">DNS 设置 (DNS Resolvers)</h3>
-                <button type="button" class="ios-btn-secondary px-3 py-2" @click="applyRecommendedDns">套用推荐 DNS</button>
-              </div>
-              <p class="text-xs text-neutral-500 mt-0.5">dns 控制域名如何解析，例如使用哪些 DNS 服务器、是否启用 Fake-IP，以及是否为不同域名指定不同解析方式。</p>
-            </div>
-
-            <!-- DNS 开关与增强模式 -->
-            <div class="panel-card p-5 space-y-4 border border-black/[0.06]">
-              <div class="flex items-center justify-between">
-                <div>
-                  <h4 class="text-neutral-900 text-base font-semibold leading-normal">启用客户端内部 DNS 解析 (dns.enable)</h4>
-                  <p class="text-xs text-neutral-400 mt-0.5">仅处理交给客户端的 DNS 查询。</p>
-                </div>
-                <label class="relative inline-flex items-center cursor-pointer">
-                  <input
-                    type="checkbox"
-                    v-model="clientConfig.extra.dns.enable"
-                    class="sr-only peer"
-                    @change="markDirty"
-                  />
-                  <div class="w-11 h-6 bg-neutral-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-ios-blue"></div>
-                </label>
-              </div>
-
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-black/[0.04]">
-                <div>
-                  <label class="block text-xs font-semibold text-neutral-700 mb-1">增强模式 (Enhanced Mode)</label>
-                  <AppSelect
-                    v-model="clientConfig.extra.dns.enhancedMode"
-                    :options="enhancedModeOptions"
-                    @change="markDirty"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <label v-if="clientConfig.extra.dns.enable" class="flex items-center gap-2 text-sm">
-              <input type="checkbox" v-model="clientConfig.extra.dns.respectRules" @change="markDirty" />
-              常规 DNS 连接遵循分流规则（Mihomo）
-            </label>
-
+          <DnsSettings v-else-if="activeModule === 'dns' && smartDns" :extra="clientConfig.extra" :defaults="smartDns" @change="markDirty">
             <!-- 上游 DNS 服务器列表 (Nameservers) -->
             <div class="panel-card p-5 space-y-4 border border-black/[0.06]">
               <div class="flex items-center justify-between">
@@ -1622,8 +1579,8 @@
             </div>
 
             <template v-if="clientConfig.extra.dns.enable">
-              <p v-if="clientConfig.extra.dns.fallback.length && !clientConfig.extra.dns.fallbackFilter" class="text-sm text-amber-700">设置了 fallback 但没有 fallback 过滤，境外域名可能解析失败；建议点「套用推荐 DNS」。</p>
-              <div v-for="field in dnsAdvancedFields.filter(item => !filterListKeys.includes(item.key))" :key="field.key" class="panel-card p-5 space-y-3">
+              <p v-if="clientConfig.extra.dns.fallback.length && !clientConfig.extra.dns.fallbackFilter" class="text-sm text-amber-700">设置了 fallback 但没有 fallback 过滤，境外域名可能解析失败。</p>
+              <div v-for="field in dnsAdvancedFields.filter(item => !filterListKeys.includes(item.key) && (clientConfig.extra.dns.splitMode !== 'remote' || item.key !== 'directNameservers'))" :key="field.key" class="panel-card p-5 space-y-3">
                 <h4 class="text-base font-semibold">{{ field.label }}</h4>
                 <div class="flex gap-2">
                   <input v-model="dnsAdvancedInputs[field.key]" class="form-input-base flex-1" @keyup.enter="addAdvancedDns(field.key)" />
@@ -1634,7 +1591,7 @@
                   <button type="button" class="ios-btn-secondary" @click="removeAdvancedDns(field.key, index)">移除</button>
                 </div>
               </div>
-              <div class="panel-card p-5 space-y-3">
+              <div v-if="clientConfig.extra.dns.splitMode !== 'remote'" class="panel-card p-5 space-y-3">
                 <h4 class="text-base font-semibold">fallback 过滤</h4>
                 <label class="flex items-center gap-2 text-sm"><input type="checkbox" :checked="!!clientConfig.extra.dns.fallbackFilter" @change="toggleFallbackFilter" />启用 fallback 过滤</label>
                 <template v-if="clientConfig.extra.dns.fallbackFilter">
@@ -1656,7 +1613,7 @@
             </template>
 
             <!-- Fallback 回退服务器列表 -->
-            <div class="panel-card p-5 space-y-4 border border-black/[0.06]">
+            <div v-if="clientConfig.extra.dns.splitMode !== 'remote'" class="panel-card p-5 space-y-4 border border-black/[0.06]">
               <div>
                 <h4 class="text-neutral-900 text-base font-semibold leading-normal">回退防污染 DNS 服务器 (Fallback)</h4>
                 <p class="text-xs text-neutral-400 mt-0.5">当常规解析判定为境外或受污染 IP 时作为权威比对与回退解析源。</p>
@@ -1699,7 +1656,7 @@
                 </div>
               </div>
             </div>
-          </div>
+          </DnsSettings>
 
           <!-- 模块 5：规则集 (Rule Providers / 统一规则集) -->
           <div v-else-if="activeModule === 'providers'" class="space-y-4">
@@ -2347,6 +2304,7 @@ import ServiceSetEditor from '../components/ServiceSetEditor.vue';
 import ServiceProviderDialog from '../components/ServiceProviderDialog.vue';
 import AppDialog from '../../../components/AppDialog.vue';
 import { recommendGroupOrder } from '../groupOrder';
+import DnsSettings from '../components/DnsSettings.vue';
 import AppSelect, { type SelectOption } from '../../../components/AppSelect.vue';
 
 import { nextTick } from 'vue';
@@ -2591,7 +2549,6 @@ defineExpose({ async openPersonal(id?:string) {
   openNewConfigModal();
   simpleEdit.value=true;
   policyNameInput.value='';
-  clientConfig.value.extra.dns=JSON.parse(JSON.stringify(personal.data.recommendedDns));
   clientConfig.value.proxyGroups=[];
   clientConfig.value.activePreset='';
   await nextTick();
@@ -2683,11 +2640,13 @@ function openNewConfigModal() {
   setAsActiveOnSave.value = false;
 
   const standard = presetTemplates.value.find(p => p.id === 'standard');
-  if (!standard) {
+  if (!standard || !smartDns.value) {
     showToast('服务器预设尚未加载，请稍后重试', 'error');
     return;
   }
   clientConfig.value = toConfig({ template: JSON.parse(JSON.stringify(standard.template)), revision: 0, updatedAt: '', updatedBy: '' });
+  clientConfig.value.extra.dns = JSON.parse(JSON.stringify(smartDns.value));
+  clientConfig.value.extra.ipv6 = false;
   editingActiveRevision.value = undefined;
   conflictVersion.value = '';
 
@@ -2749,26 +2708,13 @@ const originalSnapshot = ref<string>('');
 const isDirty = ref(false);
 const loaded = ref(false);
 const saving = ref(false);
+const smartDns = ref<ClientPolicyConfig['extra']['dns']>();
 const presetTemplates = ref<RulePreset[]>([]);
 const serviceSets = ref<ServiceSet[]>([]);
 const availableNodes = ref<NodeView[]>([]);
 const isOwner = computed(() => authState.currentUser?.role === 'Owner');
 
 // 下拉框统一定义与预设选项 (Unified AppSelect Options)
-const enhancedModeOptions: SelectOption[] = [
-  {
-    value: 'fake-ip',
-    label: 'fake-ip',
-    badge: '推荐',
-    desc: '虚拟 IP 响应 · 快速响应低延迟，推荐大多数场景使用'
-  },
-  {
-    value: 'redir-host',
-    label: 'redir-host',
-    desc: '真实 IP 解析 · 传统兼容模式，由客户端执行真实 DNS 查询'
-  }
-];
-
 const allowLanOptions: SelectOption[] = [
   {
     value: true,
@@ -4129,17 +4075,6 @@ function toggleFallbackFilter() {
   else dns.fallbackFilter = { geoip: false };
   markDirty();
 }
-async function applyRecommendedDns() {
-  try {
-    const { recommendedDns } = personal ? personal.data : await clientPolicyAPI.presets();
-    if (!recommendedDns) throw new Error('未取得推荐 DNS');
-    clientConfig.value.extra.dns = JSON.parse(JSON.stringify(recommendedDns));
-    markDirty();
-    showToast('已套用推荐 DNS，保存后生效');
-  } catch (error) {
-    showToast(error instanceof Error ? error.message : '获取推荐 DNS 失败', 'error');
-  }
-}
 const dnsNameserverInput = ref('');
 const dnsFallbackInput = ref('');
 
@@ -4553,6 +4488,7 @@ async function loadChoices() {
       allPages(page => nodeAPI.choices(page, '', 100)),
       allPages(page => groupAPI.list(page, 100))
     ]);
+    smartDns.value = presetsResult.smartDns;
     presetTemplates.value = presetsResult.items;
     serviceSets.value = setsResult.items;
     availableNodes.value = nodesResult.items;
@@ -4577,6 +4513,7 @@ onMounted(() => {
   if(personal){
     syncCards();
     candidates.value=personal.data.candidates;
+    smartDns.value = personal.data.recommendedDns;
     presetTemplates.value=JSON.parse(JSON.stringify(personal.data.presets));
     for(const p of presetTemplates.value) p.template.client.allowLan=false;
     const custom=JSON.parse(JSON.stringify(presetTemplates.value.find(p=>p.id==='standard')));

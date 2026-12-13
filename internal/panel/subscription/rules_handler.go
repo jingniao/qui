@@ -60,7 +60,7 @@ func (h *Handler) rulesRead(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) rulesPresets(w http.ResponseWriter, r *http.Request) {
-	httpapi.JSON(w, 200, map[string]any{"items": rules.Presets(), "recommendedDns": rules.RecommendedDNS()})
+	httpapi.JSON(w, 200, map[string]any{"items": rules.Presets(), "recommendedDns": rules.RecommendedDNS(), "smartDns": rules.PersonalDNS()})
 }
 
 // ruleProvider serves one panel service rule to a client as a mihomo rule

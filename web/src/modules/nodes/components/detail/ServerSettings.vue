@@ -336,14 +336,12 @@
           </div>
 
           <p class="text-xs text-ios-secondary leading-relaxed">
-            核心源 IP / 网卡仅影响代理核心流量；服务器强制出站作用于整机新建连接。保存后需发布配置生效，留空表示清除。
+            核心源 IP / 网卡仅影响代理核心流量；服务器强制出站作用于整机新建连接。保存后需发布配置生效，选择「系统默认」清除对应设置。
           </p>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-ios-secondary">
-            <label v-for="field in networkFields" :key="field.key" class="space-y-1">
-              <span class="font-medium text-neutral-600 text-xs">{{ field.label }}</span>
-              <input v-model.trim="form[field.key]" class="form-input-base font-mono" placeholder="留空清除" />
-            </label>
+            <NetworkSelect v-for="field in networkFields" :key="node.id + ':' + field.key"
+              v-model="form[field.key]" :label="field.label" :options="networkOptions[field.key]" />
           </div>
 
           <fieldset v-if="form.outboundSourceIp" class="space-y-2 border-t border-black/[0.05] pt-2.5 text-xs text-ios-secondary">
@@ -449,6 +447,7 @@ import { showToast } from '../../../../app/api';
 import { invalidateStatistics } from '../../../../app/useStatistics';
 import NodeRestartPanel from '../NodeRestartPanel.vue';
 import CoreUpdatesPanel from '../../../system/components/CoreUpdatesPanel.vue';
+import NetworkSelect from './NetworkSelect.vue';
 import ConfirmDialog from '../../../../components/ConfirmDialog.vue';
 import { isDirty } from './serverDetailModel';
 import { coreSummaryLabel } from '../../coreSummary';
@@ -570,6 +569,27 @@ function isPublicAddress(address?: string) {
   return !!address && address === props.node.publicIp;
 }
 
+const interfacePattern = /^[A-Za-z0-9_.:-]{1,15}$/;
+const networkOptions = computed(() => {
+  const names = new Set(interfaceOptions.value);
+  const route = props.node.heartbeat?.defaultRouteInterface;
+  if (route) names.add(route);
+  const addresses = (props.node.publicAddresses || []).map(({ address, source }) => {
+    const nic = source.startsWith('interface:') ? source.slice('interface:'.length) : '';
+    if (nic) names.add(nic);
+    return { value: address, label: address + (nic ? ' · ' + nic : ' · 连接对端') };
+  });
+  const v4 = addresses.filter(item => ipv4(item.value));
+  const v6 = addresses.filter(item => ipv6(item.value));
+  return {
+    outboundSourceIp: [...v4, ...v6],
+    outboundInterface: [...names].filter(name => interfacePattern.test(name)).sort()
+      .map(name => ({ value: name, label: name === route ? name + ' · 默认路由' : name })),
+    hostSourceIpv4: v4,
+    hostSourceIpv6: v6
+  };
+});
+
 const networkFields = [
   { key: 'outboundSourceIp', label: '核心出站源 IP' },
   { key: 'outboundInterface', label: '核心出站网卡' },
@@ -674,7 +694,7 @@ function validateNetwork() {
   if (form.outboundSourceIp && !ipv4(form.outboundSourceIp) && !ipv6(form.outboundSourceIp)) {
     throw new Error('核心出站源 IP 需要有效 IPv4 或 IPv6 地址');
   }
-  if (form.outboundInterface && !/^[A-Za-z0-9_.:-]{1,15}$/.test(form.outboundInterface)) {
+  if (form.outboundInterface && !interfacePattern.test(form.outboundInterface)) {
     throw new Error('网卡名需为 1～15 个字母、数字或 _ . : -');
   }
   if (form.hostSourceIpv4 && !ipv4(form.hostSourceIpv4)) {

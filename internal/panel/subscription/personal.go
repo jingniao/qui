@@ -45,6 +45,21 @@ func (r *Repository) SavePersonal(ctx context.Context, userID string, lib rules.
 	}
 	return err
 }
+
+// Clash Verge displays the whole filename. Omit .yaml and prevent a profile
+// name from supplying a path or its own download extension.
+func personalFileName(name string) string {
+	return "qui-" + strings.Map(func(r rune) rune {
+		switch r {
+		case '/', '\\', ':', '*', '?', '"', '<', '>', '|':
+			return '_'
+		case '.':
+			return '．'
+		}
+		return r
+	}, name)
+}
+
 func (s *Service) userTemplate(ctx context.Context, userID, profile string) (rules.Template, error) {
 	if profile == "" {
 		return s.template(ctx)

@@ -328,7 +328,11 @@ func (s *Service) render(ctx context.Context, userID, deviceID, requested, userA
 		profile.ServiceSetSources = func(id string) []format.ExternalProvider { return s.ServiceSetSources(ctx, id) }
 	}
 	warnings := append(sourceWarnings, resolveWarnings...)
+	fileName := exporter.FileName()
 	if exporter.UsesRules() {
+		if template.PersonalName != "" {
+			fileName = personalFileName(template.PersonalName)
+		}
 		resolved := rules.Expand(template, proxies)
 		profile.Rules = &resolved
 		warnings = append(warnings, resolved.Warnings...)
@@ -338,7 +342,7 @@ func (s *Service) render(ctx context.Context, userID, deviceID, requested, userA
 		return Rendered{}, err
 	}
 	warnings = append(warnings, output.Warnings...)
-	return Rendered{Body: output.Body, ContentType: exporter.ContentType(), FileName: exporter.FileName(), Usage: usage, UpdateHours: policy.UpdateHours, Warnings: warnings, Resolved: profile.Rules, User: candidateUser{ID: account.ID, Name: account.Username}}, nil
+	return Rendered{Body: output.Body, ContentType: exporter.ContentType(), FileName: fileName, Usage: usage, UpdateHours: policy.UpdateHours, Warnings: warnings, Resolved: profile.Rules, User: candidateUser{ID: account.ID, Name: account.Username}}, nil
 }
 
 // template reads the client rule template, or the default preset when the

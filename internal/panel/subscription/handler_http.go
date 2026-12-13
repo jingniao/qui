@@ -45,7 +45,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 
 // content renders a subscription. The format comes from `?format=`, then from the
 // client User-Agent when the Owner enabled detection, then from the Owner default;
-// the exporter decides the content type and the download name.
+// the exporter supplies the content type and default download name.
 func (h *Handler) content(w http.ResponseWriter, r *http.Request) {
 	rendered, err := h.Service.renderProfile(r.Context(), r.PathValue("token"), r.URL.Query().Get("format"), r.UserAgent(), providerURLFor(r, r.PathValue("token"), h.PanelAddress), r.URL.Query().Get("routing"))
 	if err != nil {
@@ -55,7 +55,9 @@ func (h *Handler) content(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Type", rendered.ContentType)
-	w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(rendered.FileName))
+	// filename* needs percent-encoded spaces and delimiters such as @ and =.
+	encodedName := strings.ReplaceAll(url.QueryEscape(rendered.FileName), "+", "%20")
+	w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''"+encodedName)
 	w.Header().Set("subscription-userinfo", rendered.Usage.Header())
 	w.Header().Set("profile-update-interval", strconv.Itoa(rendered.UpdateHours))
 	w.Write(rendered.Body)

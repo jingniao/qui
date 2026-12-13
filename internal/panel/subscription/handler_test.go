@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http/httptest"
 	"os"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 	"proxycontrol/internal/panel/subscription/format/singbox"
 	"proxycontrol/internal/panel/subscription/format/uri"
 	"proxycontrol/internal/panel/subscription/proxy"
+	"proxycontrol/internal/panel/subscription/rules"
 	"proxycontrol/internal/panel/subscription/source"
 	"proxycontrol/internal/panel/user"
 )
@@ -308,6 +310,50 @@ func TestSubscriptionHeadersAreSent(t *testing.T) {
 	if got := recorder.Header().Get("Content-Disposition"); got != "attachment; filename*=UTF-8''qui-uri.txt" {
 		t.Fatalf("content disposition %q", got)
 	}
+}
+
+func TestPersonalSubscriptionName(t *testing.T) {
+	f := setup(t)
+	f.publish(t, f.nodeIDs[0])
+	ctx := t.Context()
+	_, token, err := f.service.Rotate(ctx, f.u.ID, f.device.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib := rules.PersonalLibrary{
+		Profiles: []rules.PersonalProfile{
+			{ID: "phone", Name: "手机.v2", Template: rules.Default()},
+			{ID: "desktop", Name: "防火墙模式", Template: rules.Default()},
+		},
+		Sets: []rules.PersonalSet{},
+	}
+	if err := f.service.Repository.SavePersonal(ctx, f.u.ID, lib); err != nil {
+		t.Fatal(err)
+	}
+	check := func(query, want string) {
+		t.Helper()
+		rec := getSubscription(discardHandler(f.service), token, query, "Clash-Verge")
+		if rec.Code != 200 {
+			t.Fatalf("%s: HTTP %d", query, rec.Code)
+		}
+		header := rec.Header().Get("Content-Disposition")
+		kind, params, err := mime.ParseMediaType(header)
+		if err != nil || kind != "attachment" || params["filename"] != want {
+			t.Errorf("%s: got %q (%v), want filename %q", query, header, err, want)
+		}
+	}
+	const link = "?format=clash&routing=desktop"
+	check(link, "qui-防火墙模式")
+	check("?format=clash-legacy&routing=phone", "qui-手机．v2")
+	check("?format=clash", "qui-clash.yaml")
+	check("?format=uri&routing=desktop", "qui-uri.txt")
+
+	lib.Revision++
+	lib.Profiles[1].Name = "游戏 / AI + 50% @A=B"
+	if err := f.service.Repository.SavePersonal(ctx, f.u.ID, lib); err != nil {
+		t.Fatal(err)
+	}
+	check(link, "qui-游戏 _ AI + 50% @A=B")
 }
 
 // `GET /api/v1/subscription-formats` lists the registry, so the admin UI stops

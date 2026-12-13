@@ -65,6 +65,7 @@ func (s PersonalSet) entries() ([]Rule, error) {
 // or user-provided fetch is needed on the server.
 func (p PersonalProfile) expanded(sets map[string][]Rule) (Template, error) {
 	t := p.Template
+	t.PersonalName = p.Name
 	t.PersonalEndpoints = p.Endpoints
 	t.Rules = nil
 	for i, r := range p.Template.Rules {

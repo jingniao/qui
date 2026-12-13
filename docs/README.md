@@ -1,6 +1,6 @@
 # 文档导航
 
-当前正式版 **[v1.18.5](releases/release-notes-1.18.5.md)**（tag `ae3070a`，迁移头 **0173**），最低兼容 **v1.7.5**。生产运行状态单独登记在[运维手册](operations.md#当前生产环境)，生产操作前须重新实机核实。
+当前正式版 **[v1.18.6](releases/release-notes-1.18.6.md)**（tag `385ec61`，迁移头 **0173**），最低兼容 **v1.7.5**。生产运行状态单独登记在[运维手册](operations.md#当前生产环境)，生产操作前须重新实机核实。
 
 ## 按任务阅读
 
@@ -21,7 +21,8 @@
 
 | 范围 | 入口 |
 | --- | --- |
-| 当前正式版 v1.18.5 | [发布说明](releases/release-notes-1.18.5.md) · Agent 重建与升级预检修复 |
+| 当前正式版 v1.18.6 | [发布说明](releases/release-notes-1.18.6.md) · 个人 Clash 订阅名称 |
+| v1.18.5 | [发布说明](releases/release-notes-1.18.5.md) · Agent 重建与升级预检修复 |
 | v1.18.4 | [发布说明](releases/release-notes-1.18.4.md) · 出站地址与网卡下拉选择 |
 | v1.18.3 | [发布说明](releases/release-notes-1.18.3.md) · DNS 分流模式和订阅删除 |
 | v1.18.2 | [发布说明](releases/release-notes-1.18.2.md) · 授权节点、用途分组和个人订阅 DNS |

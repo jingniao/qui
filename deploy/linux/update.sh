@@ -394,9 +394,26 @@ prepare_managed_release() {
     || fail '无法准备 Agent 候选程序。'
   # The installed, already trusted bootstrap verifies the candidate. Only its
   # supervisor may then probe the verified immutable image, before any stop.
-  agent_cli --check-agent-release --agent-manifest "$agent_inputs/manifest.json" \
-    --agent-binary "$agent_inputs/proxy-agent" --agent-version "$version" \
-    || fail '受管 Agent 签名、兼容性或升级状态检查失败；服务未停止。'
+  local output reason
+  if output=$(agent_cli --check-agent-release --agent-manifest "$agent_inputs/manifest.json" \
+    --agent-binary "$agent_inputs/proxy-agent" --agent-version "$version" 2>&1); then
+    printf '%s\n' "$output"
+    return 0
+  fi
+  printf '%s\n' "$output" >&2
+  # Keep raw diagnostics in the updater log, not in the panel summary.
+  case "$output" in
+    *'Agent preflight timed out after 2 attempts'*) reason='Agent 预检连续两次超时，请检查磁盘读写和系统负载';;
+    *'context deadline exceeded'*|*'i/o timeout'*) reason='Agent 预检超时，请检查磁盘读写和系统负载';;
+    *'no space left on device'*) reason='Agent 预检失败，磁盘可用空间不足';;
+    *'release signature is not trusted'*) reason='Agent 发布签名不受信任';;
+    *'release does not satisfy installed trust policy'*) reason='Agent 版本不符合本机信任策略';;
+    *'release artifact size, digest or executable platform mismatch'*) reason='Agent 文件大小、摘要或平台不匹配';;
+    *'prepare Agent image:'*) reason='Agent 安装文件准备失败，请检查磁盘和目录权限';;
+    *'signed Agent storage compatibility preflight failed'*) reason='Agent 存储兼容性预检失败，请查看升级日志';;
+    *) reason='Agent 升级条件检查失败，请查看升级日志';;
+  esac
+  fail "$reason；服务未停止。"
 }
 
 reserve_agent_bootstrap() {

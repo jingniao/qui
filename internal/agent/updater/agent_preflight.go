@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"runtime"
 	"sync"
+	"syscall"
 	"time"
 
 	"proxycontrol/pkg/contracts/agentstorage"
@@ -46,18 +47,37 @@ func PreflightAgent(parent context.Context, directory string, candidate Candidat
 	if candidate.Manifest.Component != "proxy-agent" || candidate.Manifest.OS != runtime.GOOS || candidate.Manifest.Architecture != runtime.GOARCH || candidate.Manifest != candidate.Signed.Manifest || candidate.SHA256 != candidate.Manifest.SHA256 || current.Validate() != nil {
 		return AgentPreflight{}, ErrAgentPreflight
 	}
-	policy.Now = time.Now().UTC()
-	if err := candidate.Signed.Verify(policy); err != nil {
-		return AgentPreflight{}, errors.Join(ErrAgentPreflight, err)
-	}
-	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
-	defer cancel()
 	image := imageOf(candidate.Manifest)
-	_, err := MaterializeImage(ctx, directory, candidate.Path, "proxy-agent", image)
-	if err != nil {
-		return AgentPreflight{}, errors.Join(ErrAgentPreflight, err)
+	return retryAgentPreflight(parent, func(ctx context.Context) (AgentPreflight, error) {
+		policy.Now = time.Now().UTC()
+		if err := candidate.Signed.Verify(policy); err != nil {
+			return AgentPreflight{}, errors.Join(ErrAgentPreflight, err)
+		}
+		if _, err := MaterializeImage(ctx, directory, candidate.Path, "proxy-agent", image); err != nil {
+			return AgentPreflight{}, errors.Join(ErrAgentPreflight, fmt.Errorf("prepare Agent image: %w", err))
+		}
+		return probeAgentImage(ctx, directory, image, current)
+	})
+}
+
+// Retry only the read-only probes and idempotent image preparation. A retry
+// rechecks trust and the on-disk digest before executing the candidate.
+func retryAgentPreflight(parent context.Context, attempt func(context.Context) (AgentPreflight, error)) (AgentPreflight, error) {
+	for i := 0; ; i++ {
+		if err := parent.Err(); err != nil {
+			return AgentPreflight{}, errors.Join(ErrAgentPreflight, err)
+		}
+		ctx, cancel := context.WithTimeout(parent, 2*time.Minute)
+		result, err := attempt(ctx)
+		cancel()
+		timeout := errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, syscall.ETIMEDOUT)
+		if !timeout || parent.Err() != nil {
+			return result, err
+		}
+		if i == 1 {
+			return AgentPreflight{}, fmt.Errorf("Agent preflight timed out after 2 attempts: %w", err)
+		}
 	}
-	return ProbeAgentImage(ctx, directory, image, current)
 }
 
 // ProbeAgentImage rechecks a fixed image from authenticated installation
@@ -69,6 +89,10 @@ func ProbeAgentImage(parent context.Context, directory string, image Image, curr
 	}
 	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 	defer cancel()
+	return probeAgentImage(ctx, directory, image, current)
+}
+
+func probeAgentImage(ctx context.Context, directory string, image Image, current agentstorage.Contract) (AgentPreflight, error) {
 	path, err := ResolveImage(ctx, directory, "proxy-agent", image)
 	if err != nil {
 		return AgentPreflight{}, errors.Join(ErrAgentPreflight, err)
@@ -118,6 +142,9 @@ func runAgentProbe(ctx context.Context, path string, args ...string) ([]byte, []
 	err := command.Run()
 	if stdout.overflow || stderr.overflow {
 		return nil, nil, ErrAgentPreflight
+	}
+	if err != nil && ctx.Err() != nil {
+		err = errors.Join(ctx.Err(), err)
 	}
 	return stdout.data.Bytes(), stderr.data.Bytes(), err
 }

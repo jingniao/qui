@@ -144,5 +144,12 @@ install -d -o proxy-agent -g proxy-agent -m 0700 /var/lib/proxy-agent/tuning
 install -d -o proxy-agent -g proxy-agent -m 0700 /var/lib/proxy-agent/system-update
 chown -R proxy-agent:proxy-agent /var/lib/proxy-agent
 chown proxy-agent:proxy-agent /etc/proxy-agent/config.yaml
+# Rebuild removes the helper receipt. Path watchers cannot guarantee that it
+# exists before the first capability report triggers the recovery deployment.
+# Never replay a retained network policy when resuming an interrupted reset.
+network=/var/lib/proxy-agent/host-network
+if [[ ! -e $network/desired.json && ! -e $network/status.json ]]; then
+  runuser -u proxy-agent -- /usr/local/bin/proxy-agent --apply-host-network "$network"
+fi
 start_agent_services
 /usr/local/bin/proxy-agent --config /etc/proxy-agent/config.yaml --reset-legacy-state complete --reset-target-sha256 "$target"

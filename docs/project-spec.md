@@ -519,6 +519,10 @@ Linux Agent 更新仅有效本机更新授权允许保留核心：旧 Agent 最�
 
 **Agent 网页升级**：v1.7.5 网页升级统一调用节点本机 `/usr/local/bin/qui-update --component agent --version X.Y.Z --yes`（新装可在安装对话框勾选 `--web-upgrade`，已有节点运行一次 `qui-update --component agent` 启用），详见第 27.9 节与[部署与升级](deployment.md#5-升级)。
 
+Agent 升级时，候选程序准备和兼容性探测每次共用 120 秒的超时预算。仅超时且上层请求仍有效时自动重试一次，重试重新验证签名和文件摘要。普通启动与回滚探测保留原时限。面板检测到 Agent 升级任务正在运行时，推迟下一批访问记录清理、流量整理和 SQLite 空闲页回收，一分钟后复查。已经开始的事务照常完成。
+
+旧状态重建后，如果网络配置和能力回执都不存在，重建脚本先以 Agent 账号生成网络能力回执，再启动 Agent，确保首次连接就能上报出站名单能力。旧版节点首次升级仍由当前安装的程序执行预检。
+
 # 24. 中央端模块设计
 
 中央控制端后端模块（`internal/panel/`，跨模块编排在 `internal/platform/server/`）：

@@ -732,13 +732,17 @@ func (s *Server) Serve(ctx context.Context, httpListener, grpcListener net.Liste
 		defer jobs.Done()
 		for {
 			cleanup, cancel := context.WithTimeout(background, 10*time.Second)
-			pending, err := s.accessRepository.AdvanceRetention(cleanup, time.Now().UTC())
-			if err == nil {
+			upgrading, err := s.agentUpgradeRunning(cleanup)
+			var pending bool
+			if err == nil && !upgrading {
+				pending, err = s.accessRepository.AdvanceRetention(cleanup, time.Now().UTC())
+			}
+			if err == nil && !upgrading {
 				var more bool
 				more, err = s.accessRepository.AdvanceTrafficStorage(cleanup, time.Now().UTC())
 				pending = pending || more
 			}
-			if err == nil {
+			if err == nil && !upgrading {
 				var more bool
 				more, err = access.PrepareNodeTrafficHours(cleanup, s.Database, 16)
 				pending = pending || more
@@ -751,7 +755,7 @@ func (s *Server) Serve(ctx context.Context, httpListener, grpcListener net.Liste
 			if pending {
 				delay = time.Second
 			}
-			if err != nil {
+			if err != nil || upgrading {
 				delay = time.Minute
 			}
 			timer := time.NewTimer(delay)

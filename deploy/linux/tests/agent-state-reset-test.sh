@@ -23,6 +23,13 @@ sed -e "s|/var/lib/proxycontrol-install|$root/registry|g" \
     "$here/../agent-state-reset.sh" > "$root/reset.sh"
 mkdir -p "$root/registry/agent-state-reset" "$root/etc" "$root/data" "$root/systemd"
 export root
+runuser() {
+  [[ $* == "-u proxy-agent -- agent_cli --apply-host-network $root/data/host-network" ]] || return 1
+  [[ -f $root/ownership && ! -e $root/started && ! -e $root/data/host-network/desired.json ]] || return 1
+  [[ $scenario != probe-fails ]] || return 1
+  touch "$root/data/host-network/status.json"
+}
+export -f runuser
 agent_cli() {
   local op='' target=''
   while (($#)); do case $1 in --reset-legacy-state) op=$2; shift 2;; --reset-target-sha256) target=$2; shift 2;; *) shift;; esac; done
@@ -77,6 +84,9 @@ stop_agent() {
   touch "$root/stopped"
 }
 start_agent() {
+  if [[ $(cat "$root/phase") == rebuilt && $scenario != retained ]]; then
+    [[ -f $root/data/host-network/status.json ]] || return 1
+  fi
   [[ -e $root/watcher ]] || { echo 'Agent started before update watcher' >&2; return 1; }
   flock -n "$root/registry/agent-system-updates/bridge.lock" true || { echo 'bridge probe is blocked' >&2; return 1; }
   touch "$root/started"
@@ -87,12 +97,18 @@ sha256sum() { if [[ $1 == agent_cli ]]; then printf '%064d  agent_cli\n' 2; else
 export -f agent_cli systemctl rc-service stop_agent start_agent chown install sha256sum
 for init in systemd openrc; do
 if [[ $init == systemd ]]; then mkdir -p "$root/systemd"; else rmdir "$root/systemd"; fi
-for scenario in pending prepared sealed deleting deleted rebuilt seal-fails stop-fails rollback-pending delayed-ack missing-result new-unconfirmed complete; do
+for scenario in pending prepared sealed deleting deleted rebuilt retained probe-fails seal-fails stop-fails rollback-pending delayed-ack missing-result new-unconfirmed complete; do
   export scenario
   : > "$root/ops"
   rm -f "$root/stopped" "$root/started" "$root/ownership" "$root/watcher"
   rm -rf "$root/data/system-update" "$root/registry/agent-system-updates/task"
   phase=$scenario
+  mkdir -p "$root/data/host-network"
+  rm -f "$root/data/host-network/"{desired,status}.json
+  case $scenario in
+    retained) phase=rebuilt; touch "$root/data/host-network/desired.json";;
+    probe-fails) phase=rebuilt;;
+  esac
   case $scenario in seal-fails|stop-fails|rollback-pending|delayed-ack|missing-result|new-unconfirmed) phase=prepared;; esac
   if [[ $scenario == rollback-pending ]]; then
     mkdir -p "$root/registry/rollback.failed"
@@ -125,7 +141,11 @@ for scenario in pending prepared sealed deleting deleted rebuilt seal-fails stop
   code=$?
   set -e
   if [[ $scenario == delayed-ack ]]; then check wait "$ack_writer"; fi
-  if [[ $scenario == seal-fails || $scenario == stop-fails || $scenario == rollback-pending || $scenario == missing-result || $scenario == new-unconfirmed ]]; then
+  if [[ $scenario == probe-fails ]]; then
+    check test "$code" -ne 0
+    check test ! -e "$root/started"
+    check test "$(cat "$root/phase")" = rebuilt
+  elif [[ $scenario == seal-fails || $scenario == stop-fails || $scenario == rollback-pending || $scenario == missing-result || $scenario == new-unconfirmed ]]; then
     check test "$code" -eq 1
     check bash -c '! grep -Eq "^(rebuild|complete)$" "$root/ops"'
     case $scenario in

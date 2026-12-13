@@ -1,6 +1,6 @@
 # 文档导航
 
-当前正式版 **[v1.18.3](releases/release-notes-1.18.3.md)**（tag `86e23a2`，迁移头 **0173**），最低兼容 **v1.7.5**。生产运行状态单独登记在[运维手册](operations.md#当前生产环境)，生产操作前须重新实机核实。
+当前正式版 **[v1.18.4](releases/release-notes-1.18.4.md)**（tag `cffaaec`，迁移头 **0173**），最低兼容 **v1.7.5**。生产运行状态单独登记在[运维手册](operations.md#当前生产环境)，生产操作前须重新实机核实。
 
 ## 按任务阅读
 
@@ -21,7 +21,8 @@
 
 | 范围 | 入口 |
 | --- | --- |
-| 当前正式版 v1.18.3 | [发布说明](releases/release-notes-1.18.3.md) · DNS 分流模式和订阅删除 |
+| 当前正式版 v1.18.4 | [发布说明](releases/release-notes-1.18.4.md) · 出站地址与网卡下拉选择 |
+| v1.18.3 | [发布说明](releases/release-notes-1.18.3.md) · DNS 分流模式和订阅删除 |
 | v1.18.2 | [发布说明](releases/release-notes-1.18.2.md) · 授权节点、用途分组和个人订阅 DNS |
 | v1.18.1 | [发布说明](releases/release-notes-1.18.1.md)：修复个人分流中自建与中转节点漏显示 |
 | v1.16.2 | [发布说明](releases/release-notes-1.16.2.md)：重装或失联的服务器卡住发布批次后可以删除 |

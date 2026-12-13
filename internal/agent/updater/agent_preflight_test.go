@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"proxycontrol/pkg/contracts/agentstorage"
@@ -15,6 +16,60 @@ import (
 	"testing"
 	"time"
 )
+
+func TestAgentPreflightRetryPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		first    error
+		second   error
+		attempts int
+	}{
+		{"success", nil, nil, 1},
+		{"slow image", errors.Join(ErrAgentPreflight, context.DeadlineExceeded), nil, 2},
+		{"slow disk", os.ErrDeadlineExceeded, nil, 2},
+		{"timeout twice", context.DeadlineExceeded, context.DeadlineExceeded, 2},
+		{"signature", release.ErrSignature, nil, 1},
+		{"digest", ErrArtifact, nil, 1},
+		{"contract", ErrAgentPreflight, nil, 1},
+		{"cancelled", context.Canceled, nil, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			start := time.Now()
+			_, err := retryAgentPreflight(context.Background(), func(ctx context.Context) (AgentPreflight, error) {
+				calls++
+				if deadline, ok := ctx.Deadline(); !ok || deadline.Before(start.Add(2*time.Minute)) || deadline.After(time.Now().Add(2*time.Minute)) {
+					t.Fatalf("unexpected preflight deadline %v", deadline)
+				}
+				if calls == 1 {
+					return AgentPreflight{}, tc.first
+				}
+				return AgentPreflight{}, tc.second
+			})
+			want := tc.first
+			if tc.attempts == 2 {
+				want = tc.second
+			}
+			if calls != tc.attempts || !errors.Is(err, want) {
+				t.Fatalf("calls=%d, err=%v", calls, err)
+			}
+		})
+	}
+}
+
+func TestAgentPreflightStopsOnParentCancellation(t *testing.T) {
+	parent, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	calls := 0
+	_, err := retryAgentPreflight(parent, func(context.Context) (AgentPreflight, error) {
+		calls++
+		cancel()
+		return AgentPreflight{}, context.DeadlineExceeded
+	})
+	if calls != 1 || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("calls=%d, err=%v", calls, err)
+	}
+}
 
 func signedAgentFixture(t *testing.T, version string) (Candidate, release.Policy) {
 	t.Helper()

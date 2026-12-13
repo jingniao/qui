@@ -10,6 +10,45 @@ import (
 	"time"
 )
 
+func TestMaintenanceDefersOnlyDuringRunningAgentUpdates(t *testing.T) {
+	ctx := context.Background()
+	database, err := db.Open(ctx, filepath.Join(t.TempDir(), "panel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	app := &Server{Database: database, accessRepository: &access.Repository{Database: database}}
+	if _, err := database.Exec(`
+INSERT INTO nodes(id,name,status,created_at) VALUES('n','node','offline','before');
+INSERT INTO config_revisions(id,author,summary,status,created_at,encrypted_state) VALUES(1,'owner','baseline','success','before',x'010203');
+INSERT INTO release_catalogue VALUES('release','proxy-agent','linux','amd64',1,'2.0.0',printf('%064d',0),x'010203','key','owner','before');
+INSERT INTO agent_system_update_tasks VALUES('system','n',1,'2.0.0','running',1,'attempt','owner','before','before','agent_install',NULL,'');
+INSERT INTO agent_update_tasks VALUES('worker','n','release',1,'queued',1,'worker-command','worker-command','owner','before','before',NULL);`); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		query string
+		pause bool
+	}{
+		{"SELECT 1", true},
+		{"UPDATE agent_system_update_tasks SET status='unconfirmed'", false},
+		{"UPDATE agent_update_tasks SET status='running'", true},
+		{"UPDATE agent_update_tasks SET status='success'", false},
+	} {
+		if _, err := database.Exec(step.query); err != nil {
+			t.Fatal(err)
+		}
+		if pause, err := app.agentUpgradeRunning(ctx); err != nil || pause != step.pause {
+			t.Fatalf("%s: pause=%v err=%v", step.query, pause, err)
+		}
+		if step.pause {
+			if pending, err := app.reclaimFreePages(ctx); err != nil || pending {
+				t.Fatalf("expected deferred maintenance: pending=%v err=%v", pending, err)
+			}
+		}
+	}
+}
+
 func TestSpaceMaintenanceContinuesAfterCleanupFailure(t *testing.T) {
 	database, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "panel.db"))
 	if err != nil {

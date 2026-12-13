@@ -14,6 +14,7 @@ import (
 )
 
 type Candidate struct {
+	NodeID       string   `json:"-"` // Internal status lookup only.
 	Ref          string   `json:"ref"`
 	Name         string   `json:"name"`
 	Protocol     string   `json:"protocol"`
@@ -93,7 +94,7 @@ func (s *Service) candidates(ctx context.Context, userID string, personal bool) 
 		if kind == "import" {
 			name = names[strings.TrimPrefix(endpoint.Origin.Source, "import:")]
 		}
-		result.Items = append(result.Items, Candidate{Ref: ref, Name: endpoint.Name, Protocol: endpoint.Protocol, OriginKind: kind, OriginName: name, NodeGroupIDs: candidateGroups(endpoint.Origin)})
+		result.Items = append(result.Items, Candidate{NodeID: endpoint.Origin.Node.ID, Ref: ref, Name: endpoint.Name, Protocol: endpoint.Protocol, OriginKind: kind, OriginName: name, NodeGroupIDs: candidateGroups(endpoint.Origin)})
 	}
 	if personal {
 		grants, err := node.RoutingGrants(ctx, s.Repository.reader(), account.ID)
@@ -112,7 +113,7 @@ func (s *Service) candidates(ctx context.Context, userID string, personal bool) 
 			if !ok {
 				index = len(result.Items)
 				pending[ref] = index
-				result.Items = append(result.Items, Candidate{Ref: ref, Name: g.Name, Protocol: g.Protocol, OriginKind: g.Kind, OriginName: g.OriginName})
+				result.Items = append(result.Items, Candidate{NodeID: g.NodeID, Ref: ref, Name: g.Name, Protocol: g.Protocol, OriginKind: g.Kind, OriginName: g.OriginName})
 			}
 			c := &result.Items[index]
 			c.NodeGroupIDs = append(c.NodeGroupIDs, g.GroupID)

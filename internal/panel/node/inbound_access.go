@@ -126,7 +126,7 @@ func (r *Repository) UserHasNode(ctx context.Context, nodeID, userID string) (bo
 // RoutingGrant contains display metadata only. A relay grants its own ID,
 // never the direct endpoint at its target.
 type RoutingGrant struct {
-	Kind, ID, Name, OriginName, Protocol, GroupID string
+	Kind, ID, Name, OriginName, Protocol, GroupID, NodeID string
 }
 
 // RoutingGrants reads explicit group memberships without requiring a user's
@@ -142,7 +142,7 @@ func RoutingGrants(ctx context.Context, db *sql.DB, userID string) ([]RoutingGra
 )
 SELECT m.kind,m.id,coalesce(m.relay_name,i.name),
  CASE WHEN m.kind='relay' THEN m.entry_name ELSE n.name END,
- i.protocol,g.id,i.listen
+ i.protocol,g.id,i.listen,n.id
 FROM members m JOIN node_groups g ON g.id=m.group_id
 JOIN user_node_group_grants u ON u.group_id=g.id
 JOIN inbounds i ON i.id=m.inbound_id JOIN nodes n ON n.id=i.node_id
@@ -156,7 +156,7 @@ ORDER BY m.kind,m.id,g.id`, userID)
 	for rows.Next() {
 		var g RoutingGrant
 		var listen string
-		if err := rows.Scan(&g.Kind, &g.ID, &g.Name, &g.OriginName, &g.Protocol, &g.GroupID, &listen); err != nil {
+		if err := rows.Scan(&g.Kind, &g.ID, &g.Name, &g.OriginName, &g.Protocol, &g.GroupID, &listen, &g.NodeID); err != nil {
 			return nil, err
 		}
 		if ip := net.ParseIP(listen); ip == nil || ip.IsLoopback() {

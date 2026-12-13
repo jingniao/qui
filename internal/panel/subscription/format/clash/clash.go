@@ -104,6 +104,8 @@ type dnsSection struct {
 	EnhancedMode          string          `yaml:"enhanced-mode,omitempty"`
 	Nameserver            []string        `yaml:"nameserver,omitempty"`
 	Fallback              []string        `yaml:"fallback,omitempty"`
+	RespectRules          bool            `yaml:"respect-rules,omitempty"`
+	DirectNameserver      []string        `yaml:"direct-nameserver,omitempty"`
 	DefaultNameserver     []string        `yaml:"default-nameserver,omitempty"`
 	ProxyServerNameserver []string        `yaml:"proxy-server-nameserver,omitempty"`
 	FakeIPFilter          []string        `yaml:"fake-ip-filter,omitempty"`
@@ -291,6 +293,8 @@ func render(set capabilities, profile format.Profile) (format.Output, error) {
 	if resolved.DNS.Enable {
 		doc.DNS = &dnsSection{Enable: true, IPv6: resolved.Client.IPv6, EnhancedMode: resolved.DNS.EnhancedMode, Nameserver: resolved.DNS.Nameservers, Fallback: resolved.DNS.Fallback}
 		if set.id == meta.id {
+			doc.DNS.RespectRules = resolved.DNS.RespectRules
+			doc.DNS.DirectNameserver = resolved.DNS.DirectNameservers
 			doc.DNS.DefaultNameserver = resolved.DNS.DefaultNameservers
 			doc.DNS.ProxyServerNameserver = resolved.DNS.ProxyServerNameservers
 			doc.DNS.FakeIPFilter = resolved.DNS.FakeIPFilter

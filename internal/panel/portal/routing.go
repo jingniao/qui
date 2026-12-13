@@ -15,7 +15,7 @@ func (h *Handler) routing(w http.ResponseWriter, r *http.Request) {
 	id := current(r).CurrentUser.ID
 	// Templates are identical for all profiles. A card view needs no editor defaults.
 	if r.Method == http.MethodGet && r.URL.Query().Get("view") == "defaults" {
-		httpapi.JSON(w, 200, map[string]any{"recommendedDns": rules.RecommendedDNS(), "presets": rules.Presets()})
+		httpapi.JSON(w, 200, map[string]any{"recommendedDns": rules.PersonalDNS(), "presets": rules.Presets()})
 		return
 	}
 	svc := h.Service.Subscriptions
@@ -60,7 +60,7 @@ func (h *Handler) routing(w http.ResponseWriter, r *http.Request) {
 		}
 		result := map[string]any{"library": lib, "nodes": nodes, "candidates": candidates, "services": items}
 		if r.URL.Query().Get("view") != "cards" {
-			result["recommendedDns"] = rules.RecommendedDNS()
+			result["recommendedDns"] = rules.PersonalDNS()
 			result["presets"] = rules.Presets()
 		}
 		httpapi.JSON(w, 200, result)

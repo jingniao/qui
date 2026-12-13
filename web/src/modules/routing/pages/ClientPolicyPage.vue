@@ -250,7 +250,8 @@
       </select>
       <SimplePolicyFields v-if="personal && configModalVisible" v-show="simpleEdit" ref="simpleFields" :key="draftID"
         :data="personal.data" :config="clientConfig" :personal-sets="sets" :initial-mode="simpleTemplate"
-        v-model:name="policyNameInput" v-model:all="followAll" v-model:selected="picked" @mode="setSimpleTemplate" />
+        v-model:name="policyNameInput" :active-nodes="usedNodes"
+        :categories="groupCategories" :metadata="draftMetadata" :simple="simpleEdit" @mode="setSimpleTemplate" />
       <!-- 弹窗内部：左边选择模块，右边设置对应模块内容 -->
       <div v-if="!personal || advancedMounted" v-show="!simpleEdit" @click="activeRuleMenuId = null" class="flex flex-col md:flex-row gap-6 flex-1 min-h-0 h-full overflow-hidden">
         <!-- 左侧导航：模块选择（紧凑缩窄，悬停浮窗查看详细描述） -->
@@ -1513,7 +1514,7 @@
               <div class="flex items-center justify-between">
                 <div>
                   <h4 class="text-neutral-900 text-base font-semibold leading-normal">启用客户端内部 DNS 解析 (dns.enable)</h4>
-                  <p class="text-xs text-neutral-400 mt-0.5">由 Clash / Mihomo 内部接管 DNS 查询，避免本地 DNS 污染与泄露。</p>
+                  <p class="text-xs text-neutral-400 mt-0.5">仅处理交给客户端的 DNS 查询。</p>
                 </div>
                 <label class="relative inline-flex items-center cursor-pointer">
                   <input
@@ -1538,12 +1539,17 @@
               </div>
             </div>
 
+            <label v-if="clientConfig.extra.dns.enable" class="flex items-center gap-2 text-sm">
+              <input type="checkbox" v-model="clientConfig.extra.dns.respectRules" @change="markDirty" />
+              常规 DNS 连接遵循分流规则（Mihomo）
+            </label>
+
             <!-- 上游 DNS 服务器列表 (Nameservers) -->
             <div class="panel-card p-5 space-y-4 border border-black/[0.06]">
               <div class="flex items-center justify-between">
                 <div>
                   <h4 class="text-neutral-900 text-base font-semibold leading-normal">常规上游 DNS 服务器 (Nameservers)</h4>
-                  <p class="text-xs text-neutral-400 mt-0.5">首选国内与直连查询服务器，支持 UDP、TCP 及 DoH 地址。</p>
+                  <p class="text-xs text-neutral-400 mt-0.5">支持 UDP、TCP 及 DoH 地址。</p>
                 </div>
               </div>
 
@@ -4087,7 +4093,8 @@ function resetRuleFilters() {
 
 // DNS 设置辅助
 const dnsAdvancedFields = [
-  { key: 'defaultNameservers', label: '默认 DNS（解析 DoH 主机名，只填 IP）' },
+  { key: 'defaultNameservers', label: '默认 DNS（IP 或 IP 形式的 DoH）' },
+  { key: 'directNameservers', label: '直连域名解析 DNS（Mihomo）' },
   { key: 'proxyServerNameservers', label: '节点域名解析 DNS' },
   { key: 'fakeIpFilter', label: 'fake-ip 过滤（不分配假地址的域名）' },
   { key: 'ipcidr', label: 'fallback 过滤 IP 段列表' },
@@ -4096,7 +4103,7 @@ const dnsAdvancedFields = [
 type AdvancedDnsKey = typeof dnsAdvancedFields[number]['key'];
 // The fallback-filter lists live inside the filter block, shown only when it is on.
 const filterListKeys: readonly AdvancedDnsKey[] = ['ipcidr', 'domain'];
-const dnsAdvancedInputs = ref<Record<AdvancedDnsKey, string>>({ defaultNameservers: '', proxyServerNameservers: '', fakeIpFilter: '', ipcidr: '', domain: '' });
+const dnsAdvancedInputs = ref<Record<AdvancedDnsKey, string>>({ directNameservers: '', defaultNameservers: '', proxyServerNameservers: '', fakeIpFilter: '', ipcidr: '', domain: '' });
 function dnsAdvancedList(key: AdvancedDnsKey): string[] {
   const dns = clientConfig.value.extra.dns;
   return (key === 'ipcidr' || key === 'domain' ? dns.fallbackFilter?.[key] : dns[key]) || [];

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -14,7 +13,6 @@ import (
 	"proxycontrol/internal/panel/node"
 	"proxycontrol/internal/panel/subscription"
 	"proxycontrol/internal/panel/subscription/availability"
-	"proxycontrol/internal/panel/subscription/proxy"
 	"proxycontrol/internal/panel/user"
 )
 
@@ -141,26 +139,19 @@ func (s *Service) Login(ctx context.Context, username, password, ip string) (str
 	return token, view, nil
 }
 
-// directProtocols groups the protocols of the user's own subscription endpoints
-// by entry node; relayed and client-chain clones are listed separately.
-func directProtocols(endpoints []proxy.Proxy) map[string][]string {
-	direct := map[string][]string{}
-	for _, endpoint := range endpoints {
-		if endpoint.Origin.Relayed || endpoint.ClientChain != "" || endpoint.Protocol == "" {
-			continue
-		}
-		direct[endpoint.Origin.Node.ID] = append(direct[endpoint.Origin.Node.ID], endpoint.Protocol)
-	}
-	return direct
-}
-
-func sortedProtocols(list []string) []string {
-	out := append([]string{}, list...)
-	sort.Strings(out)
-	return slices.Compact(out)
-}
-
+// GrantedNodes uses the same per-endpoint grants as the routing editor.
+// A server can have multiple inbounds or only be a relay dependency.
 func (s *Service) GrantedNodes(ctx context.Context, id string) ([]Node, error) {
+	if s.Subscriptions != nil {
+		list, err := s.Subscriptions.PersonalCandidates(ctx, id)
+		if err == nil {
+			return s.candidateNodes(ctx, list.Items)
+		}
+		if !errors.Is(err, user.ErrInactive) && !errors.Is(err, user.ErrCredential) {
+			return nil, err
+		}
+	}
+	// Preserve the restricted server view for accounts without a subscription.
 	u, err := s.Users.Get(ctx, id)
 	if err != nil {
 		return nil, err
@@ -169,19 +160,6 @@ func (s *Service) GrantedNodes(ctx context.Context, id string) ([]Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	var endpoints []proxy.Proxy
-	subscribed := s.Subscriptions != nil
-	if subscribed {
-		endpoints, _, err = s.Subscriptions.Proxies(ctx, id, "")
-		if errors.Is(err, user.ErrInactive) || errors.Is(err, user.ErrCredential) {
-			endpoints, err = nil, nil
-			subscribed = false
-		}
-		if err != nil {
-			return nil, err
-		}
-	}
-	direct := directProtocols(endpoints)
 	now := time.Now()
 	items := make([]Node, 0, len(nodes))
 	for _, n := range nodes {
@@ -197,19 +175,42 @@ func (s *Service) GrantedNodes(ctx context.Context, id string) ([]Node, error) {
 			return nil, err
 		}
 		status := node.DisplayStatus(n, now)
-		items = append(items, Node{ID: n.ID, Name: n.Name, Region: meta.Region, Status: status, Online: displayOnline(status), Protocols: sortedProtocols(direct[n.ID])})
+		items = append(items, Node{ID: n.ID, Name: n.Name, Region: meta.Region, Status: status, Online: displayOnline(status), Protocols: []string{}})
 	}
-	if subscribed {
-		for _, endpoint := range endpoints {
-			if !endpoint.Origin.Relayed {
-				continue
+	return items, nil
+}
+
+func (s *Service) candidateNodes(ctx context.Context, candidates []subscription.Candidate) ([]Node, error) {
+	now := time.Now()
+	items := make([]Node, 0, len(candidates))
+	servers := map[string]Node{}
+	for _, c := range candidates {
+		item := Node{ID: c.Ref, Name: c.Name, Protocols: []string{c.Protocol}, Status: "unknown"}
+		switch c.OriginKind {
+		case "inbound":
+			server, ok := servers[c.NodeID]
+			if !ok {
+				n, err := s.Nodes.GetForCoreSelection(ctx, c.NodeID)
+				if err != nil {
+					return nil, err
+				}
+				meta, _, err := s.Nodes.Meta(ctx, c.NodeID)
+				if err != nil {
+					return nil, err
+				}
+				server = Node{Region: meta.Region, Status: node.DisplayStatus(n, now)}
+				servers[c.NodeID] = server
 			}
-			status, err := s.relayDisplayStatus(ctx, endpoint, now)
+			item.Region, item.Status = server.Region, server.Status
+		case "relay":
+			status, err := s.relayDisplayStatus(ctx, c.Ref, now)
 			if err != nil {
 				return nil, err
 			}
-			items = append(items, Node{ID: endpoint.Origin.Ref, Name: endpoint.Name, Status: status, Online: displayOnline(status), Protocols: sortedProtocols([]string{endpoint.Protocol})})
+			item.Status = status
 		}
+		item.Online = displayOnline(item.Status)
+		items = append(items, item)
 	}
 	return items, nil
 }
@@ -220,12 +221,15 @@ func displayOnline(status string) bool {
 
 // The entry and every managed dependency contribute their current display
 // state; a recently disconnected downstream node must not leave a relay online.
-func (s *Service) relayDisplayStatus(ctx context.Context, endpoint proxy.Proxy, now time.Time) (string, error) {
-	dependencies, err := availability.Read(ctx, s.Nodes.Database, "relay:"+endpoint.Origin.Ref)
+func (s *Service) relayDisplayStatus(ctx context.Context, ref string, now time.Time) (string, error) {
+	dependencies, err := availability.Read(ctx, s.Nodes.Database, ref)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "unknown", nil
+	}
 	if err != nil {
 		return "", err
 	}
-	ids := append([]string{endpoint.Origin.Node.ID}, dependencies.PathNodeIDs...)
+	ids := append([]string{dependencies.OwnerNodeID}, dependencies.PathNodeIDs...)
 	if dependencies.TargetInboundID != "" {
 		graph, err := availability.LoadGraph(ctx, s.Nodes.Database, s.Nodes.Vault)
 		if err != nil {

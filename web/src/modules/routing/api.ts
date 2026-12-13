@@ -262,6 +262,8 @@ export interface ClientRule {
 }
 
 export interface RuleTemplateDNS {
+  respectRules?: boolean;
+  directNameservers?: string[];
   defaultNameservers?: string[];
   proxyServerNameservers?: string[];
   fakeIpFilter?: string[];
@@ -446,7 +448,7 @@ export function parseGroupMembers(value: string): string[] {
 
 function normalizeDNS(dns: RuleTemplateDNS): RuleTemplateDNS {
   const result = { ...dns };
-  for (const key of ['defaultNameservers', 'proxyServerNameservers', 'fakeIpFilter'] as const) {
+  for (const key of ['directNameservers', 'defaultNameservers', 'proxyServerNameservers', 'fakeIpFilter'] as const) {
     if (!result[key]?.length) delete result[key];
   }
   if (result.fallbackFilter) {

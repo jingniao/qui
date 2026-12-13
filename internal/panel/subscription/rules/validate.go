@@ -301,11 +301,30 @@ func validateDNS(dns DNS) error {
 // may be "*" (one label) or start with "+." (the name and its subdomains).
 var dnsNamePattern = regexp.MustCompile(`^(\+\.)?([A-Za-z0-9_*-]+\.)*[A-Za-z0-9_*-]+$`)
 
+func isIPLiteral(host string) bool {
+	_, err := netip.ParseAddr(host)
+	return err == nil
+}
+
 // validateDNSExtras checks the mihomo-only DNS fields of v1.5.5.
 func validateDNSExtras(dns DNS) error {
+	if dns.Enable && dns.RespectRules && len(dns.ProxyServerNameservers) == 0 {
+		return fieldError("dns.proxyServerNameservers", "DNS 遵循分流规则时需要单独配置节点域名解析 DNS")
+	}
+	if len(dns.DirectNameservers) > MaxResolvers {
+		return fieldError("dns.directNameservers", "最多 %d 个服务器", MaxResolvers)
+	}
+	for _, server := range dns.DirectNameservers {
+		if err := validateResolver(server); err != nil {
+			return fieldError("dns.directNameservers", "%q：%s", server, err.Error())
+		}
+	}
 	for _, server := range dns.DefaultNameservers {
 		if _, err := netip.ParseAddr(server); err != nil {
-			return fieldError("dns.defaultNameservers", "%q：必须是 IP 地址", server)
+			u, e := url.Parse(server)
+			if e != nil || u.Scheme != "https" || !isIPLiteral(u.Hostname()) || validateResolver(server) != nil {
+				return fieldError("dns.defaultNameservers", "%q：必须是 IP 地址或使用 IP 地址的 DoH", server)
+			}
 		}
 	}
 	if len(dns.DefaultNameservers) > MaxResolvers || len(dns.ProxyServerNameservers) > MaxResolvers {

@@ -185,8 +185,16 @@ func TestNodeRelayRealCredentialShareAndPortal(t *testing.T) {
 		if len(data.Nodes) != len(want) || len(data.Candidates.Items) != len(want) {
 			t.Fatalf("routing choices: got %v, want %v", data.Nodes, want)
 		}
+		var visible struct{ Items []struct{ ID, Name string } }
+		view := client.call("GET", "/api/v1/portal/nodes", nil)
+		if view.Code != 200 || json.Unmarshal(view.Body.Bytes(), &visible) != nil || len(visible.Items) != len(want) {
+			t.Fatalf("portal nodes: HTTP %d, got %v, want %v", view.Code, visible.Items, want)
+		}
 		seen := map[string]bool{}
 		for i, item := range data.Candidates.Items {
+			if visible.Items[i].ID != item.Ref || visible.Items[i].Name != item.Name {
+				t.Fatalf("portal node %v differs from routing choice %q", visible.Items[i], item.Ref)
+			}
 			key := "@endpoint:" + item.Ref
 			if seen[key] || !slices.Contains(want, key) || data.Nodes[i].ID != key || item.Name == "" || !slices.Equal(item.NodeGroupIDs, []string{f.groupID}) {
 				t.Fatalf("unexpected routing choice %q", key)
@@ -238,8 +246,16 @@ func TestNodeRelayRealCredentialShareAndPortal(t *testing.T) {
 		} `json:"items"`
 	}
 	response = portal.call("GET", "/api/v1/portal/nodes", nil)
-	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &portalNodes) != nil || len(portalNodes.Items) != 1 || portalNodes.Items[0].Name != "Quota Node 经 HK to US" {
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &portalNodes) != nil || len(portalNodes.Items) != 2 {
 		t.Fatal(response.Code, response.Body.String())
+	}
+	// Only the relay and the separately granted import may be listed.
+	granted := map[string]string{}
+	for _, entry := range portalNodes.Items {
+		granted["@endpoint:"+entry.ID] = entry.Name
+	}
+	if granted[relayKey] != "Quota Node 经 HK to US" || granted[importKey] != "external" || granted[directKey] != "" {
+		t.Fatalf("wrong portal grants: %v", granted)
 	}
 	access, err := f.app.connectionObserver.Repository.AccessForGroups(f.ctx, []string{f.groupID}, nil)
 	if err != nil || len(access) != 2 {

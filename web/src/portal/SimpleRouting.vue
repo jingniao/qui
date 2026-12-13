@@ -5,8 +5,11 @@ const { data } = defineProps<{ data: RoutingCards }>();
 const emit = defineEmits<{ edit:[id?:string]; warm:[]; subscribe:[id:string] }>();
 const cards=computed(()=>data.library.profiles.map(profile=>{
   const rules=profile.template.rules.filter(r=>r.enabled);
-  const target=rules.find(r=>r.type==='MATCH')?.target;
-  const fixed=profile.template.groups.find(g=>g.name===target && g.members.length===1)?.members[0];
+  const match=rules.find(r=>r.type==='MATCH');
+  const managed=profile.uiMetadata?.simpleGroups as Record<string,string> | undefined;
+  const group=profile.template.groups.find(g=>g.name===match?.target);
+  const target=group && match && managed?.[match.id]===group.name ? group.members[0] : match?.target;
+  const fixed=profile.template.groups.find(g=>g.name===target && g.members.length===1)?.members[0] || target;
   const exit=fixed?.startsWith('@endpoint:') ? data.nodes.find(n=>n.id===fixed)?.name : target;
   return {
     profile,

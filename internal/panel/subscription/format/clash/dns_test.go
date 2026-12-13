@@ -88,3 +88,38 @@ func TestBlockChinaPresetDNSExport(t *testing.T) {
 		t.Fatalf("tested %d presets", count)
 	}
 }
+
+func TestPersonalDNSRouting(t *testing.T) {
+	dns := rules.PersonalDNS()
+	resolved := rules.Expand(rules.Template{DNS: dns}, nil)
+	for _, dialect := range []capabilities{meta, legacy} {
+		out, err := render(dialect, format.Profile{Rules: &resolved})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			DNS map[string]any `yaml:"dns"`
+		}
+		if err = yaml.Unmarshal(out.Body, &doc); err != nil {
+			t.Fatal(err)
+		}
+		if dialect.id != meta.id {
+			if doc.DNS["respect-rules"] != nil || doc.DNS["direct-nameserver"] != nil {
+				t.Fatal("legacy DNS gained Mihomo keys")
+			}
+			continue
+		}
+		if doc.DNS["respect-rules"] != true || doc.DNS["fallback"] != nil || doc.DNS["enhanced-mode"] != "fake-ip" {
+			t.Fatal(doc.DNS)
+		}
+		for key, want := range map[string][]any{
+			"nameserver":              {"https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"},
+			"proxy-server-nameserver": {"https://223.5.5.5/dns-query"},
+			"direct-nameserver":       {"https://223.5.5.5/dns-query"},
+		} {
+			if !reflect.DeepEqual(doc.DNS[key], want) {
+				t.Errorf("%s: %v", key, doc.DNS[key])
+			}
+		}
+	}
+}

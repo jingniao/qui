@@ -17,6 +17,7 @@ import (
 	"proxycontrol/internal/panel/node"
 	"proxycontrol/internal/panel/portal"
 	"proxycontrol/internal/panel/subscription"
+	"proxycontrol/internal/panel/subscription/importer"
 	"proxycontrol/internal/panel/user"
 	"proxycontrol/internal/platform/vault"
 )
@@ -403,6 +404,43 @@ func TestPortalSubscriptionRecoveryAndReset(t *testing.T) {
 	}
 }
 
+func TestPortalImportedNodeGrant(t *testing.T) {
+	app := testServer(t)
+	owner := budgetOwner(t, app)
+	u := portalUser(t, app, owner, "import_owner")
+	other := portalUser(t, app, owner, "import_other")
+	ctx := context.Background()
+	store := &importer.Store{Database: app.Database, Vault: app.quotaDeployer.users.Vault}
+	sourceID, _, err := store.Save(ctx, "", importer.Input{Name: "example", Content: "socks5://demo:private@private-server.example:1000#Preview-HK", Interval: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxies, err := store.Items(ctx)
+	if err != nil || len(proxies) != 1 {
+		t.Fatal(err, len(proxies))
+	}
+	g, err := app.nodeRepository.SaveGroup(ctx, "", node.GroupInput{Name: "import", Purpose: "subscription", Enabled: true, SubscriptionVisible: true, Imports: []node.GroupImport{{SourceID: sourceID, ProxyKey: "id:" + proxies[0]["id"].(string)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = (&user.Repository{Database: app.Database}).Grant(ctx, u.ID, g.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, account := range []user.User{u, other} {
+		client := portalLogin(t, app, account.Username, portalPassword)
+		if r := client.call("POST", "/api/v1/portal/subscription/reset", nil); r.Code != 201 {
+			t.Fatal(r.Code)
+		}
+		for _, path := range []string{"nodes", "routing?view=cards"} {
+			r := client.call("GET", "/api/v1/portal/"+path, nil)
+			body := r.Body.String()
+			if r.Code != 200 || strings.Contains(body, "Preview-HK") != (account.ID == u.ID) || strings.Contains(body, "private-server.example") {
+				t.Fatalf("%s: status %d, unexpected imported node visibility", path, r.Code)
+			}
+		}
+	}
+}
+
 func TestPortalEveryEndpointUsesOnlySessionUser(t *testing.T) {
 	t.Parallel()
 	app := testServer(t)
@@ -427,7 +465,7 @@ func TestPortalEveryEndpointUsesOnlySessionUser(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := app.Database.Exec("INSERT INTO inbounds(id,name,node_id,protocol,listen,port,enabled,subscription_visible,internal_relay,default_outbound,allowed_users_json,encrypted_settings,created_at) VALUES(?, 'portal entry',?,'http','0.0.0.0',1080,1,1,0,'direct','[]',x'01','now')", n.ID, n.ID); err != nil {
+		if _, err := app.Database.Exec("INSERT INTO inbounds(id,name,node_id,protocol,listen,port,enabled,subscription_visible,internal_relay,default_outbound,allowed_users_json,encrypted_settings,created_at) VALUES(?, ?,?,'socks5','0.0.0.0',1080,1,1,0,'direct','[]',x'01','now')", n.ID, n.Name+" entry", n.ID); err != nil {
 			t.Fatal(err)
 		}
 		g, err := app.nodeRepository.SaveGroup(context.Background(), "", node.GroupInput{Name: u.Username + "_group", Purpose: "subscription", Enabled: true, SubscriptionVisible: true, InboundIDs: []string{n.ID}})
@@ -643,6 +681,10 @@ func TestPortalRoutingReadViews(t *testing.T) {
 	full, cards, defaults := get(""), get("?view=cards"), get("?view=defaults")
 	if len(defaults) != 2 || defaults["presets"] == nil || defaults["recommendedDns"] == nil {
 		t.Fatal("unexpected editor defaults")
+	}
+	dns := defaults["recommendedDns"].(map[string]any)
+	if dns["respectRules"] != true || dns["directNameservers"] == nil || dns["proxyServerNameservers"] == nil {
+		t.Fatal("personal editor DNS routing missing")
 	}
 	for k, v := range defaults {
 		if _, ok := cards[k]; ok {

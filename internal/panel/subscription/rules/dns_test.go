@@ -10,15 +10,21 @@ func TestDNSExtrasValidation(t *testing.T) {
 	if err := validateDNS(RecommendedDNS()); err != nil {
 		t.Fatalf("recommended DNS rejected: %v", err)
 	}
+	if err := validateDNS(PersonalDNS()); err != nil {
+		t.Fatal(err)
+	}
 	for name, dns := range map[string]DNS{
-		"default nameserver not an IP": {DefaultNameservers: []string{"dns.alidns.com"}},
-		"proxy nameserver scheme":      {ProxyServerNameservers: []string{"ftp://1.1.1.1"}},
-		"fake-ip filter with space":    {FakeIPFilter: []string{"bad name"}},
-		"geoip without code":           {FallbackFilter: &FallbackFilter{GeoIP: true}},
-		"code without geoip":           {FallbackFilter: &FallbackFilter{GeoIPCode: "CN"}},
-		"lowercase code":               {FallbackFilter: &FallbackFilter{GeoIP: true, GeoIPCode: "cn"}},
-		"bad ipcidr":                   {FallbackFilter: &FallbackFilter{IPCIDR: []string{"240.0.0.0"}}},
-		"bad filter domain":            {FallbackFilter: &FallbackFilter{Domain: []string{"+.goo gle.com"}}},
+		"bootstrap DoH requires literal IP": {DefaultNameservers: []string{"https://dns.example/dns-query"}},
+		"invalid direct resolver":           {DirectNameservers: []string{"ftp://8.8.8.8"}},
+		"rules require node resolver":       {Enable: true, EnhancedMode: "fake-ip", Nameservers: []string{"https://1.1.1.1/dns-query"}, RespectRules: true},
+		"default nameserver not an IP":      {DefaultNameservers: []string{"dns.alidns.com"}},
+		"proxy nameserver scheme":           {ProxyServerNameservers: []string{"ftp://1.1.1.1"}},
+		"fake-ip filter with space":         {FakeIPFilter: []string{"bad name"}},
+		"geoip without code":                {FallbackFilter: &FallbackFilter{GeoIP: true}},
+		"code without geoip":                {FallbackFilter: &FallbackFilter{GeoIPCode: "CN"}},
+		"lowercase code":                    {FallbackFilter: &FallbackFilter{GeoIP: true, GeoIPCode: "cn"}},
+		"bad ipcidr":                        {FallbackFilter: &FallbackFilter{IPCIDR: []string{"240.0.0.0"}}},
+		"bad filter domain":                 {FallbackFilter: &FallbackFilter{Domain: []string{"+.goo gle.com"}}},
 	} {
 		if err := validateDNS(dns); err == nil {
 			t.Fatalf("%s accepted", name)

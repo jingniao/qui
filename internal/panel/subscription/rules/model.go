@@ -44,9 +44,11 @@ type DNS struct {
 	Fallback     []string `json:"fallback"`
 	// The fields below (v1.5.5 item 1) are written for mihomo only. They are
 	// omitted when empty, so a template saved before them keeps its bytes.
-	// DefaultNameservers are plain IPs that resolve the DoH host names,
+	// DefaultNameservers use IP literals that resolve the DoH host names,
 	// ProxyServerNameservers resolve proxy server names, FakeIPFilter lists the
 	// names that must get a real address.
+	RespectRules           bool            `json:"respectRules,omitempty"`
+	DirectNameservers      []string        `json:"directNameservers,omitempty"`
 	DefaultNameservers     []string        `json:"defaultNameservers,omitempty"`
 	ProxyServerNameservers []string        `json:"proxyServerNameservers,omitempty"`
 	FakeIPFilter           []string        `json:"fakeIpFilter,omitempty"`
@@ -76,6 +78,19 @@ func RecommendedDNS() DNS {
 		ProxyServerNameservers: append([]string(nil), domestic...),
 		FakeIPFilter:           []string{"*.lan", "+.local", "+.localdomain", "localhost.ptlogin2.qq.com", "+.msftconnecttest.com", "+.msftncsi.com", "time.*.com", "+.pool.ntp.org", "+.stun.*.*"},
 	}
+}
+
+// PersonalDNS separates regular queries from node bootstrap and direct
+// lookups. Literal DoH addresses avoid resolving a resolver through itself.
+func PersonalDNS() DNS {
+	const localDoH = "https://223.5.5.5/dns-query"
+	dns := RecommendedDNS()
+	dns.RespectRules = true
+	dns.Nameservers = []string{"https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"}
+	dns.DefaultNameservers = []string{localDoH}
+	dns.ProxyServerNameservers = []string{localDoH}
+	dns.DirectNameservers = []string{localDoH}
+	return dns
 }
 
 // Group is a client proxy group. A member is DIRECT, REJECT, another group's

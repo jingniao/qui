@@ -10,8 +10,8 @@
     <main class="max-w-6xl mx-auto p-4 sm:p-6 space-y-6">
       <p v-if="sessionError" role="status" class="text-sm text-ios-red">{{ sessionError }}</p>
       <nav class="flex gap-2 overflow-x-auto flex-nowrap -mx-1 px-1 pb-1">
-        <button v-for="item in sections" :key="item.id" class="ios-btn-secondary shrink-0 whitespace-nowrap"
-          :class="section === item.id ? 'text-ios-blue bg-blue-50' : ''" @pointerenter="warmSection(item.id, true)" @focus="warmSection(item.id, true)" @click="navigate(item.id)">{{ item.label }}</button>
+        <button v-for="item in sections" :key="item.id" class="ios-btn-secondary portal-nav-item whitespace-nowrap" :aria-current="section === item.id ? 'page' : undefined"
+          @pointerenter="warmSection(item.id, true)" @focus="warmSection(item.id, true)" @click="navigate(item.id)">{{ item.label }}</button>
       </nav>
       <PortalPage :section="section" :preview="preview" :snapshot="snapshot" />
     </main>
@@ -25,7 +25,7 @@ import { warmSection } from './sections';
 import PortalPage from './PortalPage.vue';
 const props = defineProps<{ preview?: boolean; snapshot?: Snapshot }>();
 const route = useRoute(), router = useRouter(), previewSection = ref('overview');
-const sections = [{ id: 'overview', label: '概览' }, { id: 'subscription', label: '订阅' }, ...(props.preview ? [] : [{ id: 'routing', label: '我的分流' }]), { id: 'nodes', label: '节点' }, { id: 'traffic', label: '流量' }, { id: 'account', label: '账号' }];
+const sections = [{ id: 'overview', label: '概览' }, { id: 'subscription', label: '订阅' }, { id: 'nodes', label: '节点' }, { id: 'traffic', label: '流量' }, { id: 'account', label: '账号' }];
 const section = computed(() => props.preview ? previewSection.value : String(route.params.section || 'overview'));
 const name = computed(() => {
   const me = props.preview ? props.snapshot?.me : portalState.session?.currentUser;
@@ -55,3 +55,14 @@ async function logout() {
   }
 }
 </script>
+<style scoped>
+.portal-nav-item[aria-current] {
+  color: #0071e3;
+  background: #edf5ff;
+  border-color: #c7dffb;
+  font-weight: 600;
+}
+@media (max-width: 639px) {
+  .portal-nav-item { flex: 1; min-width: 0; padding: 0 6px; }
+}
+</style>

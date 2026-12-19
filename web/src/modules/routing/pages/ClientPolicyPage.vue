@@ -1,13 +1,13 @@
 <template>
-  <div class="space-y-6 pb-16">
+  <div :class="personal ? 'contents' : 'space-y-6 pb-16'">
     <div v-if="conflictVersion" role="alert" class="panel-card p-4 text-sm text-amber-800">{{ conflictVersion }}</div>
     <!-- Header -->
-    <PageHeader
-      :title="personal ? '我的分流' : '客户端策略'"
+    <PageHeader v-if="!personal"
+      title="客户端策略"
       parent="分流控制"
-      :description="personal ? '按设备生成独立订阅。选择节点和模板，编排代理组与规则，保存后复制链接。原订阅继续跟随管理员。' : '管理 Clash / Mihomo 客户端的分流规则、优先级、策略组与运行参数。通过完整配置订阅下发，用户更新订阅后生效。'"
+      description="管理 Clash / Mihomo 客户端的分流规则、优先级、策略组与运行参数。通过完整配置订阅下发，用户更新订阅后生效。"
     >
-      <template v-if="!personal" #badge>
+      <template #badge>
         <span
           v-if="isDirty"
           class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200/80 inline-flex items-center gap-1.5 shadow-2xs"
@@ -35,14 +35,14 @@
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
             </svg>
-            <span>{{ personal ? '生成订阅' : '新建配置' }}</span>
+            <span>新建配置</span>
           </button>
         </div>
       </template>
     </PageHeader>
 
     <!-- 主页面：客户端策略配置卡片集合 (已建好的策略配置) -->
-    <div v-if="savedPolicies.length > 0" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+    <div v-if="!personal && savedPolicies.length > 0" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
       <div
         v-for="policy in savedPolicies"
         :key="policy.id"
@@ -57,9 +57,7 @@
                 {{ policy.description || '自定义客户端分流策略配置' }}
               </p>
             </div>
-            <span
-              v-if="personal" class="text-xs text-ios-blue shrink-0" @click="copyPersonal(policy.id)" role="button" tabindex="0" @keydown.enter="copyPersonal(policy.id)">复制配置</span>
-            <span v-else-if="activePolicyId === policy.id"
+            <span v-if="activePolicyId === policy.id"
               class="shrink-0 text-xs bg-emerald-50 text-emerald-700 border border-emerald-200/80 font-bold px-2 py-0.5 rounded-full inline-flex items-center gap-1"
             >
               <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
@@ -97,7 +95,7 @@
 
           <div class="flex items-center justify-between text-xs text-neutral-400 pt-0.5 font-mono">
             <span>端口: {{ policy.card.mixedPort }}</span>
-            <span>{{ personal && !policy.updatedAt ? '已保存' : formatDateTime(policy.updatedAt) }}</span>
+            <span>{{ formatDateTime(policy.updatedAt) }}</span>
           </div>
         </div>
 
@@ -117,9 +115,7 @@
           </button>
 
           <!-- 2. 启用 / 已启用 -->
-          <button
-            v-if="personal" class="ios-btn-primary h-8 px-2" @click="personal.subscribe(policy.id)">订阅</button>
-          <button v-else-if="activePolicyId !== policy.id"
+          <button v-if="activePolicyId !== policy.id"
             type="button"
             @click="enablePolicy(policy)"
             :disabled="saving"
@@ -164,7 +160,7 @@
     </div>
 
     <!-- 空状态：暂无配置 -->
-    <div v-else class="panel-card p-12 text-center space-y-4">
+    <div v-else-if="!personal" class="panel-card p-12 text-center space-y-4">
       <div class="w-12 h-12 mx-auto rounded-2xl bg-blue-50 text-ios-blue flex items-center justify-center">
         <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
@@ -179,7 +175,7 @@
         @click="openNewConfigModal"
         class="ios-btn-primary inline-flex items-center gap-1.5"
       >
-        <span>{{ personal ? '生成订阅' : '新建配置' }}</span>
+        <span>新建配置</span>
       </button>
     </div>
 
@@ -2539,14 +2535,15 @@ function profileFailure(error: unknown) {
   }
 }
 
-defineExpose({ async openPersonal(id?:string) {
+defineExpose({ copyPersonal, async openPersonal(id?:string, simple = true) {
   if (!personal) return;
   if (id) {
     const card=savedPolicies.value.find(p=>p.id===id);
-    if(card) await editPolicy(card,true);
+    if(card) await editPolicy(card, simple);
     return;
   }
   openNewConfigModal();
+  if (!simple) return;
   simpleEdit.value=true;
   policyNameInput.value='';
   clientConfig.value.proxyGroups=[];
@@ -2600,7 +2597,7 @@ async function enablePolicy(policy: PolicyCard) {
 }
 
 function promptDeletePolicy(policy: PolicyCard) {
-  if (!personal && savedPolicies.value.length <= 1) {
+  if (savedPolicies.value.length <= 1) {
     showToast('至少需要保留一个策略配置，无法删除全部配置', 'warning');
     return;
   }
@@ -2616,8 +2613,7 @@ async function executeDeletePolicy() {
   if (!deletingPolicy.value) return;
   const policy = deletingPolicy.value;
   try {
-    if(personal) await personal.remove(policy.id);
-    else await clientPolicyProfilesAPI.delete(policy.id, policy.revision);
+    await clientPolicyProfilesAPI.delete(policy.id, policy.revision);
     savedPolicies.value = savedPolicies.value.filter(item => item.id !== policy.id);
     confirmDeletePolicyVisible.value = false;
     deletingPolicy.value = null;

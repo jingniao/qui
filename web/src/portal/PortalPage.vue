@@ -4,8 +4,8 @@
     <LoadingSkeleton v-if="loading && !ready" />
     <template v-else-if="ready">
       <PortalOverview v-if="section === 'overview'" :me="me!" :subscription="subscription!" :addresses="onlineAddresses" :preview="preview" />
-      <PortalSubscription v-else-if="section === 'subscription'" :subscription="subscription!" :preview="preview" @update="subscription = $event" />
-      <PortalRouting v-else-if="section === 'routing' && !preview && routing" :data="routing" :subscription="subscription!" />
+      <PortalSubscription v-else-if="section === 'subscription'" :subscription="subscription!" :routing="routing"
+        :preview="preview" @update="subscription = $event" />
       <PortalNodes v-else-if="section === 'nodes'" :items="nodes" />
       <PortalTraffic v-else-if="section === 'traffic'" :traffic="traffic" :range="displayedRange" :preview="preview" @range="selectRange" />
       <PortalAccount v-else-if="section === 'account'" :me="me!" :preview="preview" />
@@ -21,7 +21,6 @@ import ErrorState from '../components/ErrorState.vue';
 import LoadingSkeleton from '../components/LoadingSkeleton.vue';
 const PortalOverview = defineAsyncComponent(() => sections.overview());
 const PortalSubscription = defineAsyncComponent(() => sections.subscription());
-const PortalRouting = defineAsyncComponent(() => sections.routing());
 const PortalNodes = defineAsyncComponent(() => sections.nodes());
 const PortalTraffic = defineAsyncComponent(() => sections.traffic());
 const PortalAccount = defineAsyncComponent(() => sections.account());
@@ -63,13 +62,20 @@ async function load() {
       const [profile, sub, devices] = await readTogether([portalAPI.me(), portalAPI.subscription(), portalAPI.devicesOnline()]);
       if (current !== generation) return;
       me.value = profile; subscription.value = sub; onlineAddresses.value = devices.items;
-    } else if (section === 'routing') {
-      const [sub, data] = await readTogether([portalAPI.subscription(), portalAPI.routing()]);
+    } else if (section === 'subscription') {
+      // A failed personal library must not block the default subscription.
+      const [sub, cards] = await readTogether([portalAPI.subscription(), portalAPI.routing().catch(error => {
+        if ([401, 403, 404].includes(error.status)) throw error;
+        return { error: error.message as string };
+      })]);
       if (current !== generation) return;
       subscription.value = sub;
-      routing.value = data;
-    } else if (section === 'subscription') {
-      const result = await portalAPI.subscription(); if (current !== generation) return; subscription.value = result;
+      if ('error' in cards) {
+        error.value = '个人订阅加载失败：' + cards.error;
+        routing.value = undefined;
+      } else {
+        routing.value = cards;
+      }
     } else if (section === 'nodes') {
       const result = await portalAPI.nodes(); if (current !== generation) return; nodes.value = result.items; recent.nodes = Date.now();
     } else if (section === 'account') {
@@ -82,7 +88,7 @@ async function load() {
 watch(() => [props.section, props.snapshot], () => {
   const section = props.section;
   warmSection(section);
-  if (section !== 'routing') routing.value = undefined;
+  if (section !== 'subscription' || props.preview) routing.value = undefined;
   if (!props.preview && (section === 'nodes' || section === 'traffic') && Date.now() - recent[section] < 15000) {
     loadedSection.value = section;
   }

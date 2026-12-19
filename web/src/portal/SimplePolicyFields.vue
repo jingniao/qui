@@ -70,7 +70,14 @@ function releaseGroup(r:ClientRule) {
   props.config.proxyGroups=props.config.proxyGroups.filter(g=>g.name!==group.name);
   delete props.categories[group.name];
 }
+const privateSetID = 'service:service-private';
+const domesticSetID = 'service:service-cn';
 function assignPurpose(r:ClientRule, value:string) {
+  if (value === 'DIRECT' && r.type === 'RULE-SET' && r.payload === privateSetID) {
+    releaseGroup(r);
+    r.target = 'DIRECT';
+    return true;
+  }
   const name=purposeName(r);
   if (!name) return false;
   const first=value==='@auto' ? autoGroup() : value;
@@ -189,14 +196,31 @@ function remove(id:string){
   if(row) releaseGroup(row);
   order(displayRows.value.filter(r=>r.id!==id));
 }
-function smart(target:string){
-  const list:ClientRule[]=[];
-  for(const [match,exit] of [[/广告拦截/,'REJECT'],[/^AI\s*服务$|^OpenAI/i,target],[/^Google$/i,target],[/^Telegram$/i,target],[/^国内$/,'DIRECT']] as const){
-    const item=props.data.services.find(s=>match.test(s.name));
-    if(item)list.push(rule('RULE-SET',item.id,exit));
+function templateRules(mode: Mode, target: string): ClientRule[] {
+  const fallback = rule('MATCH', '', target);
+  if (mode === 'global') return [fallback];
+
+  const services = props.data.services;
+  const localNetwork = services.some(s => s.id === privateSetID)
+    ? rule('RULE-SET', privateSetID, 'DIRECT')
+    : rule('GEOIP', 'LAN', 'DIRECT');
+  // Match IP destinations without resolving every domain before the service rules.
+  localNetwork.noResolve = true;
+  const rows = [
+    localNetwork,
+    ...['localhost', 'local', 'lan', 'home.arpa'].map(domain => rule('DOMAIN-SUFFIX', domain, 'DIRECT')),
+  ];
+  if (mode === 'smart') {
+    for (const [match, exit] of [[/广告拦截/, 'REJECT'], [/^AI\s*服务$|^OpenAI/i, target],
+      [/^Google$/i, target], [/^Telegram$/i, target]] as const) {
+      const item = services.find(s => match.test(s.name));
+      if (item) rows.push(rule('RULE-SET', item.id, exit));
+    }
   }
-  if(!props.data.services.some(s=>s.name==='国内'))list.push(rule('GEOIP','CN','DIRECT'));
-  return list;
+  const domestic = services.some(s => s.id === domesticSetID)
+    ? rule('RULE-SET', domesticSetID, 'DIRECT')
+    : rule('GEOIP', 'CN', 'DIRECT');
+  return [...rows, domestic, fallback];
 }
 type ModeDraft = Pick<ClientPolicyConfig,'rules'|'proxyGroups'> & {
   clientMode: string;
@@ -224,8 +248,7 @@ function applyMode(next:Mode,initial=false){
       props.config.proxyGroups.some(other=>!purposeNames.value.has(other.name) && parseGroupMembers(other.proxies).includes(g.name)));
     props.config.proxyGroups=JSON.parse(JSON.stringify(keep));
     props.metadata.simpleGroups={};
-    const target=autoGroup();
-    order([...(next==='smart'?smart(target):[]),rule('MATCH','',target)]);
+    order(templateRules(next, autoGroup()));
     initGroups();
   }
   emit('mode',next);

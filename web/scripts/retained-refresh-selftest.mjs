@@ -128,8 +128,8 @@ test('operation list keeps same-query rows beside errors and clears rows when ch
   p.page.value++; response = deferred(); const next = p.load(); assert.deepEqual(p.operations.value, []);
   response.resolve({ items: [{ id: 2 }], total: 2 }); await next; assert.equal(p.operations.value[0].id, 2);
 });
-test('routing starts subscription and policy reads together and ignores a late result after navigation', async () => {
-  const sub = deferred(), rules = deferred(), props = { section: 'routing' }, calls = [];
+test('subscription starts subscription and policy reads together and ignores a late result after navigation', async () => {
+  const sub = deferred(), rules = deferred(), props = { section: 'subscription' }, calls = [];
   const bindings = { defineProps: () => props, defineAsyncComponent: () => ({}), watch() {}, readTogether,
     portalAPI: {
       subscription() { calls.push('subscription'); return sub.promise; },

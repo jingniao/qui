@@ -3,7 +3,6 @@ import { allowPreload } from '../app/preload';
 export const sections = {
   overview: () => import('./PortalOverview.vue'),
   subscription: () => import('./PortalSubscription.vue'),
-  routing: () => import('./PortalRouting.vue'),
   nodes: () => import('./PortalNodes.vue'),
   traffic: () => import('./PortalTraffic.vue'),
   account: () => import('./PortalAccount.vue'),

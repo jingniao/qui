@@ -36,10 +36,7 @@ export function personalEditor(data: RoutingData, subscribe: (id: string) => voi
     data.library = await portalAPI.saveRouting({...library,profiles});
     return get(id);
   }
-  async function remove(id:string) {
-    await removeProfile(data, id);
-  }
-  return {data, get, save, remove, subscribe,
+  return {data, get, save, subscribe,
     preview:(input:ClientPolicyInput, endpoints:string[], sets:RoutingLibrary['sets'], format:string) =>
       portalAPI.previewRouting(draft('draft',input,endpoints,sets),format)
   };

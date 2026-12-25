@@ -255,7 +255,7 @@
               @click="openNodeDetail(node)"
               class="ios-action-btn-secondary"
             >
-              详情
+              {{ inboundState(node)?.code ? '查看失败原因' : '详情' }}
             </button>
             <button v-if="isOwner && node.sourceType !== 'subscription'"
               type="button"
@@ -454,7 +454,7 @@
             @click="openNodeDetail(node)"
             class="py-1.5 rounded-xl bg-[#F8F9FA] text-neutral-700 hover:bg-[#EBECEF] font-semibold text-xs text-center transition-colors flex items-center justify-center"
           >
-            详情
+            {{ inboundState(node)?.code ? '查看失败原因' : '详情' }}
           </button>
 
           <!-- 3. 更多操作下拉 -->
@@ -519,6 +519,13 @@
       :show-confirm="false"
     >
       <div v-if="selectedDetailNode" class="space-y-4 text-xs">
+        <section v-if="detailState?.code" class="rounded-xl bg-red-50 p-3 space-y-1 text-red-800">
+          <h3 class="font-semibold">配置 #{{ detailState.revision }} 发布失败</h3>
+          <p class="break-words">{{ revisionResult(detailState.code) }}（{{ detailState.code }}）</p>
+          <p v-if="detailState.failedAt">面板记录时间：{{ panelTime(detailState.failedAt) }}</p>
+          <p class="whitespace-pre-line break-words leading-5 rounded-lg bg-white/70 p-2">{{ detailState.failureReason || '该版本没有记录详细原因，请按版本号查看节点本地 Agent 日志。' }}</p>
+          <p>此结果针对包含该入站的整次发布，故障可能来自同版本的其他配置。</p>
+        </section>
         <!-- Node Metadata Section -->
         <div class="p-3 bg-[#F5F5F7] rounded-xl space-y-2">
           <div class="flex justify-between items-center">
@@ -1141,6 +1148,7 @@ onUnmounted(() => window.removeEventListener('click', closeMoreDropdown));
 const openDetailModal = ref(false);
 const importAction = ref<{ node: ProxyNodeItem; mode: 'rename' | 'delete' } | null>(null);
 const selectedDetailNode = ref<ProxyNodeItem | null>(null);
+const detailState = computed(() => selectedDetailNode.value ? inboundState(selectedDetailNode.value) : undefined);
 
 function openNodeDetail(node: ProxyNodeItem) {
   selectedDetailNode.value = node;
@@ -1665,7 +1673,7 @@ function inboundBadge(node: ProxyNodeItem) {
   const item = inboundState(node);
   if (!item) return undefined;
   const look = inboundBadgeLook[item.state];
-  const failure = item.state === 'unpublished' && item.code ? `最近一次发布失败：${revisionResult(item.code)}` : '';
+  const failure = item.code ? `最近一次发布失败：${revisionResult(item.code)}` : '';
   return { ...look, title: failure || `入站「${node.name}」的发布状态` };
 }
 

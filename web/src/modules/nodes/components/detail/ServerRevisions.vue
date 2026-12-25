@@ -26,6 +26,10 @@
           <td>
             <StatusBadge :status="rev.status === 'rolled_back' ? 'rollback' : rev.status" :label="status(rev.status)" />
             <p class="text-xs text-ios-secondary"><span :title="rev.resultCode">{{ revisionResult(rev.resultCode) }}</span></p>
+            <details v-if="rev.failureReason" class="mt-1 text-xs text-red-700">
+              <summary class="cursor-pointer">查看失败原因</summary>
+              <p class="mt-1 whitespace-pre-line break-words leading-5">{{ rev.failureReason }}</p>
+            </details>
           </td>
           <td>
             <div class="flex gap-2">

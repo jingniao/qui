@@ -342,14 +342,23 @@ func (m *MultiRuntime) Apply(ctx context.Context, c RenderedConfig) (ApplyResult
 		next, active := c.Cores[name]
 		var err error
 		if active {
-			_, err = m.runtimes[name].Apply(ctx, next)
+			var part ApplyResult
+			part, err = m.runtimes[name].Apply(ctx, next)
+			if err != nil {
+				r.FailureStage = part.Code
+				r.Message = part.Message
+			}
 		} else {
 			err = m.runtimes[name].Close()
+			if err != nil {
+				r.FailureStage = "stop_failed"
+			}
 		}
 		// Include the failing adapter: adapters retain their previous config on
 		// ordinary failures, but rollback failure must also be repaired here.
 		switched = append(switched, name)
 		if err != nil {
+			r.FailureCore = name
 			r.Code = "apply_failed"
 			restoreErr := rulesets.RestoreBeforeRestart(ctx)
 			undoCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)

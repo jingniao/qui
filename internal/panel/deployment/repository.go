@@ -34,14 +34,15 @@ type Repository struct {
 	BatchChanged func()
 }
 type Revision struct {
-	ID         int64  `json:"id"`
-	Author     string `json:"author"`
-	Summary    string `json:"summary"`
-	Status     string `json:"status"`
-	CreatedAt  string `json:"createdAt"`
-	NodeID     string `json:"nodeId"`
-	ResultCode string `json:"resultCode"`
-	BatchID    string `json:"batchId,omitempty"`
+	ID            int64  `json:"id"`
+	Author        string `json:"author"`
+	Summary       string `json:"summary"`
+	Status        string `json:"status"`
+	CreatedAt     string `json:"createdAt"`
+	NodeID        string `json:"nodeId"`
+	FailureReason string `json:"failureReason,omitempty"`
+	ResultCode    string `json:"resultCode"`
+	BatchID       string `json:"batchId,omitempty"`
 }
 
 func (r *Repository) TargetStatus(ctx context.Context, nodeID string, revision int64) (string, error) {
@@ -373,7 +374,7 @@ func (r *Repository) Result(ctx context.Context, nodeID string, result *pb.Apply
 		}
 		return &node.IgnoredDeploymentResult{Reason: previous + ":" + previousCode}
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE deployment_targets SET status=?,result_code=?,updated_at=? WHERE revision=? AND node_id=?", status, result.Code, now(), result.Revision, nodeID); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE deployment_targets SET status=?,result_code=?,failure_reason=?,updated_at=? WHERE revision=? AND node_id=?", status, result.Code, safeFailureReason(result), now(), result.Revision, nodeID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "UPDATE config_revisions SET status=? WHERE id=?", status, result.Revision); err != nil {
@@ -445,7 +446,7 @@ func (r *Repository) list(ctx context.Context, nodeID string, page, size int) ([
 		return nil, 0, err
 	}
 	queryArgs := append(append([]any{}, args...), size, (page-1)*size)
-	rows, err := r.Database.QueryContext(ctx, "SELECT c.id,c.author,c.summary,c.status,c.created_at,coalesce(t.node_id,b.node_id,''),coalesce(t.result_code,''),coalesce(b.batch_id,'') FROM config_revisions c LEFT JOIN deployment_targets t ON t.revision=c.id LEFT JOIN deployment_batch_items b ON b.revision=c.id"+filter+" ORDER BY c.id DESC LIMIT ? OFFSET ?", queryArgs...)
+	rows, err := r.Database.QueryContext(ctx, "SELECT c.id,c.author,c.summary,c.status,c.created_at,coalesce(t.node_id,b.node_id,''),coalesce(t.result_code,''),coalesce(t.failure_reason,''),coalesce(b.batch_id,'') FROM config_revisions c LEFT JOIN deployment_targets t ON t.revision=c.id LEFT JOIN deployment_batch_items b ON b.revision=c.id"+filter+" ORDER BY c.id DESC LIMIT ? OFFSET ?", queryArgs...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -453,7 +454,7 @@ func (r *Repository) list(ctx context.Context, nodeID string, page, size int) ([
 	revisions := []Revision{}
 	for rows.Next() {
 		var revision Revision
-		if err := rows.Scan(&revision.ID, &revision.Author, &revision.Summary, &revision.Status, &revision.CreatedAt, &revision.NodeID, &revision.ResultCode, &revision.BatchID); err != nil {
+		if err := rows.Scan(&revision.ID, &revision.Author, &revision.Summary, &revision.Status, &revision.CreatedAt, &revision.NodeID, &revision.ResultCode, &revision.FailureReason, &revision.BatchID); err != nil {
 			return nil, 0, err
 		}
 		revisions = append(revisions, revision)

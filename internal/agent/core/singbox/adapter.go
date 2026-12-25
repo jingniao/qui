@@ -286,9 +286,9 @@ func (a *Adapter) Validate(ctx context.Context, configuration core.RenderedConfi
 	timeout, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	command := exec.CommandContext(timeout, executable, "check", "-c", path)
-	command.Stdout = io.Discard
-	command.Stderr = io.Discard
-	if err := command.Run(); err != nil {
+	output := new(core.StartupOutput)
+	command.Stdout, command.Stderr = output, output
+	if err := output.Finish("sing-box", command.Run()); err != nil {
 		return core.NativeValidationError(timeout, fmt.Errorf("sing-box native configuration validation failed: %w", err))
 	}
 	return nil
@@ -390,7 +390,9 @@ func (a *Adapter) startLocked(ctx context.Context, configuration core.RenderedCo
 			resultErr = errors.Join(resultErr, closeCommandOutput(command))
 		}
 	}()
-	command.Stderr = io.Discard
+	output := new(core.StartupOutput)
+	command.Stderr = output
+	defer func() { resultErr = output.Finish("sing-box", resultErr) }()
 	if err := command.Start(); err != nil {
 		return errors.Join(err, a.closeOutputLocked(), a.runMarker().Abandon(), a.discardUnstartedRuntimeLocked())
 	}

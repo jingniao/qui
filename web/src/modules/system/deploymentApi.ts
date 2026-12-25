@@ -2,7 +2,7 @@ import { request, type Page } from '../../app/apiClient';
 
 export interface Revision {
   id: number; author: string; summary: string; status: string; createdAt: string;
-  nodeId: string; resultCode: string; batchId?: string;
+  nodeId: string; resultCode: string; failureReason?: string; batchId?: string;
 }
 export interface RevisionChange {
   category: string; id: string; kind: 'added' | 'removed' | 'modified';
@@ -22,7 +22,7 @@ export interface NodePublishCandidate { id: string; name: string; }
 export interface NodePublishPreviewFailure extends NodePublishCandidate { error: string; }
 
 export type InboundPublishState = 'effective' | 'modified' | 'pending' | 'unpublished';
-export interface InboundStateItem { inboundId: string; state: InboundPublishState; code?: string; revision?: number; }
+export interface InboundStateItem { inboundId: string; state: InboundPublishState; failedAt?: string; failureReason?: string; code?: string; revision?: number; }
 
 export const deploymentAPI = {
   inboundStatesBatch: (nodeIds: string[]) => request<{ items: { nodeId: string; items: InboundStateItem[]; error?: string }[] }>(`/nodes/inbound-states?nodeIds=${encodeURIComponent(nodeIds.join(','))}`),

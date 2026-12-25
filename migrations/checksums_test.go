@@ -14,6 +14,7 @@ import (
 // restore. Add new migrations here; never change an existing entry. The
 // checksums of the legacy files 0001-0152 live in internal/platform/db.
 var applied = map[string]string{
+	"0174_failure_reason.sql":                  "65a886d9eb488646732462d85c1cf064ed8613a71efa18b66b604091b007af6d",
 	"0173_owner_portal.sql":                    "dad216dd175a95e843d762d602e2d685121dcf75d0c34d83829777a83c75fcc3",
 	"0172_personal_routing.sql":                "fe151749692c64dfe6daead15a04b62eded8b793fe98167b1ad9ba1a6b2e4a5b",
 	"0171_operation_jobs.sql":                  "277eeef7822cdf4284efb6ecc2c72ba2b4c17e6f0e831a59a380d1d82e2d2c9d",

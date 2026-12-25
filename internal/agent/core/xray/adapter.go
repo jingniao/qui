@@ -175,9 +175,9 @@ func (a *Adapter) Validate(ctx context.Context, configuration core.RenderedConfi
 	// ext: rule set files resolve against the core's own rulesets directory,
 	// exactly as they do when the core runs.
 	command.Env = rulesets.AssetEnvironment(os.Environ(), a.Directory)
-	command.Stdout = io.Discard
-	command.Stderr = io.Discard
-	if err := command.Run(); err != nil {
+	output := new(core.StartupOutput)
+	command.Stdout, command.Stderr = output, output
+	if err := output.Finish("xray", command.Run()); err != nil {
 		return core.NativeValidationError(timeout, fmt.Errorf("Xray native configuration validation failed: %w", err))
 	}
 	return nil
@@ -241,7 +241,7 @@ func applySwitch(ctx context.Context, previous, configuration core.RenderedConfi
 	return nil
 }
 
-func (a *Adapter) start(ctx context.Context, configuration core.RenderedConfig) error {
+func (a *Adapter) start(ctx context.Context, configuration core.RenderedConfig) (resultErr error) {
 	if a.stopPending {
 		return core.ErrCoreStopUnconfirmed
 	}
@@ -297,7 +297,8 @@ func (a *Adapter) start(ctx context.Context, configuration core.RenderedConfig) 
 	if err := a.claimRuntimeLocked(ctx, configuration, epoch, absolute, command); err != nil {
 		return errors.Join(err, a.discardUnstartedRuntimeLocked())
 	}
-	command.Stdout = io.Discard
+	output := new(core.StartupOutput)
+	command.Stdout = output
 	var accessSink io.Writer
 	if configuration.AccessContext != nil && a.AccessSink != nil {
 		accessSink = collector.NewWriter(configuration.AccessContext, a.AccessSink, a.AccessRejected)
@@ -317,7 +318,8 @@ func (a *Adapter) start(ctx context.Context, configuration core.RenderedConfig) 
 		}
 		a.accessTail = tail
 	}
-	command.Stderr = io.Discard
+	command.Stderr = output
+	defer func() { resultErr = output.Finish("xray", resultErr) }()
 	if err := command.Start(); err != nil {
 		tailErr := a.closeAccessLogLocked()
 		abandonErr := a.runMarker().Abandon()
@@ -348,6 +350,7 @@ func (a *Adapter) start(ctx context.Context, configuration core.RenderedConfig) 
 	}
 	a.process, a.marker.Handle = handle, handle
 	deadline := time.Now().Add(4 * time.Second)
+	var probeErr error
 	for time.Now().Before(deadline) {
 		if err := ctx.Err(); err != nil {
 			return errors.Join(err, a.forceStopLocked())
@@ -363,6 +366,7 @@ func (a *Adapter) start(ctx context.Context, configuration core.RenderedConfig) 
 		for _, endpoint := range configuration.HealthEndpoints {
 			connection, err := net.DialTimeout("tcp", endpoint, 100*time.Millisecond)
 			if err != nil {
+				probeErr = err
 				healthy = false
 				break
 			}
@@ -403,7 +407,7 @@ func (a *Adapter) start(ctx context.Context, configuration core.RenderedConfig) 
 		case <-timer.C:
 		}
 	}
-	return errors.Join(errors.New("Xray health check timed out"), a.forceStopLocked())
+	return errors.Join(errors.New("Xray health check timed out"), probeErr, a.forceStopLocked())
 }
 func (a *Adapter) stop() error {
 	if a.process == nil {

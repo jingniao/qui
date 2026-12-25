@@ -938,6 +938,7 @@ func session(ctx context.Context, client pb.AgentControlClient, state *identity.
 			if errors.Is(err, rulesets.ErrUnavailable) {
 				result.Code = rulesets.Code
 			}
+			result.FailureReason = failureReason(core.ApplyResult{Code: "rule_set_prepare_failed"}, prepared.err)
 			logger.Warn("rule set preparation failed", "revision", prepared.desired.Revision, "error", err)
 		} else {
 			applied, err := manager.ApplyPrepared(ctx, prepared.desired, prepared.files)
@@ -948,6 +949,7 @@ func session(ctx context.Context, client pb.AgentControlClient, state *identity.
 				}
 				logger.Warn("apply failed", "revision", prepared.desired.Revision, "code", result.Code, "error", err)
 			}
+			result.FailureReason = failureReason(applied, err)
 		}
 		results = append(results, result)
 		startPrepare()
@@ -958,7 +960,7 @@ func session(ctx context.Context, client pb.AgentControlClient, state *identity.
 			return
 		}
 		desired, err := desiredstate.Decode(command.DesiredStateJson)
-		result := &pb.ApplyResult{Revision: desired.Revision, Code: "compile_failed"}
+		result := &pb.ApplyResult{Revision: desired.Revision, Code: "compile_failed", FailureReason: "decode"}
 		if err == nil {
 			if _, ok := manager.Adapter.(core.RuleSetPreparer); ok {
 				pendingApplies[key] = true
@@ -967,6 +969,7 @@ func session(ctx context.Context, client pb.AgentControlClient, state *identity.
 				return
 			}
 			applied, applyErr := manager.Apply(ctx, desired)
+			result.FailureReason = failureReason(applied, applyErr)
 			result.Success = applied.Success
 			result.RolledBack = applied.RolledBack
 			result.Code = applied.Code
@@ -1564,4 +1567,17 @@ func (h *hostListReporter) status(manager *reconcile.Reconciler, logger *slog.Lo
 		Pending:  pending,
 		Failed:   failed,
 	}
+}
+
+// Never send raw process output, paths or configuration to the panel.
+func failureReason(applied core.ApplyResult, err error) string {
+	if applied.Success {
+		return ""
+	}
+	data, err := json.Marshal(core.FailureDetail(applied, err))
+	if err != nil {
+		slog.Error("could not encode deployment diagnostic", "error", err)
+		return "unknown"
+	}
+	return string(data)
 }

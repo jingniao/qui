@@ -51,11 +51,13 @@ type HealthStatus struct {
 	CheckedAt time.Time
 }
 type ApplyResult struct {
-	Revision   int64
-	Success    bool
-	RolledBack bool
-	Code       string
-	Message    string
+	FailureCore  string `json:"-"`
+	FailureStage string `json:"-"`
+	Revision     int64
+	Success      bool
+	RolledBack   bool
+	Code         string
+	Message      string
 }
 type StatsBatch struct{ Upload, Download, Connections uint64 }
 type Adapter interface {

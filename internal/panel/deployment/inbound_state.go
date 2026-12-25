@@ -24,19 +24,23 @@ const (
 // to find the newest one that carried an inbound.
 const inboundStateHistory = 50
 
-// InboundState is one inbound's publish state. Code and Revision are set only
-// for an unpublished inbound whose newest publication attempt failed.
+// InboundState is one inbound's publish state. Failure fields are set only
+// for a non-effective inbound whose newest publication attempt failed.
 type InboundState struct {
 	InboundID string `json:"inboundId"`
 	State     string `json:"state"`
+	FailedAt  string `json:"failedAt,omitempty"`
+	Reason    string `json:"failureReason,omitempty"`
 	Code      string `json:"code,omitempty"`
 	Revision  int64  `json:"revision,omitempty"`
 }
 
 type inboundAttempt struct {
-	revision int64
-	status   string
-	code     string
+	revision  int64
+	status    string
+	updatedAt string
+	reason    string
+	code      string
 }
 
 // InboundStates compares the draft inbounds of a node (rendered by the Proxy
@@ -93,7 +97,9 @@ func (r *Repository) InboundStates(ctx context.Context, nodeID string, draft des
 			switch {
 			case attempt.status == "pending" && attempt.revision > runningRevision:
 				item.State = InboundPending
-			case item.State == InboundUnpublished && (attempt.status == "failed" || attempt.status == "rollback"):
+			case attempt.status == "failed" || attempt.status == "rollback":
+				item.FailedAt = attempt.updatedAt
+				item.Reason = attempt.reason
 				item.Revision = attempt.revision
 				item.Code = attempt.code
 				if item.Code == "" {
@@ -134,14 +140,14 @@ func withoutAccess(inbound desiredstate.Inbound) desiredstate.Inbound {
 // revision carries it. Revisions are opened newest first and only until every
 // inbound has been found.
 func (r *Repository) newestAttempts(ctx context.Context, nodeID string, wanted map[string]bool, running desiredstate.State) (map[string]inboundAttempt, error) {
-	rows, err := r.Database.QueryContext(ctx, "SELECT revision,status,result_code FROM deployment_targets WHERE node_id=? ORDER BY revision DESC LIMIT ?", nodeID, inboundStateHistory)
+	rows, err := r.Database.QueryContext(ctx, "SELECT revision,status,result_code,failure_reason,updated_at FROM deployment_targets WHERE node_id=? ORDER BY revision DESC LIMIT ?", nodeID, inboundStateHistory)
 	if err != nil {
 		return nil, err
 	}
 	var history []inboundAttempt
 	for rows.Next() {
 		var attempt inboundAttempt
-		if err := rows.Scan(&attempt.revision, &attempt.status, &attempt.code); err != nil {
+		if err := rows.Scan(&attempt.revision, &attempt.status, &attempt.code, &attempt.reason, &attempt.updatedAt); err != nil {
 			rows.Close()
 			return nil, err
 		}

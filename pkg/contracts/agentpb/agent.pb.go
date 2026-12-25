@@ -5345,6 +5345,7 @@ type ApplyResult struct {
 	CommandId      string                 `protobuf:"bytes,5,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`
 	FinalUsageJson []byte                 `protobuf:"bytes,6,opt,name=final_usage_json,json=finalUsageJson,proto3" json:"final_usage_json,omitempty"`
 	Core           string                 `protobuf:"bytes,7,opt,name=core,proto3" json:"core,omitempty"`
+	FailureReason  string                 `protobuf:"bytes,8,opt,name=failure_reason,json=failureReason,proto3" json:"failure_reason,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -5424,6 +5425,13 @@ func (x *ApplyResult) GetFinalUsageJson() []byte {
 func (x *ApplyResult) GetCore() string {
 	if x != nil {
 		return x.Core
+	}
+	return ""
+}
+
+func (x *ApplyResult) GetFailureReason() string {
+	if x != nil {
+		return x.FailureReason
 	}
 	return ""
 }
@@ -7222,7 +7230,7 @@ const file_agent_proto_rawDesc = "" +
 	"\bqueue_id\x18\x01 \x01(\tR\aqueueId\x12#\n" +
 	"\rconfirmed_seq\x18\x02 \x01(\x04R\fconfirmedSeq\"<\n" +
 	"\fApplyCommand\x12,\n" +
-	"\x12desired_state_json\x18\x01 \x01(\fR\x10desiredStateJson\"\xd5\x01\n" +
+	"\x12desired_state_json\x18\x01 \x01(\fR\x10desiredStateJson\"\xfc\x01\n" +
 	"\vApplyResult\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x03R\brevision\x12\x18\n" +
 	"\asuccess\x18\x02 \x01(\bR\asuccess\x12\x1f\n" +
@@ -7232,7 +7240,8 @@ const file_agent_proto_rawDesc = "" +
 	"\n" +
 	"command_id\x18\x05 \x01(\tR\tcommandId\x12(\n" +
 	"\x10final_usage_json\x18\x06 \x01(\fR\x0efinalUsageJson\x12\x12\n" +
-	"\x04core\x18\a \x01(\tR\x04core\"\xa5\x01\n" +
+	"\x04core\x18\a \x01(\tR\x04core\x12%\n" +
+	"\x0efailure_reason\x18\b \x01(\tR\rfailureReason\"\xa5\x01\n" +
 	"\x0eOutboundHealth\x12\x1f\n" +
 	"\voutbound_id\x18\x01 \x01(\tR\n" +
 	"outboundId\x12\x18\n" +

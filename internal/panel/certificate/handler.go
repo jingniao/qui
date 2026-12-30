@@ -131,7 +131,7 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrTokenUnverified):
 		httpapi.Error(w, 502, "cloudflare_api_failed", "无法验证 Cloudflare API Token，请稍后重试")
 	case errors.Is(err, ErrSettingsMissing):
-		httpapi.Error(w, 400, "certificate_settings_missing", "请先在系统设置里填写邮箱并保存 Cloudflare API Token")
+		httpapi.Error(w, 400, "certificate_settings_missing", "请先在「节点列表 → 证书与预设」里填写邮箱并保存 Cloudflare Token")
 	case errors.Is(err, ErrDomains), errors.Is(err, ErrSettingsInvalid), errors.Is(err, ErrNodeUnknown):
 		httpapi.Error(w, 400, "invalid_request", err.Error())
 	case errors.Is(err, ErrNotFound):

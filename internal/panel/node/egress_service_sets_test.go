@@ -101,7 +101,7 @@ func TestHostListCountsExpandedEntries(t *testing.T) {
 	input.HostSourceList.CIDRs = inline
 	err := r.UpdateSettings(context.Background(), n.ID, input)
 	var settings *SettingsError
-	if !errors.As(err, &settings) || settings.Message != "服务器出站名单（含规则集）不能超过 1000 条" {
+	if !errors.As(err, &settings) || settings.Message != "整台服务器名单（含规则集）不能超过 1000 条" {
 		t.Fatalf("got %v", err)
 	}
 }

@@ -61,11 +61,11 @@ func egressModeText(mode string) string {
 func EgressConflictError(details []EgressConflictDetail) error {
 	paragraphs := make([]string, 0, len(details))
 	for _, d := range details {
-		location, locationShort := fmt.Sprintf("服务器「%s」的核心出站名单", d.Server), "核心出站名单"
+		location, locationShort := fmt.Sprintf("服务器「%s」的代理流量名单", d.Server), "代理流量名单"
 		if d.Conflict.InboundID != "" {
 			location, locationShort = fmt.Sprintf("服务器「%s」上节点「%s」的出口名单（%s）", d.Server, d.InboundName, egressModeText(d.InboundMode)), "节点名单"
 		}
-		other, otherShort := "该服务器的核心出站名单", "核心出站名单"
+		other, otherShort := "该服务器的代理流量名单", "代理流量名单"
 		if d.Conflict.PolicyID != "" {
 			other, otherShort = fmt.Sprintf("分流策略「%s」", d.PolicyName), "策略"
 		}

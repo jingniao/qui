@@ -67,10 +67,10 @@ func TestDescribeEgressConflictInboundVsNodeList(t *testing.T) {
 		ListItems:   EgressConflictItems(desiredstate.EgressConflictDomain, nil, []string{"openai.com"}, nil, []string{"1.1.1.1/32"}, nil),
 		OtherItems:  EgressConflictItems(desiredstate.EgressConflictDomain, []string{"netflix.com"}, nil, nil, nil, []string{"流媒体"}),
 	}})
-	want := "无法发布：服务器「HK」上节点「HK-01」的出口名单（除了名单里的）与该服务器的核心出站名单冲突。\n" +
+	want := "无法发布：服务器「HK」上节点「HK-01」的出口名单（除了名单里的）与该服务器的代理流量名单冲突。\n" +
 		"两者都按域名匹配，Xray 无法同时满足。\n" +
 		"节点名单：suffix:openai.com\n" +
-		"核心出站名单：netflix.com、规则集「流媒体」\n" +
+		"代理流量名单：netflix.com、规则集「流媒体」\n" +
 		"请改为另一类条件、调整策略，或把该节点换到 sing-box 核心。"
 	var capability *CapabilityError
 	if !errors.As(err, &capability) || capability.Message != want || !errors.Is(err, ErrEgressListXrayConflict) {
@@ -87,8 +87,8 @@ func TestDescribeEgressConflictTruncates(t *testing.T) {
 			ListItems: []string{"1.1.1.1/32"}, OtherItems: []string{"8.8.8.8/32"}},
 	})
 	message := err.Error()
-	if !strings.Contains(message, "核心出站名单：a.com、b.com、c.com、d.com、e.com 等 2 条\n") || !strings.Contains(message, "与分流策略「Netflix 直连」冲突") ||
-		!strings.Contains(message, "\n\n无法发布：服务器「HK」的核心出站名单与分流策略「P2」冲突。\n两者都按IP匹配") {
+	if !strings.Contains(message, "代理流量名单：a.com、b.com、c.com、d.com、e.com 等 2 条\n") || !strings.Contains(message, "与分流策略「Netflix 直连」冲突") ||
+		!strings.Contains(message, "\n\n无法发布：服务器「HK」的代理流量名单与分流策略「P2」冲突。\n两者都按IP匹配") {
 		t.Fatalf("got %q", message)
 	}
 }

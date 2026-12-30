@@ -66,7 +66,7 @@ func ValidateEgressServiceSetsTx(ctx context.Context, tx *sql.Tx, ids []string, 
 			return err
 		}
 		if !compatible {
-			return settingsError(fmt.Sprintf("规则集「%s」含外部来源，服务器出站名单不能引用", name))
+			return settingsError(fmt.Sprintf("规则集「%s」含外部来源，整台服务器名单不能引用", name))
 		}
 	}
 	return nil
@@ -118,13 +118,13 @@ func checkHostListTx(ctx context.Context, tx *sql.Tx, list StoredEgressList) err
 		}
 	}
 	if len(domains)+len(cidrs) == 0 {
-		return settingsError("服务器出站名单没有可用条目：所选规则集只有域名后缀、关键字或通配符域名，服务器名单只用其中的精确域名和 IP")
+		return settingsError("整台服务器名单没有可用条目：所选规则集只有域名后缀、关键字或通配符域名，这里只用其中的精确域名和 IP")
 	}
 	if len(domains)+len(cidrs) > desiredstate.MaxHostListEntries {
-		return settingsError("服务器出站名单（含规则集）不能超过 1000 条")
+		return settingsError("整台服务器名单（含规则集）不能超过 1000 条")
 	}
 	if len(domains) > desiredstate.MaxHostListDomains {
-		return settingsError("服务器出站名单（含规则集）域名不能超过 256 个")
+		return settingsError("整台服务器名单（含规则集）域名不能超过 256 个")
 	}
 	return nil
 }

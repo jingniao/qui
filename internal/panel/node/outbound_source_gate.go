@@ -70,7 +70,7 @@ func requireEgressListSupport(network *desiredstate.Network, c *pb.Capabilities,
 		}
 	}
 	if network.HostListed() && !c.GetHostSourceListSupported() {
-		return &CapabilityError{Err: ErrHostSourceListUnsupported, Message: fmt.Sprintf("服务器「%s」的主机网络 helper 不支持服务器出站名单，请在该服务器上运行一次 qui-update --component agent", name)}
+		return &CapabilityError{Err: ErrHostSourceListUnsupported, Message: fmt.Sprintf("服务器「%s」的主机网络 helper 不支持整台服务器名单，请在该服务器上运行一次 qui-update --component agent", name)}
 	}
 	return nil
 }
@@ -106,7 +106,7 @@ func RequireOutboundSourceSupport(state desiredstate.State, c *pb.Capabilities, 
 		// Selected connections pass a server-wide enforced source by mark, which
 		// the helper supports together with the server host list.
 		if state.Network != nil && (state.Network.HostSourceIPv4 != "" || state.Network.HostSourceIPv6 != "") && !c.GetHostSourceListSupported() {
-			return &CapabilityError{Err: ErrHostSourceListUnsupported, Message: fmt.Sprintf("服务器「%s」的主机网络 helper 不支持服务器出站名单，请在该服务器上运行一次 qui-update --component agent", name)}
+			return &CapabilityError{Err: ErrHostSourceListUnsupported, Message: fmt.Sprintf("服务器「%s」的主机网络 helper 不支持整台服务器名单，请在该服务器上运行一次 qui-update --component agent", name)}
 		}
 	}
 	for _, out := range state.Outbounds {
@@ -124,7 +124,7 @@ func RequireOutboundSourceSupport(state desiredstate.State, c *pb.Capabilities, 
 		return errors.New("host_source_exempt_limit: extra source exemptions exceed 16 per family")
 	}
 	if len(v4)+len(v6) > 0 && !c.GetHostSourceExtraExemptSupported() {
-		return &CapabilityError{Err: ErrHostSourceExemptUnsupported, Message: fmt.Sprintf("服务器「%s」的主机网络 helper 不支持出站源 IP 与强制出站同时使用，请在该服务器上运行一次 qui-update --component agent", name)}
+		return &CapabilityError{Err: ErrHostSourceExemptUnsupported, Message: fmt.Sprintf("服务器「%s」的主机网络 helper 不支持单个出站指定源 IP 与整台服务器出口 IP 同时使用，请在该服务器上运行一次 qui-update --component agent", name)}
 	}
 	if err := requireEgressListSupport(state.Network, c, name); err != nil {
 		return err

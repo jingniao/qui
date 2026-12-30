@@ -68,7 +68,7 @@ func hostListCompatibleTx(ctx context.Context, tx *sql.Tx, serviceID string, ser
 	for _, server := range servers {
 		names = append(names, "「"+server.Name+"」")
 	}
-	return &node.CapabilityError{Err: node.ErrServiceSetHostListIncompatible, Message: fmt.Sprintf("服务器%s的出站名单引用了这个规则集，服务器出站名单不能引用含外部来源的规则集", strings.Join(names, "、"))}
+	return &node.CapabilityError{Err: node.ErrServiceSetHostListIncompatible, Message: fmt.Sprintf("服务器%s的整台服务器名单引用了这个规则集，该名单不能引用含外部来源的规则集", strings.Join(names, "、"))}
 }
 
 // uniqueStrings drops repeated values, keeping the first occurrence's order.

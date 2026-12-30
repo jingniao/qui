@@ -113,43 +113,43 @@ func networkSettings(stored storedNetwork, input SettingsInput) (storedNetwork, 
 		stored.HostSourceList = *input.HostSourceList
 	}
 	if err := (desiredstate.Network{OutboundSourceIP: stored.OutboundSourceIP}).Validate(); err != nil {
-		return storedNetwork{}, settingsError("核心出站源 IP 无效")
+		return storedNetwork{}, settingsError("代理流量出口 IP 无效")
 	}
 	if err := (desiredstate.Network{OutboundInterface: stored.OutboundInterface}).Validate(); err != nil {
-		return storedNetwork{}, settingsError("核心出站网卡无效")
+		return storedNetwork{}, settingsError("代理流量网卡无效")
 	}
 	if err := (desiredstate.Network{HostSourceIPv4: stored.HostSourceIPv4}).Validate(); err != nil {
-		return storedNetwork{}, settingsError("服务器强制出站 IPv4 无效")
+		return storedNetwork{}, settingsError("整台服务器出口 IPv4 无效")
 	}
 	if err := (desiredstate.Network{HostSourceIPv6: stored.HostSourceIPv6}).Validate(); err != nil {
-		return storedNetwork{}, settingsError("服务器强制出站 IPv6 无效")
+		return storedNetwork{}, settingsError("整台服务器出口 IPv6 无效")
 	}
 	if !validEgressMode(stored.OutboundSourceMode) {
-		return storedNetwork{}, settingsError("核心出站 IP 使用方式无效")
+		return storedNetwork{}, settingsError("代理流量出口用法无效")
 	}
 	if stored.OutboundSourceMode == desiredstate.EgressModeAll {
 		stored.OutboundSourceList = emptyStoredEgressList()
 	} else {
 		if stored.OutboundSourceIP == "" {
-			return storedNetwork{}, settingsError("名单模式需要先填写核心出站源 IP")
+			return storedNetwork{}, settingsError("名单模式需要先填写代理流量出口 IP")
 		}
-		list, err := NormalizeEgressList(stored.OutboundSourceList, "核心出站名单")
+		list, err := NormalizeEgressList(stored.OutboundSourceList, "代理流量名单")
 		if err != nil {
 			return storedNetwork{}, err
 		}
 		stored.OutboundSourceList = list
 	}
 	if !validEgressMode(stored.HostSourceMode) {
-		return storedNetwork{}, settingsError("服务器出站 IP 使用方式无效")
+		return storedNetwork{}, settingsError("整台服务器出口用法无效")
 	}
 	if stored.HostSourceMode == desiredstate.EgressModeAll {
 		stored.HostSourceList = emptyStoredEgressList()
 	} else {
 		if stored.HostSourceIPv4 == "" && stored.HostSourceIPv6 == "" {
-			return storedNetwork{}, settingsError("名单模式需要先填写服务器强制出站 IP")
+			return storedNetwork{}, settingsError("名单模式需要先填写整台服务器出口 IP")
 		}
 		if len(stored.HostSourceList.Suffixes) > 0 || len(stored.HostSourceList.Keywords) > 0 {
-			return storedNetwork{}, settingsError("服务器名单只能写域名和 IP/CIDR")
+			return storedNetwork{}, settingsError("整台服务器名单只能写域名和 IP/CIDR")
 		}
 		serviceIDs, err := normalizeServiceIDs(stored.HostSourceList.ServiceIDs)
 		if err != nil {
@@ -157,21 +157,21 @@ func networkSettings(stored storedNetwork, input SettingsInput) (storedNetwork, 
 		}
 		list := stored.HostSourceList.desired()
 		if list.Count() == 0 && len(serviceIDs) == 0 {
-			return storedNetwork{}, settingsError("服务器出站名单至少填写一条规则或选择一个规则集")
+			return storedNetwork{}, settingsError("整台服务器名单至少填写一条规则或选择一个规则集")
 		}
 		if list.Count() > desiredstate.MaxHostListEntries {
-			return storedNetwork{}, settingsError("服务器出站名单不能超过 1000 条")
+			return storedNetwork{}, settingsError("整台服务器名单不能超过 1000 条")
 		}
 		if len(list.Domains) > desiredstate.MaxHostListDomains {
-			return storedNetwork{}, settingsError("服务器出站名单域名不能超过 256 个")
+			return storedNetwork{}, settingsError("整台服务器名单域名不能超过 256 个")
 		}
 		for _, value := range list.CIDRs {
 			if addr, err := netip.ParseAddr(value); err == nil && addr.Zone() != "" {
-				return storedNetwork{}, settingsError("服务器名单不支持带区域标识的 IPv6 地址")
+				return storedNetwork{}, settingsError("整台服务器名单不支持带区域标识的 IPv6 地址")
 			}
 		}
 		if err := sharedpolicy.ValidateEgressList(list, true); err != nil {
-			return storedNetwork{}, settingsError("服务器出站名单无效：" + err.Error())
+			return storedNetwork{}, settingsError("整台服务器名单无效：" + err.Error())
 		}
 		stored.HostSourceList = StoredEgressList{
 			Domains:    list.Domains,

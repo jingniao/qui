@@ -9,7 +9,7 @@
     @confirm="handleSave"
   >
     <div class="space-y-5 text-sm">
-      <LoadingSkeleton v-if="loading && !libraryTargets.length" />
+      <LoadingSkeleton v-if="loading && !libraryTargets.length" :rows="4" />
 
       <template v-else-if="!isOwner">
         <div class="space-y-3">
@@ -45,7 +45,7 @@
             />
             <div class="space-y-1">
               <span class="font-medium text-ios-label">使用系统默认</span>
-              <p class="text-xs text-ios-secondary">使用系统设置中配置的默认检测目标。</p>
+              <p class="text-xs text-ios-secondary">使用“服务器列表 → 接入设置”里的默认检测目标。</p>
               <div class="mt-2 p-2.5 rounded-lg border border-ios-separator bg-ios-bg/30">
                 <p class="text-xs text-ios-secondary mb-1.5 font-medium">系统默认目标：</p>
                 <ul v-if="defaultTargets.length" class="space-y-1 text-xs">

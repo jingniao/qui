@@ -53,9 +53,6 @@
             </svg>
             <span>刷新</span>
           </button>
-          <button type="button" @click="showCoreCatalogModal = true" class="ios-search-btn shrink-0 !py-1.5">
-            核心特性
-          </button>
         </form>
       </div>
 
@@ -69,7 +66,8 @@
     <p v-if="runtimeError" role="status" class="rounded-xl bg-ios-orange/10 p-3 text-sm text-ios-orange">{{ runtimeError }}</p>
     <p v-if="error && nodes.length" role="status" class="text-sm text-ios-red">{{ error }}</p>
     <ErrorState v-if="error && !nodes.length" :message="error" @retry="load" />
-    <LoadingSkeleton v-else-if="loading && !nodes.length" />
+    <LoadingSkeleton v-else-if="loading && !nodes.length && displayMode === 'list'" variant="table" :rows="6" :columns="9" />
+    <LoadingSkeleton v-else-if="loading && !nodes.length" variant="cards" :rows="4" grid-class="md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" card-class="h-[329px]" />
     <EmptyState
       v-else-if="!nodes.length"
       title="暂无匹配服务器"
@@ -105,7 +103,7 @@
                   <router-link :to="`/nodes/${node.id}`" class="font-semibold text-ios-blue hover:underline text-base truncate">
                     {{ node.name }}
                   </router-link>
-                  <span v-if="node.deletedAt" class="px-1.5 py-0.2 rounded text-xs font-bold tracking-wide uppercase shrink-0 bg-black/[0.05] text-neutral-400">
+                  <span v-if="node.deletedAt" class="text-xs shrink-0 text-ios-secondary">
                     已删除
                   </span>
                 </div>
@@ -126,7 +124,7 @@
 
           <!-- 3. 系统架构 -->
           <td class="text-xs text-ios-secondary">
-            <span class="px-2 py-0.5 rounded-md bg-neutral-100 text-neutral-700 font-medium">
+            <span class="text-ios-secondary">
               {{ formatOS(node.os) }}
             </span>
           </td>
@@ -134,8 +132,7 @@
           <!-- 4. Agent 版本 -->
           <td>
             <span
-              class="tabular-nums text-xs px-2 py-0.5 rounded-md"
-              :class="node.agentVersion ? 'font-bold bg-blue-50 text-ios-blue' : 'text-neutral-400 bg-neutral-100 font-normal'"
+              class="tabular-nums text-xs px-2 py-0.5 rounded-md badge-plain"
             >
               {{ node.agentVersion || '等待注册' }}
             </span>
@@ -147,8 +144,7 @@
               <span
                 v-for="core in getNodeInstalledCores(node)"
                 :key="core.component"
-                class="text-xs px-2 py-0.5 rounded-md tabular-nums font-bold"
-                :class="core.component === 'xray' ? 'bg-blue-50 text-ios-blue' : 'bg-purple-50 text-purple-700'"
+                class="text-xs px-2 py-0.5 rounded-md tabular-nums font-bold badge-plain"
                 :title="core.error || (core.primary ? '主核心' : '')"
               >
                 {{ core.name }} {{ core.version }}
@@ -156,17 +152,17 @@
               </span>
               <span
                 v-if="corePendingLabel(node, CORE_ORDER[0]) || corePendingLabel(node, CORE_ORDER[1])"
-                class="text-xs px-1.5 py-0.5 rounded-md bg-ios-blue/10 text-ios-blue font-semibold"
+                class="text-xs text-ios-secondary"
               >{{ corePendingLabel(node, CORE_ORDER[0]) || corePendingLabel(node, CORE_ORDER[1]) }}</span>
             </div>
-            <span v-else class="text-xs px-2 py-0.5 rounded-md text-ios-secondary bg-ios-fill font-normal">
+            <span v-else class="text-xs text-ios-secondary">
               未安装内核
             </span>
           </td>
           <td>
             <span
               class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold"
-              :class="coreHealthTone(node) === 'bad' ? 'bg-red-50 text-red-600' : (coreHealthTone(node) === 'ok' ? 'bg-emerald-50 text-emerald-600' : 'bg-neutral-100 text-neutral-500 font-normal')"
+              :class="coreHealthTone(node) === 'bad' ? 'bg-red-50 text-red-600' : 'badge-plain'"
               :title="getNodeInstalledCores(node).map(c => `${c.name} ${c.version}: ${c.healthy === false ? '异常' : c.healthy === true ? '正常' : '—'}`).join('；')"
             >
               <span class="w-1.5 h-1.5 rounded-full" :class="coreHealthTone(node) === 'bad' ? 'bg-red-500' : (coreHealthTone(node) === 'ok' ? 'bg-emerald-500' : 'bg-neutral-400')"></span>
@@ -263,8 +259,8 @@
               <div class="flex items-center justify-between text-xs">
                 <span class="text-neutral-500 font-medium">Agent 探针版本</span>
                 <span
-                  class="tabular-nums px-2 py-0.5 rounded-lg text-xs"
-                  :class="node.agentVersion ? 'font-mono font-semibold text-ios-blue bg-blue-50/90 border border-blue-100/70' : 'font-normal text-neutral-400 bg-neutral-100'"
+                  class="tabular-nums text-xs"
+                  :class="node.agentVersion ? 'font-mono text-ios-label' : 'text-ios-tertiary'"
                 >
                   {{ node.agentVersion || '等待上报' }}
                 </span>
@@ -275,19 +271,18 @@
             <template v-if="getNodeInstalledCores(node).length">
               <div class="flex items-start justify-between text-xs gap-2">
                 <span class="text-neutral-500 font-medium shrink-0 pt-0.5">核心与版本</span>
-                <div class="flex flex-wrap gap-1 justify-end">
+                <div class="flex flex-wrap gap-x-2 gap-y-1 justify-end">
                   <span
                     v-for="c in getNodeInstalledCores(node)"
                     :key="c.component"
-                    class="font-mono tabular-nums px-2 py-0.5 rounded-lg text-xs font-semibold border max-w-full truncate cursor-default"
-                    :class="c.component === 'xray' ? 'text-ios-blue bg-ios-blue/[0.08] border-ios-blue/20' : c.component === 'sing-box' ? 'text-ios-purple bg-ios-purple/[0.08] border-ios-purple/20' : 'text-ios-orange bg-ios-orange/[0.08] border-ios-orange/20'"
+                    class="font-mono tabular-nums text-xs text-ios-label max-w-full truncate cursor-default"
                     :title="`${c.name} ${c.version}${c.primary ? '（主核心）' : ''}${c.error ? '\n' + c.error : ''}`"
                   >
                     {{ c.version }}
                   </span>
                   <span
                     v-if="corePendingLabel(node, CORE_ORDER[0]) || corePendingLabel(node, CORE_ORDER[1])"
-                    class="tabular-nums px-2 py-0.5 rounded-lg text-xs font-semibold bg-ios-blue/10 text-ios-blue"
+                    class="tabular-nums text-xs text-ios-secondary"
                   >{{ corePendingLabel(node, CORE_ORDER[0]) || corePendingLabel(node, CORE_ORDER[1]) }}</span>
                 </div>
               </div>
@@ -296,7 +291,7 @@
                 <span class="text-neutral-500 font-medium">健康运行状态</span>
                 <span
                   class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold"
-                  :class="coreHealthTone(node) === 'bad' ? 'bg-red-50 text-red-600 border border-red-100/70' : (coreHealthTone(node) === 'ok' ? 'bg-emerald-50 text-emerald-600 border border-emerald-100/70' : 'bg-neutral-100 text-neutral-400 font-normal')"
+                  :class="coreHealthTone(node) === 'bad' ? 'bg-red-50 text-red-600 border border-red-100/70' : 'badge-plain'"
                   :title="getNodeInstalledCores(node).map(c => `${c.name} ${c.version}: ${c.healthy === false ? '异常' : c.healthy === true ? '正常' : '—'}`).join('；')"
                 >
                   <span class="w-1.5 h-1.5 rounded-full" :class="coreHealthTone(node) === 'bad' ? 'bg-red-500' : (coreHealthTone(node) === 'ok' ? 'bg-emerald-500' : 'bg-neutral-400')"></span>
@@ -323,7 +318,7 @@
             <template v-else>
               <div class="flex items-center justify-between text-xs">
                 <span class="text-neutral-500 font-medium">核心状态</span>
-                <span class="px-2 py-0.5 rounded-lg text-xs font-medium text-ios-secondary bg-ios-fill">
+                <span class="text-xs text-ios-secondary">
                   {{ coreSummaryLabel(node) }}
                 </span>
               </div>
@@ -421,7 +416,7 @@
     <AppDialog
       v-model="coreManagementModalVisible"
       :title="`内核管理 - ${coreManagementTargetNode?.name || ''}`"
-      description="按 Agent 上报的启用核心管理：升级、添加或移除内核。移除内核是让 Agent 禁用安装器持有的文件，重新安装会再次启用。"
+      description="移除内核是让 Agent 禁用安装器持有的文件，重新安装会再次启用。"
       max-width="2xl"
       confirm-text="完成"
       :show-cancel="false"
@@ -437,7 +432,7 @@
             <div>
               <div class="font-bold text-sm text-neutral-900 flex items-center gap-2">
                 <span>{{ coreManagementTargetNode.name }}</span>
-                <span class="text-xs px-2 py-0.5 rounded-md bg-neutral-100 text-neutral-600 font-medium">
+                <span class="text-xs text-ios-secondary">
                   {{ formatOS(coreManagementTargetNode.os) }} ({{ detectArch(coreManagementTargetNode) || '—' }})
                 </span>
               </div>
@@ -449,7 +444,7 @@
           <div class="text-right shrink-0">
             <span
               class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold"
-              :class="manageInstalledCores.length ? 'bg-purple-50 text-purple-700 border border-purple-200/60' : 'bg-amber-50 text-amber-700 border border-amber-200/60'"
+              :class="manageInstalledCores.length ? 'badge-plain' : 'bg-amber-50 text-amber-700 border border-amber-200/60'"
             >
               <span class="w-1.5 h-1.5 rounded-full" :class="manageInstalledCores.length ? 'bg-purple-600' : 'bg-amber-500'"></span>
               <span>{{ manageInstalledCores.length ? `已部署 ${manageInstalledCores.length} 款内核` : '未部署内核' }}</span>
@@ -486,26 +481,25 @@
             >
               <div class="flex items-start gap-3">
                 <div
-                  class="w-9 h-9 rounded-xl flex items-center justify-center font-bold text-sm shrink-0 shadow-2xs"
-                  :class="core.component === 'xray' ? 'bg-blue-50 text-ios-blue border border-blue-100' : 'bg-purple-50 text-purple-700 border border-purple-100'"
+                  class="w-9 h-9 rounded-xl flex items-center justify-center font-bold text-sm shrink-0 shadow-2xs badge-plain"
                 >
                   {{ core.component === 'xray' ? 'X' : 'S' }}
                 </div>
                 <div class="min-w-0 space-y-1">
                   <div class="flex flex-wrap items-center gap-2">
                     <span class="font-bold text-sm text-neutral-900">{{ core.name }}</span>
-                    <span class="tabular-nums px-2 py-0.2 rounded-md bg-neutral-100 text-neutral-700 font-bold text-xs">
+                    <span class="tabular-nums text-xs text-ios-secondary">
                       {{ core.version }}
                     </span>
-                    <span v-if="core.primary" class="text-xs px-1.5 py-0.2 rounded bg-blue-50 text-ios-blue font-semibold">主核心</span>
+                    <span v-if="core.primary" class="text-xs text-ios-secondary">主核心</span>
                     <span
                       class="inline-flex items-center gap-1 px-2 py-0.2 rounded-full text-xs font-semibold"
-                      :class="core.healthy === true ? 'bg-ios-green/10 text-ios-green' : core.healthy === false ? 'bg-ios-red/10 text-ios-red' : 'bg-ios-fill text-ios-tertiary'"
+                      :class="core.healthy === true ? 'badge-plain' : core.healthy === false ? 'bg-ios-red/10 text-ios-red' : 'bg-ios-fill text-ios-tertiary'"
                     >
                       <span class="w-1.5 h-1.5 rounded-full" :class="core.healthy === true ? 'bg-ios-green' : core.healthy === false ? 'bg-ios-red' : 'bg-ios-tertiary'"></span>
                       <span>{{ core.healthy === null ? '—' : core.healthy ? '运行正常' : '异常' }}</span>
                     </span>
-                    <span v-if="manageCorePendingLabel(core.component)" class="text-xs px-1.5 py-0.2 rounded bg-ios-blue/10 text-ios-blue font-semibold">
+                    <span v-if="manageCorePendingLabel(core.component)" class="text-xs text-ios-secondary">
                       {{ manageCorePendingLabel(core.component) }}
                     </span>
                   </div>
@@ -650,7 +644,7 @@
               </div>
               <div v-if="pendingEnrollmentLoading" class="p-4 text-center text-ios-tertiary">正在生成注册命令…</div>
               <template v-else-if="pendingEnrollmentCommand">
-                <p v-if="installEndpointFromSettings" class="text-xs text-ios-tertiary">安装连接地址默认取自 系统设置 → 节点安装连接地址；未填写的项使用浏览器地址或面板实际端口。</p>
+                <p v-if="installEndpointFromSettings" class="text-xs text-ios-tertiary">安装连接地址默认取自 服务器列表 → 接入设置；未填写的项使用浏览器地址或面板实际端口。</p>
                 <CodePreview :code="pendingEnrollmentCommand" title="一键安装命令" />
               </template>
             </div>
@@ -668,7 +662,7 @@
                 >
                   <div class="flex items-center justify-between">
                     <span class="font-bold text-sm text-ios-label">Xray-core</span>
-                    <span class="text-xs px-1.5 py-0.2 rounded font-semibold bg-blue-100 text-ios-blue">推荐添加</span>
+                    <span class="text-xs text-ios-secondary">推荐添加</span>
                   </div>
                   <p class="text-xs text-ios-secondary leading-snug">成熟稳定 · VLESS / Trojan / Shadowsocks / WireGuard</p>
                 </button>
@@ -679,7 +673,7 @@
                 >
                   <div class="flex items-center justify-between">
                     <span class="font-bold text-sm text-ios-label">sing-box</span>
-                    <span class="text-xs px-1.5 py-0.2 rounded font-semibold bg-purple-100 text-purple-700">新一代轻量</span>
+                    <span class="text-xs text-ios-secondary">新一代轻量</span>
                   </div>
                   <p class="text-xs text-ios-secondary leading-snug">现代轻量 · Hysteria2 / TUIC / 自适应路由分流</p>
                 </button>
@@ -690,7 +684,7 @@
                 >
                   <div class="flex items-center justify-between">
                     <span class="font-bold text-sm text-ios-label">GOST</span>
-                    <span class="text-xs px-1.5 py-0.2 rounded font-semibold bg-emerald-100 text-emerald-700">固定 3.3.2</span>
+                    <span class="text-xs text-ios-secondary">固定 3.3.2</span>
                   </div>
                   <p class="text-xs text-ios-secondary leading-snug">只做端口转发与隧道 · 仅 linux/amd64</p>
                 </button>
@@ -701,7 +695,7 @@
                 >
                   <div class="flex items-center justify-between">
                     <span class="font-bold text-sm text-ios-label">Nginx（Reality 防偷守卫）</span>
-                    <span class="text-xs px-1.5 py-0.2 rounded font-semibold bg-emerald-100 text-emerald-700">qui 构建</span>
+                    <span class="text-xs text-ios-secondary">qui 构建</span>
                   </div>
                   <p class="text-xs text-ios-secondary leading-snug">只在 Reality 入站开启防偷流量后运行 · linux/amd64、arm64</p>
                 </button>
@@ -906,97 +900,11 @@
         </div>
       </div>
     </AppDialog>
-
-    <!-- Dialog 6: Core Catalog Feature Comparison Modal -->
-    <AppDialog
-      v-model="showCoreCatalogModal"
-      title="代理核心特性对比 (支持的核心)"
-      description="对比 Xray-core 与 sing-box 两个官方核心的技术定位、网络协议矩阵与适用场景。"
-      max-width="2xl"
-      confirm-text="知道了"
-      :show-cancel="false"
-      @confirm="showCoreCatalogModal = false"
-    >
-      <div class="space-y-4 text-xs">
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <!-- Xray-core Card -->
-          <div class="p-4 rounded-2xl bg-white border border-blue-200/80 shadow-2xs space-y-3">
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-2">
-                <div class="w-8 h-8 rounded-xl bg-blue-50 text-ios-blue flex items-center justify-center font-bold text-sm">
-                  X
-                </div>
-                <div>
-                  <h4 class="text-ios-label text-base font-semibold leading-normal">Xray-core</h4>
-                  <span class="text-xs text-ios-tertiary">XTLS 官方团队</span>
-                </div>
-              </div>
-              <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-ios-blue font-semibold border border-blue-200/60">
-                稳定成熟
-              </span>
-            </div>
-
-            <p class="text-ios-secondary leading-relaxed text-xs">
-              功能完备的高性能网络代理核心，深度优化 TLS/XTLS 协议栈与 Reality 伪装技术，兼容性极高。
-            </p>
-
-            <div class="space-y-1.5 pt-1 border-t border-black/[0.04]">
-              <span class="text-neutral-500 font-medium block text-xs">支持协议矩阵:</span>
-              <div class="flex flex-wrap gap-1">
-                <span v-for="p in ['VLESS', 'Trojan', 'Shadowsocks', 'SOCKS5', 'HTTP', 'WireGuard']" :key="p" class="px-1.5 py-0.5 rounded bg-blue-50 text-ios-blue font-bold text-xs">
-                  {{ p }}
-                </span>
-              </div>
-            </div>
-
-            <div class="text-xs text-ios-tertiary space-y-0.5 pt-1">
-              <div><strong>推荐版本:</strong> v25.10.15 (版本辅助) / v26.3.27</div>
-              <div><strong>适用场景:</strong> 常规出入站、多用户订阅、抗封锁伪装</div>
-            </div>
-          </div>
-
-          <!-- sing-box Card -->
-          <div class="p-4 rounded-2xl bg-white border border-purple-200/80 shadow-2xs space-y-3">
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-2">
-                <div class="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center font-bold text-sm">
-                  S
-                </div>
-                <div>
-                  <h4 class="text-ios-label text-base font-semibold leading-normal">sing-box</h4>
-                  <span class="text-xs text-ios-tertiary">SagerNet 官方团队</span>
-                </div>
-              </div>
-              <span class="text-xs px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 font-semibold border border-purple-200/60">
-                新一代轻量
-              </span>
-            </div>
-
-            <p class="text-ios-secondary leading-relaxed text-xs">
-              新一代通用代理平台框架，占用内存与 CPU 极低，原生支持 Hysteria2 等下一代基于 QUIC 的高速协议。
-            </p>
-
-            <div class="space-y-1.5 pt-1 border-t border-black/[0.04]">
-              <span class="text-neutral-500 font-medium block text-xs">支持协议矩阵:</span>
-              <div class="flex flex-wrap gap-1">
-                <span v-for="p in ['Hysteria2', 'TUIC', 'Shadowsocks', 'VLESS', 'Trojan', 'Direct']" :key="p" class="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 font-bold text-xs">
-                  {{ p }}
-                </span>
-              </div>
-            </div>
-
-            <div class="text-xs text-ios-tertiary space-y-0.5 pt-1">
-              <div><strong>推荐版本:</strong> v1.10.7 (版本辅助) / v1.11.0</div>
-              <div><strong>适用场景:</strong> 弱网加速、UDP 直连加速、极小内存 VPS</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </AppDialog>
   </div>
 </template>
 
 <script setup lang="ts">
+import { instantLoad } from '../../../app/instantLoad';
 import { coreRemovalBlockers, resolveCoreRemovalBlockerNames, type CoreRemovalBlockerGroup } from '../../nodes/coreRemovalBlockers';
 import { needsBaseline } from '../nodeBaseline';
 import { followOperationJob, operationActive, operationJobsAPI, operationStepText, OPERATION_BACKGROUND_NOTE, OPERATION_STEP_TONE, type BaselineUpgradeItem, type OperationJob } from '../operationJobs';
@@ -1007,6 +915,7 @@ import { showToast } from '../../../app/api';
 import { deploymentAPI } from '../deploymentApi';
 import { CORE_INSTALL_OPTIONS, sortInstallCores, installCoresDescription } from '../../nodes/coreInstallOptions';
 import { translateAPIMessage, APIError } from '../../../app/apiClient';
+import { pageMemory } from '../../../app/pageMemory';
 import { nodeAPI, installCommand, type CoreName, type Enrollment, type NodeView, type AgentReleaseVersion } from '../../nodes/api';
 import { applyServerOrder } from '../../nodes/serverOrder';
 import { browserInstallEndpoint, resolveInstallEndpoint } from '../../nodes/installEndpoint';
@@ -1052,7 +961,6 @@ function setDisplayMode(mode: 'grid' | 'list') {
 }
 
 // Agent releases select the terminal updater target; core management stays separate.
-const showCoreCatalogModal = ref(false);
 
 const agentUpgradeDialogVisible = ref(false);
 const agentUpgradeTargetNode = ref<NodeView | null>(null);
@@ -1310,9 +1218,9 @@ function coreTaskStatusText(status: string): string {
   return CORE_TASK_STATUS[status] || status || '—';
 }
 function coreTaskTone(status: string): string {
-  if (status === 'success') return 'bg-ios-green/10 text-ios-green';
+  if (status === 'success') return 'badge-plain';
   if (status === 'failed' || status === 'failed_closed' || status === 'rejected') return 'bg-ios-red/10 text-ios-red';
-  if (status === 'queued' || status === 'running') return 'bg-ios-blue/10 text-ios-blue';
+  if (status === 'queued' || status === 'running') return 'badge-plain';
   return 'bg-ios-fill text-ios-tertiary';
 }
 // Shown next to a core whose add/remove task is not confirmed yet. The core stays
@@ -1740,7 +1648,7 @@ const coreBatchTargets = computed(() => eligibleOnlineNodes.value.filter(node =>
 const pendingEnrollment = ref<Enrollment | null>(null);
 const pendingEnrollmentLoading = ref(false);
 const pendingWebUpgrade = ref(true);
-// The install command defaults to 系统设置 → 节点安装连接地址 when the Owner saved
+// The install command defaults to 服务器列表 → 接入设置 when the Owner saved
 // one, otherwise to the address this browser reached the panel on.
 const installEndpointHost = ref(browserInstallEndpoint().host);
 const installEndpointPort = ref(browserInstallEndpoint().port);
@@ -1989,6 +1897,8 @@ async function refreshNodes() {
     if (current === generation) {
       nodes.value = applyServerOrder(servers, order.ids).slice((page.value - 1) * 20, page.value * 20);
       total.value = servers.length;
+      operationNow.value = Date.now();
+      confirmMemory();
       error.value = '';
     }
   } catch (e) { if (current === generation) error.value = (e as Error).message; }
@@ -2013,6 +1923,10 @@ let refreshTimer: ReturnType<typeof setInterval>;
 let operationTimer: ReturnType<typeof setInterval>;
 const operationNow = ref(Date.now());
 const nodeStatusThrottled = throttleTrailing(() => nodeStatusChanged(), 5000);
+// Only the opening view, without a search, is kept for the next visit.
+const memory = pageMemory(() => 'node-versions', () => ({ nodes: nodes.value, total: total.value, tasks: coreTasks.value }),
+  saved => { nodes.value = saved.nodes; total.value = saved.total; coreTasks.value = saved.tasks; });
+function confirmMemory() { if (page.value === 1 && !keyword.value) memory.confirm(); else memory.release(); }
 async function load(silent = false) {
   if (silent) return refreshNodes();
   const current = ++generation;
@@ -2023,6 +1937,8 @@ async function load(silent = false) {
     if (current === generation) {
       nodes.value = applyServerOrder(servers, order.ids).slice((page.value - 1) * 20, page.value * 20);
       total.value = servers.length;
+      operationNow.value = Date.now();
+      confirmMemory();
     }
     // The per-(node, component) task rows make the "安装中 / 升级中" label possible
     // in the list and cards; they are read from the backend, never cached locally.
@@ -2095,13 +2011,13 @@ function getNodeStatusTone(node: NodeView): 'active' | 'error' | 'warning' {
 
 function statusCapsuleClass(node: NodeView): string {
   const projected = runtime.project(node);
-  if (!projected) return 'bg-neutral-100 text-neutral-500';
+  if (!projected) return 'badge-plain';
   const display = serverStatus(projected, statusNow.value);
-  if (display.tone === 'online') return 'bg-[#E8F8F0] text-[#12B76A]';
+  if (display.tone === 'online') return 'badge-plain';
   if (display.tone === 'error') return 'bg-red-50 text-red-600';
   if (display.tone === 'warning') return 'bg-amber-50 text-amber-700';
-  if (display.tone === 'applying') return 'bg-blue-50 text-ios-blue';
-  return 'bg-neutral-100 text-neutral-500';
+  if (display.tone === 'applying') return 'badge-plain';
+  return 'badge-plain';
 }
 
 function statusDotClass(node: NodeView): string {
@@ -2124,7 +2040,10 @@ onMounted(() => {
   refreshTimer = setInterval(visibilityChanged, 60000);
   operationTimer = setInterval(() => { if (!document.hidden) operationNow.value = Date.now(); }, 5000);
   document.addEventListener('visibilitychange', visibilityChanged);
-  void load();
+  // Heartbeats are judged by the clock of that visit until a fresh status arrives.
+  // An upgrade itself is still admitted by the current time when it is clicked.
+  if (memory.restore()) statusNow.value = operationNow.value = memory.at;
+  void instantLoad(load);
   window.addEventListener('proxy-node-status', nodeStatusThrottled);
   void followActiveBaselineJob();
 });

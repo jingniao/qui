@@ -4,7 +4,7 @@
       <h3 class="text-base font-semibold leading-normal text-ios-label">方案状态</h3>
       <button type="button" class="text-sm text-ios-blue font-medium active:scale-[0.98]" :disabled="loading" @click="refreshKey++">刷新</button>
     </div>
-    <p v-if="loading" role="status" class="text-ios-secondary">正在读取方案状态…</p>
+    <LoadingSkeleton v-if="loading" :rows="6" />
     <p v-if="error" role="alert" class="text-ios-red break-words">{{ error }}</p>
     <dl v-if="status" class="divide-y divide-black/[0.06]">
       <div v-for="item in items" :key="item.key" class="py-2 space-y-1">
@@ -22,6 +22,7 @@
 </template>
 
 <script setup lang="ts">
+import LoadingSkeleton from '../../../../components/LoadingSkeleton.vue';
 import { computed, ref, watch, onUnmounted } from 'vue';
 import { invalidatesRead } from '../../../../app/apiClient';
 import { canvasAPI, type CanvasSchemeStatus } from '../../api';

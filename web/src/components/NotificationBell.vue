@@ -86,9 +86,7 @@
 
       <!-- List Content -->
       <div class="flex-1 overflow-y-auto divide-y divide-black/[0.04]">
-        <div v-if="loading && items.length === 0" class="p-6 text-center text-xs text-ios-tertiary">
-          加载中…
-        </div>
+        <LoadingSkeleton v-if="loading && items.length === 0" class="px-4" :rows="5" />
         <div v-else-if="items.length === 0" class="p-8 text-center text-xs text-ios-tertiary">
           暂无通知
         </div>
@@ -97,8 +95,13 @@
           :key="item.id"
           :class="[
             'p-3.5 hover:bg-black/[0.02] transition-colors flex flex-col gap-1',
-            !item.read ? 'bg-blue-50/20' : ''
+            !item.read ? 'bg-blue-50/20' : '',
+            item.nodeId ? 'row-link' : ''
           ]"
+          :role="item.nodeId ? 'link' : undefined"
+          :tabindex="item.nodeId ? 0 : undefined"
+          @click="item.nodeId && goToNode(item.nodeId)"
+          @keydown.enter="item.nodeId && goToNode(item.nodeId)"
         >
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5 min-w-0">
@@ -118,16 +121,6 @@
           <p class="text-xs text-ios-secondary break-words leading-relaxed pl-0.5">
             {{ item.body }}
           </p>
-
-          <div v-if="item.nodeId" class="pt-1 flex items-center justify-end">
-            <button
-              type="button"
-              @click="goToNode(item.nodeId)"
-              class="text-xs text-ios-blue hover:text-blue-700 flex items-center gap-0.5"
-            >
-              查看节点 &rarr;
-            </button>
-          </div>
         </div>
       </div>
     </div>
@@ -135,6 +128,7 @@
 </template>
 
 <script setup lang="ts">
+import LoadingSkeleton from './LoadingSkeleton.vue';
 import { ref, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { notificationsAPI, severityTone, type Notification } from '../modules/system/notificationsApi';
@@ -158,13 +152,13 @@ function badgeClass(severity: string) {
   const tone = severityTone(severity);
   switch (tone) {
     case 'success':
-      return 'bg-emerald-50 text-emerald-700 border border-emerald-200/50';
+      return 'badge-plain';
     case 'danger':
       return 'bg-rose-50 text-rose-700 border border-rose-200/50';
     case 'warning':
       return 'bg-amber-50 text-amber-700 border border-amber-200/50';
     default:
-      return 'bg-blue-50 text-blue-700 border border-blue-200/50';
+      return 'badge-plain';
   }
 }
 

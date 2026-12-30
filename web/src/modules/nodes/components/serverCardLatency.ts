@@ -1,5 +1,6 @@
 import { onUnmounted, reactive, type ObjectDirective } from 'vue';
 import { request } from '../../../app/apiClient';
+import { pageMemory } from '../../../app/pageMemory';
 
 interface Point { at: string; medianMs?: number | null; avgMs?: number | null; }
 interface CardLatency {
@@ -9,24 +10,42 @@ interface CardLatency {
 
 export function useServerCardLatency() {
   const results = reactive<Record<string, CardLatency>>({});
+  const memory = pageMemory(() => 'server-card-latency', () => ({ ...results }), saved => { Object.assign(results, saved); });
+  memory.restore();
   const requested = new Set<string>();
   const observers = new Map<HTMLElement, IntersectionObserver>();
   let disposed = false;
-  async function load(id: string) {
+  // A browser opens six connections to the panel. Leave some free, so the page
+  // opened by a click does not queue behind one read per card.
+  const waiting: string[] = [];
+  let reading = 0;
+  function load(id: string) {
     if (requested.has(id)) return;
     requested.add(id);
+    waiting.push(id);
+    void drain();
+  }
+  async function drain() {
+    if (reading >= 3) return;
+    reading++;
+    for (let id = waiting.shift(); id !== undefined && !disposed; id = waiting.shift()) await read(id);
+    reading--;
+  }
+  async function read(id: string) {
     try {
       const result = await request<CardLatency>(`/nodes/${encodeURIComponent(id)}/latency?hours=1`);
-      if (!disposed) results[id] = result;
-    } catch { /* Missing endpoint and unavailable samples keep the original placeholders. */ }
+      if (disposed) return;
+      results[id] = result;
+      memory.confirm();
+    } catch { /* A missing endpoint and unavailable samples show the placeholders. */ if (!disposed) delete results[id]; }
   }
   const vVisible: ObjectDirective<HTMLElement, string> = {
     mounted(el, binding) {
-      if (typeof IntersectionObserver === 'undefined') { void load(binding.value); return; }
+      if (typeof IntersectionObserver === 'undefined') { load(binding.value); return; }
       const observer = new IntersectionObserver(entries => {
         if (!entries.some(entry => entry.isIntersecting)) return;
         observer.disconnect(); observers.delete(el);
-        void load(binding.value);
+        load(binding.value);
       });
       observers.set(el, observer); observer.observe(el);
     },

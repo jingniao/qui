@@ -3,7 +3,7 @@ import { retainedQuery } from './retained-query-fixture.mjs';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import ts from 'typescript';
-import { compile as compileTemplate, computed, reactive, watch } from 'vue';
+import { compile as compileTemplate, computed, effectScope, nextTick, reactive, watch } from 'vue';
 
 const ref = value => ({ value });
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
@@ -26,7 +26,8 @@ const client = await import(apiURL);
 const { APIError, request, setCSRFToken, forgetPendingGet } = client;
 const { userAPI } = await import(moduleURL(scriptSource('modules/users/api.ts').replace("'../../app/apiClient'", JSON.stringify(apiURL))));
 const access = await import(moduleURL(scriptSource('modules/access/api.ts').replace("'../../app/apiClient'", JSON.stringify(apiURL))));
-const detailSource = scriptSource('modules/users/pages/UserDetailPage.vue');
+const userRules = await import(moduleURL(scriptSource('modules/users/userRules.ts')));
+const detailSource = scriptSource('modules/users/components/UserPanel.vue');
 const detailScript = detailSource.split('<script setup lang="ts">')[1].split('</script>')[0];
 const detailJS = compile(detailScript.replace(/^import\s[\s\S]*?;\r?$/gm, ''));
 function detailRetry(page, condition) {
@@ -40,7 +41,7 @@ function detailRetry(page, condition) {
 function detailHarness(fetchResponse) {
   const requests = [], errors = [];
   const fetchOriginal = globalThis.fetch;
-  const route = reactive({ name: 'UserDetail', params: { id: 'u1' } });
+  const route = reactive({ params: { id: 'u1' } });
   const authState = reactive({ currentUser: { role: 'Owner' } });
   const stops = [];
   setCSRFToken('detail-selftest');
@@ -52,24 +53,24 @@ function detailHarness(fetchResponse) {
   const dependencies = {
     ref: value => reactive({ value }), computed, reactive,
     watch: (...args) => stops.push(watch(...args)), onMounted: () => {}, onUnmounted: () => {},
-    useRoute: () => route, useRouter: () => ({}), authState, throttleTrailing: f => f, document: { hidden: false },
+    effectScope, nextTick, instantLoad: () => {}, defineProps: () => ({ get userId() { return route.params.id; } }), defineEmits: () => () => {}, defineExpose: () => {},
+    ...userRules, authState, throttleTrailing: f => f, document: { hidden: false },
     settingsAPI: { runtimePolicy: () => request('/system/runtime-policy'), installEndpoint: () => request('/system/install-endpoint') },
     userAPI, ...access,
-    groupAPI: { list: async () => ({ items: [], total: 0 }) }, nodeAPI: { choices: async () => ({ items: [], total: 0 }) }, proxyAPI: { inbounds: async () => ({ items: [], total: 0 }) },
+    nodeAPI: { choices: async () => ({ items: [], total: 0 }) },
     APIError, request, forgetPendingGet, window: { location: { origin: 'https://panel.example.test' } }, generateQRCodeSVG: link => `二维码 ${link}`,
-    localInput: value => value, utcInput: value => value, formatTime: value => value,
+    localInput: value => value, utcInput: value => value, formatMinute: value => value,
     showToast: message => errors.push(message)
   };
   const page = new Function(...Object.keys(dependencies), `${detailJS}
-    return { load, refreshUserStatus, loadPortalContext, formatQR, doRotateSubscription, submitResetPassword,
-      saveLogin, revokeSessions, submitRenew, submitResetTraffic, openEdit, save, openRenewDialog, openPasswordDialog,
-      scope: { user, loginEnabled, loginPassword, error, choicesError, choicesReady,
+    return { load, refreshUserStatus, loadPortalContext, doRotateSubscription, submitResetPassword,
+      saveLogin, revokeSessions, extendExpiry, submitResetTraffic, openSection, saveSection,
+      scope: { user, loginEnabled, loginPassword, error, choicesError, clientFormat,
         previewItems, previewFailed, previewLoaded, trafficSummary, recentAccessList, userOperations,
         subUrl, subFormats, subQrSvg, linkMessage, linkReadFailed,
         subscriptionEmptyHint, defaultFormat, installEndpoint, portalEndpointLoaded,
-        drawer, form, formMeta, expiresLocal, trafficGiB, renewTargetTime, renewDialogOpen,
-        passwordDialogOpen, revokeVisible, resetTrafficVisible, rotateConfirmVisible, saving } };`)(...Object.values(dependencies));
-  const scope = { ...page.scope, groupAPI: dependencies.groupAPI, nodeAPI: dependencies.nodeAPI,
+        section, form, dirty, credentialsVisible, revokeVisible, resetTrafficVisible, rotateConfirmVisible, removeVisible } };`)(...Object.values(dependencies));
+  const scope = { ...page.scope, nodeAPI: dependencies.nodeAPI,
     userId: { get value() { return route.params.id; }, set value(id) { route.params.id = id; } } };
   return { ...page, scope, authState, requests, errors, restore: () => {
     stops.forEach(stop => stop()); globalThis.fetch = fetchOriginal; setCSRFToken('');
@@ -116,11 +117,10 @@ for (const section of ['choices', 'operations']) test(`late denial after an auxi
       });
     }
     await page.load(); await settle();
-    page.formatQR('/sub/u1?format=clash');
+    page.scope.clientFormat.value = 'clash';
     refreshing = true;
     if (section === 'choices') {
-      page.scope.nodeAPI.choices = () => Promise.reject(new APIError(404, 'not_found', 'option missing'));
-      page.scope.groupAPI.list = () => denied.promise;
+      page.scope.nodeAPI.choices = () => denied.promise;
     }
     const refresh = page.load();
     await settle();
@@ -175,41 +175,41 @@ test('retry after an auxiliary 403 starts new profile, traffic, access and opera
   } finally { page.restore(); }
 });
 
-test('losing Owner access closes all user dialogs and erases copied form data', async () => {
+test('losing Owner access closes every open section and dialog and erases copied form data', async () => {
   const page = detailHarness(detailResponse);
   try {
     await page.load(); await settle();
-    page.openEdit(); page.openRenewDialog(); page.openPasswordDialog();
+    await page.openSection('account');
     const scope = page.scope;
-    scope.revokeVisible.value = scope.resetTrafficVisible.value = scope.rotateConfirmVisible.value = true;
+    scope.credentialsVisible.value = scope.removeVisible.value = scope.revokeVisible.value = scope.resetTrafficVisible.value = scope.rotateConfirmVisible.value = true;
     scope.loginPassword.value = 'typed password';
-    assert.equal(scope.drawer.value, true);
-    assert.equal(scope.form.username, 'name-u1');
-    assert.equal(scope.formMeta.rawRemark, 'remark-u1');
+    assert.equal(scope.section.value, 'account');
+    assert.equal(scope.form.displayName, 'u1');
+    assert.equal(scope.form.remark, 'remark-u1');
+    assert.equal(scope.form.trafficGiB, 1);
     page.authState.currentUser.role = 'Viewer';
-    for (const name of ['drawer', 'renewDialogOpen', 'passwordDialogOpen', 'revokeVisible', 'resetTrafficVisible', 'rotateConfirmVisible']) {
+    for (const name of ['credentialsVisible', 'removeVisible', 'revokeVisible', 'resetTrafficVisible', 'rotateConfirmVisible']) {
       assert.equal(scope[name].value, false, name);
     }
-    for (const name of ['username', 'displayName', 'remark', 'expiresAt', 'trafficResetAnchor']) assert.equal(scope.form[name], '', name);
-    assert.deepEqual(scope.form.nodeGroupIds, []);
-    assert.equal(scope.formMeta.rawRemark, '');
+    assert.equal(scope.section.value, '');
+    for (const name of ['displayName', 'remark', 'expiresLocal']) assert.equal(scope.form[name], '', name);
+    assert.equal(scope.form.trafficGiB, 0);
+    assert.equal(scope.form.deviceLimit, 0);
+    assert.equal(scope.dirty.value, false);
     assert.equal(scope.loginPassword.value, '');
-    assert.equal(scope.renewTargetTime.value, '');
-    assert.equal(scope.expiresLocal.value, '');
-    assert.equal(scope.trafficGiB.value, 0);
   } finally { page.restore(); }
 });
 
-for (const [action, status] of [['saveLogin', 401], ['saveLogin', 403], ['revokeSessions', 403], ['submitRenew', 403],
-  ['submitResetTraffic', 403], ['save', 403], ['doRotateSubscription', 403], ['submitResetPassword', 403]]) {
+for (const [action, status] of [['saveLogin', 401], ['saveLogin', 403], ['revokeSessions', 403], ['extendExpiry', 403],
+  ['submitResetTraffic', 403], ['saveSection', 403], ['doRotateSubscription', 403], ['submitResetPassword', 403]]) {
   test(`${action} clears the current user and links on HTTP ${status}`, async () => {
     const page = detailHarness((path, method) => method === 'GET' ? detailResponse(path) : json({ error: { code: status === 401 ? 'unauthorized' : 'forbidden' } }, status));
     const originalWindow = globalThis.window;
     globalThis.window = { dispatchEvent: () => {} };
     try {
       await page.load(); await settle();
-      page.openEdit(); page.openRenewDialog(); page.formatQR('/sub/u1?format=clash');
-      await page[action]();
+      await page.openSection('account'); page.scope.clientFormat.value = 'clash';
+      await page[action](1);
       assert.equal(page.scope.user.value, null);
       assert.equal(page.scope.subUrl.value, '');
       assert.equal(page.scope.subQrSvg.value, '');
@@ -250,7 +250,7 @@ for (const [action, status] of [['doRotateSubscription', 200], ['submitResetPass
     });
     try {
       await page.load(); await settle();
-      page.formatQR('/sub/u1?format=clash');
+      page.scope.clientFormat.value = 'clash';
       refreshing = true; const refresh = page.load();
       const resetting = page[action](); await settle();
       assert.equal(page.scope.subUrl.value, '');
@@ -279,7 +279,7 @@ for (const action of ['doRotateSubscription', 'submitResetPassword']) {
     try {
       await page.load(); await settle();
       page.scope.loginEnabled.value = false;
-      page.formatQR('/sub/u1?format=clash');
+      page.scope.clientFormat.value = 'clash';
       phase = 'offline'; await page.refreshUserStatus();
       assert.ok(page.errors.includes('用户状态刷新失败：offline'));
       const resetting = page[action](); await settle();
@@ -407,7 +407,7 @@ test('pending and failed same-user refreshes retain successful details', async (
   });
   try {
     await page.load(); await settle();
-    page.formatQR('/sub/u1?format=clash');
+    page.scope.clientFormat.value = 'clash';
     refreshing = true;
     const loading = page.load(); await tick();
     assert.equal(page.scope.user.value.usedTraffic, 42);
@@ -439,7 +439,7 @@ test('changing route IDs clears the old identity and discards its late reads', a
   });
   try {
     await page.load(); await settle();
-    page.formatQR('/sub/u1?format=clash');
+    page.scope.clientFormat.value = 'clash';
     refreshing = true; await page.load();
     page.scope.userId.value = 'u2';
     const switching = page.load(); await settle();
@@ -467,7 +467,7 @@ for (const status of [401, 403, 404]) test(`profile ${status} clears prior data 
   globalThis.window = { dispatchEvent: () => {} };
   try {
     await page.load(); await settle();
-    page.formatQR('/sub/u1?format=clash');
+    page.scope.clientFormat.value = 'clash';
     refreshing = true;
     const loading = page.load(); await tick();
     primary.resolve(json({ error: { message: `profile error ${status}` } }, status)); await loading;
@@ -521,7 +521,7 @@ for (const code of ['not_found', 'link_not_recoverable']) test(`subscription ${c
   });
   try {
     await page.load(); await settle();
-    page.formatQR('/sub/u1?format=clash');
+    page.scope.clientFormat.value = 'clash';
     refreshing = true;
     const loading = page.load(); await settle();
     assert.equal(page.scope.subUrl.value, '');
@@ -547,7 +547,7 @@ for (const reset of ['doRotateSubscription', 'submitResetPassword']) test(`${res
   });
   try {
     await page.load(); await settle();
-    page.formatQR('/sub/u1?format=clash');
+    page.scope.clientFormat.value = 'clash';
     await page.load(); await tick();
     const resetting = page[reset](); await settle();
     assert.equal(page.scope.subUrl.value, '', `${reset} clears the invalid link while awaiting its replacement`);
@@ -564,8 +564,7 @@ test('slow node choices leave exact usage and independent detail reads visible',
   const slow = deferred(), nodeCalls = [];
   const page = detailHarness(path => path === '/users/u1' ? json({ ...profile(), usedTraffic: 900719925 }) : detailResponse(path));
   const scope = page.scope;
-  scope.groupAPI.list = () => slow.promise;
-  scope.nodeAPI.choices = async () => { nodeCalls.push('choices'); return { items: [], total: 0 }; };
+  scope.nodeAPI.choices = () => { nodeCalls.push('choices'); return slow.promise; };
   scope.nodeAPI.list = async () => { nodeCalls.push('full-nodes'); return { items: [], total: 0 }; };
   try {
     const pending = page.load(); await settle();
@@ -621,12 +620,12 @@ test('status refresh keeps an in-flight preview but a route change discards it',
     first = false; await page.load();
     scope.userId.value = 'u2';
     // A failing auxiliary read must leave the successfully loaded quota visible.
-    scope.groupAPI.list = async () => { throw new Error('groups unavailable'); };
+    scope.nodeAPI.choices = async () => { throw new Error('servers unavailable'); };
     await page.load(); late.resolve(json({ items: [{ nodeId: 'n2' }] })); await settle();
     assert.equal(scope.user.value.id, 'u2');
     assert.equal(scope.user.value.usedTraffic, 42);
     assert.equal(scope.error.value, '', 'auxiliary failure must not hide the primary account');
-    assert.match(scope.choicesError.value, /groups unavailable/);
+    assert.match(scope.choicesError.value, /servers unavailable/);
     assert.deepEqual(scope.previewItems.value, [{ nodeId: 'u2' }]);
   } finally { page.restore(); }
 });

@@ -1,264 +1,167 @@
 <template>
-  <div class="space-y-4">
-    <!-- 1. 顶部状态卡 (Status Board) -->
-    <section class="panel-card p-4 space-y-4">
-      <div class="flex flex-wrap justify-between items-center gap-2">
-        <div class="flex items-center gap-2">
-          <h2 class="text-ios-label text-base font-semibold leading-normal">调优状态</h2>
-          <span v-if="state?.supported" class="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/60">Agent 支持</span>
-          <span v-else class="px-2 py-0.5 rounded-full text-xs font-semibold bg-neutral-100 text-neutral-500">Agent 不支持</span>
-          <span v-if="currentlyConsistent" class="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200/60">当前与期望一致</span>
-        </div>
-        <button type="button" class="ios-btn-secondary" :disabled="loading" @click="manualRefresh">刷新状态</button>
+  <!-- The height of the loaded page, so nothing moves when the state arrives. -->
+  <div v-if="!state && !readError" aria-hidden="true" class="space-y-4 animate-pulse">
+    <div class="panel-card xl:h-[188px]" :class="node.tuningAdviceCount ? 'h-[420px] sm:h-[428px]' : 'h-[324px] sm:h-[308px]'"></div>
+    <div class="panel-card h-[54px]"></div>
+    <div class="panel-card h-[54px]"></div>
+  </div>
+  <div v-else class="space-y-4">
+    <!-- 1. State and scenes -->
+    <section class="panel-card p-4 sm:p-5">
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <h2 class="text-ios-label text-base font-semibold leading-normal">调优</h2>
+        <p v-if="state" class="text-[13px]" :class="driftFields.length ? 'text-amber-700' : 'text-ios-secondary'">{{ summary }}</p>
+        <button v-if="canEdit && desiredCount" type="button" class="ml-auto text-[13px] text-ios-red hover:underline" @click="confirm(true)">清除调优</button>
       </div>
 
-      <!-- Key metrics tiles in status board -->
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-        <div class="bg-black/[0.02] border border-black/[0.04] rounded-xl p-2.5 space-y-0.5">
-          <span class="text-ios-secondary">当前拥塞控制</span>
-          <p class="font-mono font-semibold text-ios-label truncate">{{ state?.current?.['net.ipv4.tcp_congestion_control'] || '—' }}</p>
-          <p>{{ algorithmHint('cc') }}</p>
-        </div>
-        <div class="bg-black/[0.02] border border-black/[0.04] rounded-xl p-2.5 space-y-0.5">
-          <span class="text-ios-secondary">当前默认排队算法</span>
-          <p class="font-mono font-semibold text-ios-label truncate">{{ state?.current?.['net.core.default_qdisc'] || '—' }}</p>
-          <p>{{ algorithmHint('qdisc') }}</p>
-        </div>
-        <div class="bg-black/[0.02] border border-black/[0.04] rounded-xl p-2.5 space-y-0.5">
-          <span class="text-ios-secondary">虚拟化环境</span>
-          <p class="font-semibold text-ios-label truncate">{{ virtualization }}</p>
-        </div>
-        <div class="bg-black/[0.02] border border-black/[0.04] rounded-xl p-2.5 space-y-0.5">
-          <span class="text-ios-secondary">进程文件句柄 (软/硬)</span>
-          <p v-for="limit in fdLimits" :key="limit.name" class="font-mono font-semibold text-ios-label break-all">{{ limit.name }}：{{ limit.soft }} / {{ limit.hard }}</p>
-          <p v-if="!fdLimits.length" class="text-ios-secondary">未知</p>
-        </div>
+      <p v-if="state?.supported && !probeStatus" class="mt-2 text-[13px] text-ios-secondary">旧 Agent 只能估算权限，升级本机 Agent 与 helper 后可准确探测。</p>
+      <p v-if="probeStatus && probeStatus !== 'ready'" class="mt-2 text-[13px] text-amber-700">权限尚未就绪，请检查并更新本机调优 helper。{{ probeStatus }}</p>
+      <div v-if="showFeedback" class="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[13px]" :class="feedbackClass">
+        <p role="status" class="min-w-0 break-words">{{ operationFeedback }}</p>
+        <button type="button" class="text-ios-blue hover:underline" :disabled="loading" @click="manualRefresh">刷新状态</button>
       </div>
+      <p v-if="error" role="alert" class="mt-2 text-[13px] text-ios-red">{{ error }}</p>
+      <p v-if="adviceError" role="alert" class="mt-2 text-[13px] text-ios-red">{{ adviceError }}</p>
 
-      <!-- Status counts summary pill bar -->
-      <div class="flex flex-wrap items-center gap-2 text-xs">
-        <span class="text-neutral-400">参数状态统计：</span>
-        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/60">面板管理: {{ statusCounts.panel }}</span>
-        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-medium bg-amber-50 text-amber-700 border border-amber-200/60">偏离/漂移: {{ statusCounts.drift }}</span>
-        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-medium bg-blue-50 text-blue-700 border border-blue-200/60">外部配置: {{ statusCounts.external }}</span>
-        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-medium bg-black/[0.04] text-neutral-600 border border-black/[0.06]">系统默认: {{ statusCounts.default }}</span>
-        <span v-if="statusCounts.unavailable > 0" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-medium bg-neutral-100 text-neutral-400 border border-neutral-200">不可用: {{ statusCounts.unavailable }}</span>
-      </div>
-
-      <p v-if="state?.supported && !probeStatus" class="text-sm text-ios-secondary">旧 Agent 估算权限，升级本机 Agent 与 helper 后可准确探测。</p>
-      <p v-if="probeStatus && probeStatus !== 'ready'" class="text-sm text-ios-orange">权限尚未就绪，请检查并更新本机调优 helper。{{ probeStatus }}</p>
-      <p v-if="error" role="alert" class="text-sm text-ios-red">{{ error }}</p>
-      <p v-if="operationFeedback" role="status" class="text-sm">{{ operationFeedback }}</p>
-
-      <!-- Last application result & sync info -->
-      <div class="text-xs text-ios-secondary space-y-1 pt-1 border-t border-black/[0.04]">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <span>最后执行结果：<strong class="font-medium text-ios-label">{{ sending ? '正在发送' : state?.requestId ? displayStatus(state) : '暂无调优请求' }}</strong></span>
-          <span>心跳上报：{{ time(node.lastHeartbeat) }}</span>
+      <template v-if="state?.supported">
+        <div class="mt-3.5 grid grid-cols-2 gap-3" :class="adviceSlot ? 'xl:grid-cols-5' : 'xl:grid-cols-4'">
+          <button v-if="adviceItems.length" type="button" class="scene" :class="{ 'scene-active': adviceChosen }" :aria-pressed="adviceChosen" :disabled="!canEdit" @click="chooseAdvice">
+            <span class="scene-name">按本机建议</span>
+            <span class="scene-note">在现有设置上调整</span>
+            <span class="scene-value">{{ adviceItems.length }} 项建议</span>
+          </button>
+          <div v-else-if="adviceSlot" aria-hidden="true" class="scene animate-pulse"></div>
+          <button v-for="scene in scenes" :key="scene.preset.name" type="button" class="scene" :class="{ 'scene-active': scene.chosen }" :aria-pressed="scene.chosen" :disabled="!canEdit" @click="chooseScene(scene.settings)">
+            <span class="flex items-baseline justify-between gap-2"><span class="scene-name">{{ scene.preset.name }}</span><span v-if="scene.inUse" class="shrink-0 text-xs text-ios-secondary">使用中</span></span>
+            <span class="scene-note">{{ scene.preset.summary }}</span>
+            <span class="scene-value">{{ scene.preset.buffers }}</span>
+          </button>
         </div>
-        <p v-if="state?.status === 'unconfirmed' && state.requestId" class="text-ios-orange">执行结果未确认，操作可能已生效。请检查下一次心跳的当前值；系统不会自动重发。</p>
-        <p v-if="pollExpired" class="text-ios-orange">结果未确认。{{ state?.installMissingModules ? '已超过模块准备和参数应用的 15 分 30 秒等待时间。' : '已超过 60 秒等待时间。' }}请用“刷新状态”查看回执并核对当前值。</p>
-      </div>
+        <p v-if="skippedLabels.length" class="mt-3 text-[13px] text-ios-secondary">这台机器不能设置{{ skippedLabels.join('、') }}，选场景时会跳过。</p>
+        <label v-if="canEdit && moduleUseful" class="mt-3 flex items-center gap-2 text-[13px] text-ios-label">
+          <input type="checkbox" v-model="installModules" />
+          本次允许按需补装 Ubuntu 当前内核的 BBR / fq 模块
+        </label>
+        <p v-if="!owner" class="mt-3 text-[13px] text-ios-secondary">当前账号只能查看，不能修改。</p>
+      </template>
+      <p v-else-if="state" class="mt-2 text-[13px] text-ios-secondary">这台服务器的 Agent 不支持调优，更新 Agent 后可用。</p>
     </section>
 
-    <!-- 2. 推荐卡 (Recommendations Card) -->
-    <section v-if="state?.supported" class="panel-card p-4 space-y-3">
-      <div class="flex flex-wrap justify-between items-center gap-2">
-        <div class="flex items-center gap-2">
-          <h3 class="text-ios-label text-base font-semibold leading-normal">调优建议</h3>
-          <span v-if="recommendations?.rulesVersion" class="text-xs text-neutral-400 font-mono">规则版本 {{ recommendations.rulesVersion }}</span>
-          <span v-if="activeRecommendations.length > 0" class="px-1.5 py-0.5 rounded text-xs font-semibold bg-amber-500/10 text-amber-600 border border-amber-500/20">{{ activeRecommendations.length }} 项待采纳</span>
+    <template v-if="state?.supported">
+      <!-- 2. What applying would change -->
+      <section v-if="canEdit && (changes.length || reapplyReason)" class="panel-card p-4 sm:p-5">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <h3 class="text-ios-label text-base font-semibold leading-normal">{{ changes.length ? `应用后会改变 ${changes.length} 项` : reapplyReason }}</h3>
+          <div class="ml-auto flex items-center gap-4">
+            <button v-if="changes.length" type="button" class="text-[13px] text-ios-blue hover:underline" @click="discardDraft">放弃改动</button>
+            <button type="button" class="ios-btn-primary" :disabled="!canApply" @click="confirm(false)">{{ changes.length ? '应用' : '重新应用' }}</button>
+          </div>
         </div>
-        <div v-if="adoptableAdviceKeys.size > 0 && canEdit" class="flex items-center gap-2">
-          <button v-if="selectedAdviceKeys.length" type="button" class="ios-action-btn-primary text-xs px-2.5 py-1" @click="adoptSelectedAdvice">采用所选 ({{ selectedAdviceKeys.length }})</button>
-          <button type="button" class="ios-action-btn-secondary text-xs px-2.5 py-1" @click="toggleSelectAllAdvice">{{ allAdviceSelected ? '取消全选' : '全选建议' }}</button>
-        </div>
-      </div>
+        <ul v-if="changes.length" class="mt-3 grid gap-x-10 lg:grid-cols-2">
+          <li v-for="change in changes" :key="change.field.key" class="border-t border-black/[0.05] py-2 text-sm">
+            <div class="flex flex-wrap justify-between gap-x-4">
+              <span class="text-ios-label">{{ change.field.label }}</span>
+              <span class="ml-auto text-ios-secondary tabular-nums">{{ change.from }} → <strong class="font-semibold text-ios-label">{{ change.to }}</strong></span>
+            </div>
+            <div v-if="change.advice" class="mt-0.5 flex items-baseline justify-between gap-4 text-xs text-ios-secondary">
+              <span>{{ change.advice.reason }}</span>
+              <button type="button" class="shrink-0 hover:text-ios-label hover:underline" @click="rejectAdvice(change.advice)">不采纳</button>
+            </div>
+          </li>
+        </ul>
+        <ul v-else-if="driftFields.length" class="mt-2 space-y-1 text-[13px] text-ios-secondary">
+          <li v-for="field in driftFields" :key="field.key">{{ field.label }}现在是 {{ currentText(field) }}，应为 {{ tuningValueText(field, state.desired[field.key]) }}</li>
+        </ul>
+      </section>
 
-      <p v-if="adviceError" class="text-sm text-ios-red">{{ adviceError }}</p>
-      <div v-if="activeRecommendations.length > 0" class="space-y-2">
-        <div v-for="item in activeRecommendations" :key="item.key" class="rounded-xl border border-black/[0.06] p-3 text-xs bg-black/[0.01] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div class="flex items-start gap-2.5 min-w-0">
-            <input v-if="canEdit && adoptableAdviceKeys.has(item.key)" type="checkbox" :value="item.key" v-model="selectedAdviceKeys" class="mt-0.5 h-4 w-4 rounded border-gray-300 text-ios-blue focus:ring-ios-blue shrink-0" />
-            <div class="space-y-0.5 min-w-0">
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="font-semibold text-ios-label">{{ fieldLabel(item.key) }}</span>
-                <span class="font-mono text-neutral-400 text-xs">{{ item.key }}</span>
-                <span class="font-mono font-semibold text-emerald-600 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200/50">推荐值：{{ item.value }}</span>
-                <span :class="adviceLevelClass(item.level)" class="px-1.5 py-0.2 rounded text-xs font-medium">{{ adviceLevelLabel(item.level) }}</span>
+      <!-- 3. Single parameters -->
+      <details class="panel-card">
+        <summary class="cursor-pointer px-4 py-4 text-sm font-medium text-ios-label sm:px-5">逐项微调（{{ tuningFields.length }} 项）</summary>
+        <div class="px-4 pb-4 sm:px-5">
+          <div v-if="externalFields.length && canEdit" class="mb-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[13px] text-ios-secondary">
+            <span>{{ externalFields.map(field => field.label).join('、') }}由服务器上的其他配置文件设置。</span>
+            <button type="button" class="text-ios-blue hover:underline" @click="adoptExternalToDraft">纳入面板管理</button>
+          </div>
+          <div class="grid gap-x-10 lg:grid-cols-2">
+            <div v-for="field in tuningFields" :key="field.key" class="flex items-center justify-between gap-4 border-t border-black/[0.05] py-2.5">
+              <div class="min-w-0">
+                <p class="text-sm font-medium text-ios-label">{{ field.label }}</p>
+                <p class="text-xs text-ios-secondary">{{ field.help }}</p>
+                <p class="font-mono text-xs text-ios-tertiary break-all">{{ field.key }}</p>
               </div>
-              <p class="text-neutral-600">{{ item.reason }}</p>
+              <div class="w-36 shrink-0 text-xs sm:w-44">
+                <p v-if="!isKeyAvailable(field.key)" class="break-words text-ios-secondary">{{ unavailableReason(field.key) }}</p>
+                <select v-else-if="field.choices || field.labels" v-model="draft[field.key]" class="form-input-base" :class="{ 'field-edited': edited(field) }" :aria-label="field.label" :disabled="!canEdit">
+                  <option value="">不设置</option>
+                  <option v-for="opt in fieldOptions(field)" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+                </select>
+                <div v-else class="relative">
+                  <input v-model="draft[field.key]" type="text" inputmode="numeric" placeholder="不设置" :aria-label="field.label" :aria-invalid="outOfRange(field, draft[field.key] || '')" class="form-input-base" :class="{ 'field-edited': edited(field), 'sm:pr-20': field.bytes }" :disabled="!canEdit" />
+                  <span v-if="field.bytes && draft[field.key] && !outOfRange(field, draft[field.key])" class="pointer-events-none absolute inset-y-0 right-3 hidden items-center text-ios-secondary sm:flex">{{ tuningValueText(field, draft[field.key]) }}</span>
+                </div>
+                <p v-if="outOfRange(field, draft[field.key] || '')" class="mt-1 text-ios-red">范围 {{ field.min }} – {{ field.max }}</p>
+                <p v-else class="mt-1 pl-1" :class="driftFields.includes(field) ? 'text-amber-700' : 'text-ios-secondary'">{{ fieldNote(field) }}</p>
+              </div>
             </div>
           </div>
-          <div v-if="canEdit" class="flex items-center gap-2 shrink-0 self-end sm:self-auto">
-            <button v-if="adoptableAdviceKeys.has(item.key)" type="button" class="ios-action-btn-secondary text-xs px-2 py-0.5" @click="applySingleAdvice(item)">填入草稿</button>
-            <button type="button" class="text-xs text-neutral-400 hover:text-rose-600 transition-colors" @click="dismissAdvice(item)">不采纳</button>
-          </div>
-        </div>
-      </div>
-      <p v-else class="text-xs text-neutral-400 py-2">暂无调优建议（当前参数配置已较优，或未匹配到需要调优的规则）。</p>
-    </section>
-
-    <!-- 3. 参数表与操作 (Parameter Table) -->
-    <section v-if="state" class="panel-card p-4 space-y-4">
-      <div class="flex flex-wrap justify-between items-center gap-2">
-        <h3 class="text-ios-label text-base font-semibold leading-normal">白名单参数</h3>
-        <div v-if="canEdit" class="flex flex-wrap items-center gap-2">
-          <button type="button" class="ios-action-btn-secondary text-xs px-2.5 py-1" @click="adoptExternalToDraft" title="将未通过面板设置的外部 sysctl 配置并入草稿">纳入面板管理</button>
-          <button type="button" class="ios-action-btn-secondary text-xs px-2.5 py-1" @click="draft = tuningDraft(state.desired)">载入期望配置为草稿</button>
-        </div>
-      </div>
-
-      <!-- Presets -->
-      <label v-if="canEdit && moduleSupported" class="flex items-center gap-2 text-sm">
-        <input type="checkbox" v-model="installModules" />
-        本次允许按需补装 Ubuntu 当前内核的 BBR / fq 模块
-      </label>
-      <p v-else class="text-xs text-ios-secondary">模块补装限 Ubuntu 宿主的官方独立模块包。{{ hostInfo?.tuningModuleInstallError || hostInfo?.tuning_module_install_error || (moduleSupported ? '' : '节点未报告补装能力。') }}</p>
-      <div v-if="canEdit" class="flex flex-wrap items-center gap-2 text-xs">
-        <span class="text-neutral-400">场景预设：</span>
-        <button v-for="preset in availablePresets" :key="preset.name" type="button" class="ios-action-btn-secondary text-xs px-2.5 py-1" @click="draft = applyPreset(draft, preset, availableKeys, hostInfo)">{{ preset.name }}</button>
-      </div>
-
-      <p class="text-xs text-ios-secondary leading-relaxed">
-        草稿尚未应用。提交会替换整个期望配置，留空的旧参数将恢复初始值。算法是否可用由服务器校验；tcp_rmem / tcp_wmem 只提交最大值，Agent 保留前两项。
-      </p>
-
-      <!-- 重点参数 (Essential Keys) -->
-      <div class="space-y-2">
-        <div class="flex items-center justify-between text-xs font-semibold text-neutral-700">
-          <span>重点参数（常用性能关键项）</span>
-        </div>
-        <div class="overflow-x-auto">
-          <table class="w-full text-xs text-left">
-            <thead class="text-ios-secondary bg-black/[0.02]">
-              <tr>
-                <th class="p-2">参数</th>
-                <th class="p-2">当前</th>
-                <th class="p-2">状态</th>
-                <th class="p-2">来源</th>
-                <th class="p-2">初始值</th>
-                <th class="p-2">期望</th>
-                <th class="p-2">推荐</th>
-                <th class="p-2 min-w-[140px]">草稿</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="field in essentialFields" :key="field.key" class="border-t border-ios-separator">
-                <td class="p-2 text-ios-label">
-                  <div class="font-medium">{{ field.label }}</div>
-                  <div class="font-mono text-ios-tertiary text-xs">{{ field.key }}</div>
-                  <div class="text-neutral-400 text-xs mt-0.5 max-w-xs">{{ field.help }}</div>
-                </td>
-                <td class="p-2 font-mono text-ios-label">{{ state.current?.[field.key] || '—' }}</td>
-                <td class="p-2">
-                  <span class="px-1.5 py-0.5 rounded text-xs font-medium inline-block" :class="statusClass(getFieldStatus(field.key))">
-                    {{ statusText(getFieldStatus(field.key)) }}
-                  </span>
-                </td>
-                <td class="p-2 font-mono text-ios-secondary text-xs">{{ keySource(field.key) }}</td>
-                <td class="p-2 font-mono text-ios-secondary">{{ state.initial?.[field.key] || '—' }}</td>
-                <td class="p-2 font-mono text-ios-label">{{ state.desired?.[field.key] || '—' }}</td>
-                <td class="p-2">
-                  <div v-if="adviceByKey.has(field.key)" class="flex items-center gap-1">
-                    <span class="font-mono font-semibold text-emerald-600">{{ adviceByKey.get(field.key)!.value }}</span>
-                    <button v-if="canEdit && adoptableAdviceKeys.has(field.key)" type="button" class="text-xs text-ios-blue hover:underline" @click="applySingleAdvice(adviceByKey.get(field.key)!)">采用</button>
-                  </div>
-                  <span v-else class="text-neutral-400">—</span>
-                </td>
-                <td class="p-2">
-                  <span v-if="!isKeyAvailable(field.key)" class="text-ios-secondary">{{ unavailableReason(field.key) }}</span>
-                  <select v-else-if="field.choices || isAlgorithmKey(field.key)" v-model="draft[field.key]" class="form-input-base" :disabled="!canEdit">
-                    <option value="">不设置</option>
-                    <option v-for="opt in fieldOptions(field)" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-                  </select>
-                  <input v-else v-model="draft[field.key]" type="text" inputmode="numeric" pattern="[0-9]*" :placeholder="field.min + '–' + field.max" :aria-label="field.label" class="form-input-base" :disabled="!canEdit" />
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- 高级参数 (Advanced Keys) -->
-      <details class="rounded-xl border border-black/[0.05] p-3 bg-black/[0.01] space-y-2">
-        <summary class="cursor-pointer text-xs font-medium text-ios-secondary hover:text-ios-blue transition-colors select-none">
-          高级参数（{{ advancedFields.length }} 项）
-        </summary>
-        <div class="pt-2 overflow-x-auto">
-          <table class="w-full text-xs text-left">
-            <thead class="text-ios-secondary bg-black/[0.02]">
-              <tr>
-                <th class="p-2">参数</th>
-                <th class="p-2">当前</th>
-                <th class="p-2">状态</th>
-                <th class="p-2">来源</th>
-                <th class="p-2">初始值</th>
-                <th class="p-2">期望</th>
-                <th class="p-2">推荐</th>
-                <th class="p-2 min-w-[140px]">草稿</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="field in advancedFields" :key="field.key" class="border-t border-ios-separator">
-                <td class="p-2 text-ios-label">
-                  <div class="font-medium">{{ field.label }}</div>
-                  <div class="font-mono text-ios-tertiary text-xs">{{ field.key }}</div>
-                  <div class="text-neutral-400 text-xs mt-0.5 max-w-xs">{{ field.help }}</div>
-                </td>
-                <td class="p-2 font-mono text-ios-label">{{ state.current?.[field.key] || '—' }}</td>
-                <td class="p-2">
-                  <span class="px-1.5 py-0.5 rounded text-xs font-medium inline-block" :class="statusClass(getFieldStatus(field.key))">
-                    {{ statusText(getFieldStatus(field.key)) }}
-                  </span>
-                </td>
-                <td class="p-2 font-mono text-ios-secondary text-xs">{{ keySource(field.key) }}</td>
-                <td class="p-2 font-mono text-ios-secondary">{{ state.initial?.[field.key] || '—' }}</td>
-                <td class="p-2 font-mono text-ios-label">{{ state.desired?.[field.key] || '—' }}</td>
-                <td class="p-2">
-                  <div v-if="adviceByKey.has(field.key)" class="flex items-center gap-1">
-                    <span class="font-mono font-semibold text-emerald-600">{{ adviceByKey.get(field.key)!.value }}</span>
-                    <button v-if="canEdit && adoptableAdviceKeys.has(field.key)" type="button" class="text-xs text-ios-blue hover:underline" @click="applySingleAdvice(adviceByKey.get(field.key)!)">采用</button>
-                  </div>
-                  <span v-else class="text-neutral-400">—</span>
-                </td>
-                <td class="p-2">
-                  <span v-if="!isKeyAvailable(field.key)" class="text-ios-secondary">{{ unavailableReason(field.key) }}</span>
-                  <select v-else-if="field.choices || isAlgorithmKey(field.key)" v-model="draft[field.key]" class="form-input-base" :disabled="!canEdit">
-                    <option value="">不设置</option>
-                    <option v-for="opt in fieldOptions(field)" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-                  </select>
-                  <input v-else v-model="draft[field.key]" type="text" inputmode="numeric" pattern="[0-9]*" :placeholder="field.min + '–' + field.max" :aria-label="field.label" class="form-input-base" :disabled="!canEdit" />
-                </td>
-              </tr>
-            </tbody>
-          </table>
         </div>
       </details>
 
-      <div v-if="owner" class="flex gap-2 pt-2 border-t border-black/[0.04]">
-        <button type="button" class="ios-btn-primary" :disabled="!canEdit || (!!probeStatus && probeStatus !== 'ready')" @click="confirm(false)">一键应用</button>
-        <button type="button" class="ios-btn-danger" :disabled="!canEdit" @click="confirm(true)">清除调优</button>
-      </div>
-      <p v-else class="text-xs text-ios-secondary">Viewer 只读</p>
-      <p v-if="error" class="text-sm text-ios-red">{{ error }}</p>
-      <p v-if="operationFeedback" role="status" class="text-sm">{{ operationFeedback }}</p>
-    </section>
+      <!-- 4. Last run and environment -->
+      <details class="panel-card">
+        <summary class="cursor-pointer px-4 py-4 text-sm font-medium text-ios-secondary sm:px-5">执行记录与运行环境</summary>
+        <div class="grid gap-x-10 px-4 pb-4 text-[13px] sm:px-5 lg:grid-cols-2">
+          <dl>
+            <div class="record">
+              <dt>最近执行</dt>
+              <dd>{{ receiptText }}</dd>
+            </div>
+            <div v-for="(item, index) in failedKeys" :key="index" class="record">
+              <dt>{{ item.key ? fieldLabel(item.key) : '全局错误' }}</dt>
+              <dd class="text-ios-red">{{ item.error || '未应用' }}</dd>
+            </div>
+            <div v-if="state.requestId" class="record">
+              <dt>请求编号</dt>
+              <dd class="font-mono text-xs">{{ state.requestId }}</dd>
+            </div>
+            <div v-if="state.result?.installedModulePackages?.length" class="record">
+              <dt>已配置的模块包</dt>
+              <dd>{{ state.result.installedModulePackages.join('、') }}</dd>
+            </div>
+            <div class="record">
+              <dt>心跳上报</dt>
+              <dd>{{ time(node.lastHeartbeat) }}<button type="button" class="ml-3 text-ios-blue hover:underline" :disabled="loading" @click="manualRefresh">刷新状态</button></dd>
+            </div>
+          </dl>
+          <dl>
+            <div class="record">
+              <dt>虚拟化环境</dt>
+              <dd>{{ virtualization }}</dd>
+            </div>
+            <div class="record">
+              <dt>进程文件句柄（软 / 硬）</dt>
+              <dd>
+                <span v-for="limit in fdLimits" :key="limit.name" class="block">{{ limit.name }}：{{ limit.soft }} / {{ limit.hard }}</span>
+                <span v-if="!fdLimits.length">未知</span>
+              </dd>
+            </div>
+            <div class="record">
+              <dt>BBR / fq 模块补装</dt>
+              <dd>{{ moduleSupported ? '支持' : '不支持，仅限 Ubuntu 宿主' }}<span v-if="!moduleSupported && moduleError" class="block text-xs text-ios-secondary">{{ moduleError }}</span></dd>
+            </div>
+            <div v-if="recommendations?.rulesVersion" class="record">
+              <dt>建议规则版本</dt>
+              <dd>{{ recommendations.rulesVersion }}</dd>
+            </div>
+          </dl>
+        </div>
+      </details>
+    </template>
 
-
-
-    <!-- 4. 最近执行回执 (Receipt) -->
-    <section v-if="!sending && state?.result" class="panel-card p-4 space-y-3">
-      <h3 class="text-ios-label text-base font-semibold leading-normal">最近执行回执 · {{ displayStatus(state) }}</h3>
-      <p v-for="(result, index) in state.result.keys || []" :key="index" class="text-xs text-ios-label break-words">
-        {{ result.key || '全局错误' }} · {{ result.applied ? '已应用' : '失败' }} · 读回值：{{ result.value || '—' }} <span v-if="result.error" class="text-ios-red">{{ result.error }}</span>
-      </p>
-      <p v-if="state.result.installedModulePackages?.length" class="text-sm">已配置的模块包：{{ state.result.installedModulePackages.join('、') }}</p>
-    </section>
-
-    <ConfirmDialog v-model="dialog" :title="clearing ? '确认清除调优？' : '确认应用调优？'" :message="confirmMessage" confirm-text="确认发送" :is-danger="clearing" @confirm="submit" />
+    <ConfirmDialog v-model="dialog" :title="clearing ? '确认清除调优？' : '确认应用调优？'" :message="confirmMessage" :confirm-text="clearing ? '清除' : '应用'" :is-danger="clearing" @confirm="submit" />
   </div>
 </template>
+
 <script setup lang="ts">
 import { formatTime } from '../../../../app/auth';
 import { computed, ref, watch, onUnmounted } from 'vue';
@@ -268,8 +171,8 @@ import { forgetPendingGet, invalidatesRead } from '../../../../app/apiClient';
 import ConfirmDialog from '../../../../components/ConfirmDialog.vue';
 import { nodeAPI, type NodeView, type NodeTuning, type NodeTuningInput, type RecommendationView, type RecommendationItem } from '../../api';
 import {
-  tuningFields, tuningStatus, tuningRequest, tuningPresets, tuningDraft, applyPreset, revertedKeys,
-  keyStatus, algorithmOptions, adoptExternal, applyAdvice, essentialKeys, type KeyStatus, type TuningField
+  tuningFields, tuningStatus, tuningRequest, tuningPresets, tuningDraft, presetDraft, sameSettings, revertedKeys,
+  keyStatus, algorithmOptions, adoptExternal, applyAdvice, tuningValueText, outOfRange, type TuningField
 } from './serverTuningModel';
 
 const props = defineProps<{node:NodeView;isOwner?:boolean}>();
@@ -278,14 +181,14 @@ const owner = computed(() => sessionOwner.value && props.isOwner !== false);
 const state = ref<NodeTuning | null>(null), draft = ref<Record<string,string>>({});
 const recommendations = ref<RecommendationView | null>(null);
 const adviceError = ref(''), readError = ref(''), replacedRequest = ref('');
-const selectedAdviceKeys = ref<string[]>([]);
 const loading = ref(false), sending = ref(false), error = ref(''), dialog = ref(false), clearing = ref(false), pollExpired = ref(false);
 const canEdit = computed(() => owner.value && state.value?.supported === true && state.value.status !== 'pending' && !loading.value && !sending.value);
 
 const installModules = ref(false);
 const hostInfo = computed(() => props.node.capabilities?.host);
 const moduleSupported = computed(() => !!(hostInfo.value?.tuningModuleInstallSupported || hostInfo.value?.tuning_module_install_supported));
-const virtualization = computed(() => hostInfo.value?.virtualization || '未知 / 物理机');
+const moduleError = computed(() => hostInfo.value?.tuningModuleInstallError || hostInfo.value?.tuning_module_install_error || '');
+const virtualization = computed(() => { const value = hostInfo.value?.virtualization; return value && value !== 'unknown' ? value : '未知 / 物理机'; });
 const probeStatus = computed(() => hostInfo.value?.tuningProbeStatus || hostInfo.value?.tuning_probe_status || '');
 const fdLimits = computed(() => hostInfo.value?.fdLimits || hostInfo.value?.fd_limits || []);
 
@@ -309,24 +212,17 @@ function unavailableReason(key: string): string {
   return reason || (probeStatus.value && probeStatus.value !== 'ready' ? '权限尚未探测' : '此环境不可用');
 }
 
-function algorithmHint(kind: 'cc' | 'qdisc'): string {
-  const host = hostInfo.value, cc = kind === 'cc', algorithm = cc ? 'bbr' : 'fq';
-  const key = cc ? 'net.ipv4.tcp_congestion_control' : 'net.core.default_qdisc';
-  const available = cc ? host?.congestionAvailable || host?.congestion_available : host?.qdiscAvailable || host?.qdisc_available;
-  const loadable = cc ? host?.congestionLoadable || host?.congestion_loadable : host?.qdiscLoadable || host?.qdisc_loadable;
-  let condition = '未报告该算法';
-  if (state.value?.current?.[key] === algorithm) condition = '已启用';
-  else if (available?.includes(algorithm)) condition = '已可用';
-  else if (loadable?.includes(algorithm)) condition = '可由内核加载';
-  else if (moduleSupported.value && isKeyAvailable(key)) condition = '可尝试补装 Ubuntu 当前内核模块';
-  const permission = isKeyAvailable(key) ? (probeStatus.value === 'ready' ? '参数可写' : '写入权限由旧 Agent 估算') : unavailableReason(key);
-  return `${cc ? 'BBR' : 'fq'} · ${condition} · ${permission}`;
-}
-
 function displayStatus(value: NodeTuning): string {
   if (value.status === 'failed' && value.result?.keys?.some(item => item.error?.startsWith('tuning status unconfirmed:'))) return '结果未确认';
   return tuningStatus(value.status);
 }
+
+/** Applied on the server, but the readings shown here are from before it. */
+const awaitingHeartbeat = computed(() => {
+  const value = state.value;
+  if (!value?.requestId || (value.status !== 'applied' && value.status !== 'cleared')) return false;
+  return !props.node.lastHeartbeat || !value.updatedAt || Date.parse(props.node.lastHeartbeat) <= Date.parse(value.updatedAt);
+});
 
 const operationFeedback = computed(() => {
   if (sending.value) return '正在发送调优请求…';
@@ -338,72 +234,111 @@ const operationFeedback = computed(() => {
     messages.push(`${displayStatus(value)} · ${value.requestId}`);
     if (value.status === 'pending' && value.installMissingModules) messages.push('正在等待模块检查、按需补装和参数应用回执');
     if (failure) messages.push([failure.key, failure.error].filter(Boolean).join(' · '));
-    if (value.status === 'pending' && pollExpired.value) messages.push('等待回执超时，请刷新状态');
-    if ((value.status === 'applied' || value.status === 'cleared') && (!props.node.lastHeartbeat || !value.updatedAt || Date.parse(props.node.lastHeartbeat) <= Date.parse(value.updatedAt))) messages.push('等待下次心跳更新当前值');
+    if (value.status === 'pending' && pollExpired.value) messages.push(value.installMissingModules ? '结果未确认，已超过模块准备和参数应用的 15 分 30 秒等待时间，请刷新状态' : '结果未确认，已超过 60 秒等待时间，请刷新状态');
+    if (value.status === 'unconfirmed') messages.push('操作可能已生效，请核对下一次心跳的当前值；系统不会自动重发');
+    if (awaitingHeartbeat.value) messages.push('等待下次心跳更新当前值');
   }
   return messages.join(' · ');
 });
 
-const essentialFields = computed(() => tuningFields.filter(f => essentialKeys.includes(f.key)));
-const advancedFields = computed(() => tuningFields.filter(f => !essentialKeys.includes(f.key)));
-const availablePresets = computed(() => tuningPresets.filter(preset => Object.keys(applyPreset({}, preset, availableKeys.value, hostInfo.value)).length > 0));
+// Only what the user has to know now; a settled result stays in the record below.
+const showFeedback = computed(() => {
+  const value = state.value;
+  if (sending.value || readError.value || replacedRequest.value) return true;
+  return !!value?.requestId && (['pending', 'failed', 'unconfirmed'].includes(value.status) || awaitingHeartbeat.value);
+});
+const feedbackClass = computed(() => {
+  if (sending.value) return 'text-ios-secondary';
+  if (readError.value || (state.value?.status === 'failed' && displayStatus(state.value) !== '结果未确认')) return 'text-ios-red';
+  return state.value?.status === 'failed' || state.value?.status === 'unconfirmed' || pollExpired.value ? 'text-amber-700' : 'text-ios-secondary';
+});
 
-function getFieldStatus(key: string): KeyStatus {
-  if (!state.value) return 'default';
-  return keyStatus(key, state.value, hostInfo.value);
-}
+const desiredCount = computed(() => Object.values(state.value?.desired || {}).filter(Boolean).length);
+// Until the server has reported again its readings are old, not wrong.
+const driftFields = computed(() => {
+  if (!state.value || sending.value || state.value.status === 'pending' || awaitingHeartbeat.value) return [];
+  return tuningFields.filter(field => keyStatus(field.key, state.value, hostInfo.value) === 'drift');
+});
+const externalFields = computed(() => state.value ? tuningFields.filter(field => keyStatus(field.key, state.value, hostInfo.value) === 'external') : []);
 
-const statusCounts = computed(() => {
-  const counts: Record<KeyStatus, number> = { panel: 0, drift: 0, external: 0, default: 0, unavailable: 0 };
-  if (!state.value) return counts;
-  for (const field of tuningFields) {
-    const st = getFieldStatus(field.key);
-    counts[st] = (counts[st] || 0) + 1;
+const summary = computed(() => {
+  if (!state.value?.supported) return '';
+  if (driftFields.value.length) return `${driftFields.value.length} 项与设定不一致`;
+  const parts: string[] = [];
+  if (!desiredCount.value) parts.push('未调优，全部为系统原有设置');
+  else {
+    parts.push(scenes.value.find(scene => scene.inUse)?.preset.name || '自定义');
+    // Counted as in effect only when the server reported the same values.
+    parts.push(state.value.status === 'applied' && !awaitingHeartbeat.value ? `${desiredCount.value} 项已生效` : `已设定 ${desiredCount.value} 项`);
   }
-  return counts;
+  if (recommendations.value && !activeRecommendations.value.length) parts.push('暂无调优建议');
+  return parts.join(' · ');
 });
 
-const currentlyConsistent = computed(() => {
-  return statusCounts.value.panel > 0 && statusCounts.value.drift === 0;
+// Scenes: what each one comes to on this server, where some keys may not be writable.
+const scenes = computed(() => tuningPresets.map(preset => {
+  const settings = presetDraft(preset, availableKeys.value, hostInfo.value, installModules.value);
+  const empty = sameSettings(settings, {});
+  return { preset, settings, inUse: !empty && sameSettings(settings, state.value?.desired || {}), chosen: !empty && sameSettings(settings, draft.value) };
+}).filter(scene => !sameSettings(scene.settings, {})));
+const skippedLabels = computed(() => tuningFields.filter(({ key }) => tuningPresets.some(preset => {
+  return preset.settings[key] && !presetDraft(preset, availableKeys.value, hostInfo.value, installModules.value)[key];
+})).map(field => field.label));
+/** The kernel lacks BBR or fq and this server can install the module. */
+const moduleUseful = computed(() => moduleSupported.value && ([['cc', 'net.ipv4.tcp_congestion_control', 'bbr'], ['qdisc', 'net.core.default_qdisc', 'fq']] as const)
+  .some(([kind, key, target]) => isKeyAvailable(key) && !algorithmOptions(kind, hostInfo.value).some(option => option.value === target)));
+function chooseScene(settings: Record<string, string>) { draft.value = { ...settings }; }
+function discardDraft() { draft.value = tuningDraft(state.value?.desired); error.value = ''; }
+
+function edited(field: TuningField): boolean {
+  return (draft.value[field.key] || '') !== (state.value?.desired?.[field.key] || '');
+}
+interface Change { field: TuningField; from: string; to: string; advice?: RecommendationItem }
+const changes = computed<Change[]>(() => {
+  if (!state.value || !tuningFields.some(edited)) return [];
+  // Keys this server cannot set are left out of the request, so an old value of theirs is dropped too.
+  const next = (key: string) => isKeyAvailable(key) ? (draft.value[key] || '').trim() : '';
+  return tuningFields.filter(({ key }) => next(key) !== (state.value!.desired?.[key] || '')).map(field => {
+    const value = next(field.key), initial = state.value!.initial?.[field.key];
+    return {
+      field, from: currentText(field),
+      to: value ? tuningValueText(field, value) : initial ? `${tuningValueText(field, initial)}（初始值）` : '初始值',
+      advice: adviceItems.value.find(item => item.key === field.key && item.value === value)
+    };
+  });
+});
+const canApply = computed(() => canEdit.value && (!probeStatus.value || probeStatus.value === 'ready') && !tuningFields.some(field => isKeyAvailable(field.key) && outOfRange(field, draft.value[field.key] || '')));
+const reapplyReason = computed(() => {
+  if (!desiredCount.value) return '';
+  if (driftFields.value.length) return '服务器上的值和设定不一致';
+  if (state.value?.status === 'failed') return '上次应用没有全部成功';
+  if (state.value?.status === 'unconfirmed' && state.value.requestId) return '上次应用的结果未确认';
+  return installModules.value ? '补装模块并重新应用' : '';
 });
 
-function statusText(st: KeyStatus): string {
-  const map: Record<KeyStatus, string> = {
-    panel: '面板管理',
-    drift: '偏离/漂移',
-    external: '外部配置',
-    default: '系统默认',
-    unavailable: '不可用'
-  };
-  return map[st] || '未知';
+function currentText(field: TuningField): string {
+  return tuningValueText(field, state.value?.current?.[field.key] || state.value?.desired?.[field.key] || state.value?.initial?.[field.key]);
 }
-
-function statusClass(st: KeyStatus): string {
-  const map: Record<KeyStatus, string> = {
-    panel: 'bg-emerald-50 text-emerald-700 border border-emerald-200/60',
-    drift: 'bg-amber-50 text-amber-700 border border-amber-200/60',
-    external: 'bg-blue-50 text-blue-700 border border-blue-200/60',
-    default: 'bg-black/[0.04] text-neutral-600 border border-black/[0.06]',
-    unavailable: 'bg-neutral-100 text-neutral-400 border border-neutral-200'
-  };
-  return map[st] || 'bg-neutral-100 text-neutral-400';
+function fieldNote(field: TuningField): string {
+  if (driftFields.value.includes(field)) return `现在是 ${currentText(field)}`;
+  if (state.value?.desired?.[field.key]) {
+    const initial = state.value.initial?.[field.key];
+    return initial ? `初始 ${tuningValueText(field, initial)}` : '';
+  }
+  return `现在 ${currentText(field)}`;
 }
-
-function keySource(key: string): string {
-  const sources = hostInfo.value?.sysctlSources || hostInfo.value?.sysctl_sources || [];
-  const src = sources.find(s => s.key === key);
-  if (src && src.file) return src.file;
-  if (state.value?.desired?.[key]) return '99-proxy-tuning.conf';
-  return '系统默认';
-}
+const failedKeys = computed(() => (state.value?.result?.keys || []).filter(item => item.error || !item.applied));
+const receiptText = computed(() => {
+  const value = state.value;
+  if (!value?.requestId) return '暂无调优请求';
+  const total = value.result?.keys?.length || 0;
+  const count = value.status === 'pending' || !total ? '' : failedKeys.value.length ? `，${total} 项中 ${failedKeys.value.length} 项失败` : `，${total} 项全部成功`;
+  return displayStatus(value) + count + (value.updatedAt ? ` · ${time(value.updatedAt)}` : '');
+});
 
 function fieldLabel(key: string): string {
   const f = tuningFields.find(field => field.key === key);
   return f ? f.label : key;
-}
-
-function isAlgorithmKey(key: string): boolean {
-  return key === 'net.ipv4.tcp_congestion_control' || key === 'net.core.default_qdisc';
 }
 
 function fieldOptions(field: TuningField): { value: string; label: string }[] {
@@ -413,48 +348,26 @@ function fieldOptions(field: TuningField): { value: string; label: string }[] {
   if (field.key === 'net.core.default_qdisc') {
     return algorithmOptions('qdisc', hostInfo.value, state.value?.current?.['net.core.default_qdisc'], installModules.value);
   }
-  const opts: { value: string; label: string }[] = [];
-  if (field.choices) {
-    for (const c of field.choices) {
-      opts.push({ value: c, label: c });
-    }
-  }
-  return opts;
+  return Object.entries(field.labels || {}).map(([value, label]) => ({ value, label }));
 }
 
 // Recommendations
 const activeRecommendations = computed(() => (recommendations.value?.items || []).filter(item => !item.dismissed));
-const adoptableAdviceKeys = computed(() => new Set(Object.keys(applyAdvice({}, activeRecommendations.value, availableKeys.value, hostInfo.value))));
-const adviceByKey = computed(() => {
-  const map = new Map<string, RecommendationItem>();
-  for (const item of activeRecommendations.value) {
-    map.set(item.key, item);
-  }
-  return map;
-});
+// Advice this server can take and that is not already the setting.
+const adviceItems = computed(() => activeRecommendations.value.filter(item => {
+  return item.value !== state.value?.desired?.[item.key] && applyAdvice({}, [item], availableKeys.value, hostInfo.value, installModules.value)[item.key];
+}));
+const adviceDraft = computed(() => applyAdvice(tuningDraft(state.value?.desired), adviceItems.value, availableKeys.value, hostInfo.value, installModules.value));
+const adviceChosen = computed(() => adviceItems.value.length > 0 && sameSettings(adviceDraft.value, draft.value));
+// The server list already counts the advice, which holds its place while it loads.
+const adviceSlot = computed(() => adviceItems.value.length > 0 || (!recommendations.value && !adviceError.value && (props.node.tuningAdviceCount || 0) > 0));
+function chooseAdvice() { draft.value = { ...adviceDraft.value }; }
 
-const allAdviceSelected = computed(() => {
-  return adoptableAdviceKeys.value.size > 0 && [...adoptableAdviceKeys.value].every(key => selectedAdviceKeys.value.includes(key));
-});
-
-function toggleSelectAllAdvice() {
-  if (allAdviceSelected.value) {
-    selectedAdviceKeys.value = [];
-  } else {
-    selectedAdviceKeys.value = [...adoptableAdviceKeys.value];
-  }
-}
-
-function adoptSelectedAdvice() {
-  const items = activeRecommendations.value.filter(item => selectedAdviceKeys.value.includes(item.key));
-  draft.value = applyAdvice(draft.value, items, availableKeys.value, hostInfo.value);
-  selectedAdviceKeys.value = [];
-  showToast('已将所选建议填入草稿');
-}
-
-function applySingleAdvice(item: { key: string; value: string }) {
-  draft.value = applyAdvice(draft.value, [item], availableKeys.value, hostInfo.value);
-  showToast(`已将 ${fieldLabel(item.key)} 推荐值填入草稿`);
+async function rejectAdvice(item: RecommendationItem) {
+  await dismissAdvice(item);
+  // A failed dismissal keeps the advice, and the value it filled in.
+  if (activeRecommendations.value.some(({ key }) => key === item.key) || draft.value[item.key] !== item.value) return;
+  draft.value = { ...draft.value, [item.key]: state.value?.desired?.[item.key] || '' };
 }
 
 async function dismissAdvice(item: RecommendationItem) {
@@ -469,38 +382,26 @@ async function dismissAdvice(item: RecommendationItem) {
   }
 }
 
-function adviceLevelLabel(level: 'info' | 'suggested' | 'warning'): string {
-  if (level === 'warning') return '强烈建议';
-  if (level === 'suggested') return '建议';
-  return '参考';
-}
-function adviceLevelClass(level: 'info' | 'suggested' | 'warning'): string {
-  if (level === 'warning') return 'bg-rose-50 text-rose-700 border border-rose-200/60';
-  if (level === 'suggested') return 'bg-amber-50 text-amber-700 border border-amber-200/60';
-  return 'bg-blue-50 text-blue-700 border border-blue-200/60';
-}
-
 function adoptExternalToDraft() {
   if (!state.value) return;
   draft.value = adoptExternal(draft.value, state.value, hostInfo.value);
-  showToast('已将外部配置并入草稿');
+  showToast('已填入，应用后由面板管理');
 }
 
 let lifecycle = 0, reads = 0, timer: ReturnType<typeof setTimeout> | undefined, deadline = 0;
 let adviceReads = 0;
 const confirmed = ref<NodeTuningInput | null>(null);
 const confirmMessage = computed(() => {
-  let msg = '将向服务器【' + props.node.name + '】的 Agent 发送' + (clearing.value ? '清除请求。root helper 将恢复初始快照并移除 /etc/sysctl.d/99-proxy-tuning.conf。' : '所确认的完整配置。root helper 将应用参数并持久化至 /etc/sysctl.d/99-proxy-tuning.conf。') + '代理核心不会重启。请以执行回执和后续心跳为准。';
-  if (!clearing.value && state.value && confirmed.value) {
-    const settings = confirmed.value.settings;
-    if (confirmed.value.installMissingModules) msg += ' 本次允许安装与运行内核完全匹配的 Ubuntu 官方 BBR / fq 模块包。系统完成包配置后才应用参数，参数回滚会保留已装包。';
-    msg += ' 本次参数：' + Object.entries(settings).map(([key,value]) => key + '=' + value).join('、') + '。';
-    const reverted = revertedKeys(state.value.desired, settings);
-    if (reverted.length > 0) {
-      msg += ' 以下参数将恢复初始值：' + reverted.join('、') + '。';
-    }
-  }
-  return msg;
+  const name = `「${props.node.name}」`, after = '代理核心不会重启，结果以执行回执为准。';
+  if (clearing.value) return `${name}的全部调优参数恢复为初始值，并删除服务器上的调优配置文件。${after}`;
+  if (!state.value || !confirmed.value) return '';
+  const { settings, installMissingModules } = confirmed.value, desired = state.value.desired || {};
+  const list = tuningFields.filter(({ key }) => settings[key] && settings[key] !== desired[key]).map(field => `${field.label} ${tuningValueText(field, settings[field.key])}`);
+  const reverted = revertedKeys(desired, settings).map(fieldLabel);
+  let msg = list.length ? `${name}将改为：${list.join('、')}。` : `${name}将重新写入已设定的 ${Object.keys(settings).length} 项参数。`;
+  if (reverted.length) msg += `恢复初始值：${reverted.join('、')}。`;
+  if (installMissingModules) msg += '本次允许安装与运行内核完全匹配的 Ubuntu 官方 BBR / fq 模块包，装好后才应用参数，以后恢复参数不会卸载它。';
+  return msg + after;
 });
 function time(value?:string|null) { return value ? formatTime(value) : '—'; }
 function stopPoll() { clearTimeout(timer); timer = undefined; }
@@ -532,7 +433,6 @@ async function loadRecommendations() {
     if (current !== lifecycle || ticket !== adviceReads) return;
     if (invalidatesRead(e)) {
       recommendations.value = null;
-      selectedAdviceKeys.value = [];
     }
     adviceError.value = '调优建议读取失败：' + (e as Error).message;
   }
@@ -553,7 +453,8 @@ async function refresh() {
       const previous = state.value.requestId;
       replacedRequest.value = result.requestId ? `请求 ${previous} 已由 ${result.requestId} 接替` : `请求 ${previous} 的回执已不在当前记录中`;
     }
-    const initial = state.value === null;
+    // A draft the user has not touched follows the settings, also when another owner changed them.
+    const untouched = state.value === null || !tuningFields.some(edited);
     const finished = state.value?.status === 'pending' && result.status !== 'pending';
     if (result.status === 'pending' && state.value?.requestId !== result.requestId) {
       deadline = pollDeadline(result.installMissingModules, result.requestedAt);
@@ -564,7 +465,7 @@ async function refresh() {
     readError.value = '';
     state.value = result;
     if (finished) emit('refreshNode');
-    if (initial) draft.value = tuningDraft(result.desired);
+    if (untouched) draft.value = tuningDraft(result.desired);
   } catch(e) {
     if (cycle !== lifecycle || ticket !== reads) return;
     if (invalidatesRead(e)) {
@@ -601,6 +502,7 @@ async function submit() {
     if (cycle !== lifecycle) return;
     sending.value = false;
     installModules.value = false;
+    if (state.value) draft.value = tuningDraft(input.settings);
     if (state.value) state.value = {...state.value, desired: input.settings, installMissingModules:input.installMissingModules, requestId: result.requestId, status: result.status, result: null, requestedAt: null, updatedAt: null, initial: {}};
     deadline = pollDeadline(input.installMissingModules); pollExpired.value = false;
     await refresh();
@@ -622,7 +524,6 @@ function resetTuning() {
   state.value = null;
   draft.value = tuningDraft();
   recommendations.value = null;
-  selectedAdviceKeys.value = [];
   installModules.value = false;
   sending.value = false;
   dialog.value = false;
@@ -642,3 +543,17 @@ watch(() => props.node.id, () => {
 }, {immediate:true});
 onUnmounted(() => { lifecycle++; stopPoll(); clearInterval(refreshTimer); document.removeEventListener('visibilitychange', visibilityChanged); });
 </script>
+
+<style scoped>
+.scene { @apply flex min-h-[108px] flex-col rounded-2xl border border-black/[0.1] bg-white px-3 py-3.5 text-left transition-colors sm:px-4; }
+button.scene:not(:disabled):hover { @apply bg-black/[0.02]; }
+button.scene:disabled { @apply cursor-default; }
+button.scene.scene-active, button.scene.scene-active:hover { @apply border-ios-blue bg-ios-blue/[0.06]; }
+.scene-name { @apply text-[15px] font-semibold leading-6 text-ios-label; }
+.scene-note { @apply text-[13px] leading-5 text-ios-secondary; }
+.scene-value { @apply mt-auto pt-2 text-sm font-medium leading-5 text-ios-label; }
+.field-edited { @apply border-ios-blue bg-ios-blue/[0.04]; }
+.record { @apply flex justify-between gap-4 border-t border-black/[0.05] py-2; }
+.record dt { @apply shrink-0 text-ios-secondary; }
+.record dd { @apply min-w-0 break-words text-right text-ios-label; }
+</style>

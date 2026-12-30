@@ -1,6 +1,6 @@
 <template>
   <div class="space-y-6">
-    <PageHeader title="管理员操作日志" parent="系统" description="记录真实后台操作结果，日志不包含密码、Token 或私钥。" />
+    <PageHeader title="管理员操作日志" parent="系统" />
 
     <form @submit.prevent="search" class="flex flex-wrap items-center gap-3">
       <div class="relative flex-1 max-w-md">
@@ -28,7 +28,7 @@
     </form>
 
     <ErrorState v-if="error" :message="error" @retry="load" />
-    <LoadingSkeleton v-if="loading && !display.ready" />
+    <LoadingSkeleton v-if="loading && !display.ready" variant="table" :rows="8" :columns="6" />
     <EmptyState v-else-if="display.ready && !operations.length" title="暂无操作记录" />
     <DataTable v-else-if="display.ready">
       <template #header>
@@ -44,7 +44,7 @@
           <td class="text-xs font-mono tabular-nums text-ios-tertiary">{{ formatTime(operation.timestamp) }}</td>
           <td class="text-sm font-medium text-ios-label">{{ operation.operator }}</td>
           <td>
-            <span class="px-2 py-0.5 rounded-full text-xs font-medium bg-black/[0.05] text-ios-secondary">
+            <span class="text-xs text-ios-secondary">
               {{ operation.action }}
             </span>
           </td>
@@ -54,7 +54,7 @@
               :class="[
                 'px-2 py-0.5 rounded-full text-xs font-semibold border',
                 operation.result === 'success' || operation.result === '成功'
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  ? 'badge-plain'
                   : 'bg-rose-50 text-rose-800 border-rose-200'
               ]"
             >
@@ -72,6 +72,7 @@
 </template>
 
 <script setup lang="ts">
+import { instantLoad } from '../../../app/instantLoad';
 import { retainedQuery } from '../../../app/retainedQuery';
 import { ref, onMounted } from 'vue';
 import { request, type Page } from '../../../app/apiClient';
@@ -87,7 +88,9 @@ interface Operation { id: number; timestamp: string; operator: string; action: s
 const operations = ref<Operation[]>([]); const page = ref(1); const total = ref(0); const keyword = ref(''); const loading = ref(false); const error = ref('');
 
 let generation = 0;
-const display = retainedQuery(() => { operations.value = []; total.value = 0; });
+const display = retainedQuery(() => { operations.value = []; total.value = 0; }, {
+  name: 'operations', read: () => ({ rows: operations.value, count: total.value }), show: saved => { operations.value = saved.rows; total.value = saved.count; }
+});
 async function load() {
   display.begin(page.value, keyword.value);
   const current = ++generation;
@@ -97,5 +100,5 @@ async function load() {
 }
 function search() { page.value = 1; load(); }
 function changePage(value: number) { page.value = value; load(); }
-onMounted(load);
+onMounted(() => instantLoad(load));
 </script>

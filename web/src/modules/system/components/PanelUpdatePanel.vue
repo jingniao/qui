@@ -1,36 +1,21 @@
 <template>
-  <section class="panel-card p-6 space-y-5 text-sm">
-    <div class="flex flex-wrap justify-between items-center gap-3">
-      <h2 class="text-base font-semibold leading-normal">面板更新</h2>
-      <button v-if="!busy" class="ios-btn-secondary" :disabled="checking" @click="check">{{ checking ? '检查中…' : '检查更新' }}</button>
-    </div>
-    <ErrorState v-if="error" :message="error" @retry="check" />
-    <LoadingSkeleton v-else-if="!state" />
-    <template v-else>
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div>
-          <div class="text-xs text-gray-500">当前版本</div>
-          <div class="mt-1 font-mono">{{ currentVersionText }}</div>
-        </div>
-        <div>
-          <div class="text-xs text-gray-500">最新正式版</div>
-          <div v-if="latest" class="mt-1 space-y-1">
-            <div class="font-mono">
-              <a :href="latest.url" target="_blank" rel="noopener noreferrer" class="text-ios-blue hover:underline">v{{ latest.version }}</a>
-            </div>
-            <div v-if="latest.publishedAt" class="text-xs text-gray-500">发布于 {{ formatTime(latest.publishedAt) }}</div>
-          </div>
-          <div v-else-if="state.latestError" class="mt-1 text-ios-red">无法获取最新正式版本，请稍后重试。</div>
-          <div v-else class="mt-1">—</div>
-        </div>
-      </div>
-      <p v-if="unsupportedMessage" class="text-xs text-gray-500 leading-relaxed">{{ unsupportedMessage }}</p>
-      <p v-else-if="stalledHint" class="text-xs text-ios-red leading-relaxed">{{ stalledHint }}</p>
-      <p v-else-if="interruptedHint" class="text-xs text-ios-red leading-relaxed">{{ interruptedHint }}</p>
-      <p v-else-if="timeoutHint" class="text-xs text-ios-red leading-relaxed">{{ timeoutHint }}</p>
-      <p v-else-if="resultMessage" class="text-sm leading-relaxed" :class="resultTone">{{ resultMessage }}</p>
-      <p v-if="busy && !resultMessage" class="text-sm text-gray-600">正在更新…面板服务会重启，页面断开十几到几十秒。请保持此页打开。</p>
-      <div v-if="showUpdateButton || reloadAfterUpdate" class="flex flex-wrap justify-end gap-2">
+  <div class="divide-y divide-black/[0.05]">
+    <ErrorState v-if="error" class="mx-6" :message="error" @retry="check" />
+    <template v-else-if="state">
+      <SettingRow label="当前版本" :value="currentVersionText" />
+      <SettingRow label="最新正式版">
+        <a v-if="latest" :href="latest.url" target="_blank" rel="noopener noreferrer" class="text-ios-blue hover:underline" :title="latest.publishedAt ? `发布于 ${formatTime(latest.publishedAt)}` : undefined">v{{ latest.version }}</a>
+        <span v-else-if="state.latestError" class="text-ios-orange">读取失败</span>
+        <span v-else>—</span>
+        <button v-if="!busy" type="button" class="font-medium text-ios-blue hover:underline disabled:opacity-50" :disabled="checking" @click="check">{{ checking ? '检查中…' : '检查更新' }}</button>
+      </SettingRow>
+      <p v-if="unsupportedMessage" class="px-6 py-3 text-xs leading-relaxed text-ios-secondary">{{ unsupportedMessage }}</p>
+      <p v-else-if="stalledHint" class="px-6 py-3 text-xs leading-relaxed text-ios-red">{{ stalledHint }}</p>
+      <p v-else-if="interruptedHint" class="px-6 py-3 text-xs leading-relaxed text-ios-red">{{ interruptedHint }}</p>
+      <p v-else-if="timeoutHint" class="px-6 py-3 text-xs leading-relaxed text-ios-red">{{ timeoutHint }}</p>
+      <p v-else-if="resultMessage" class="px-6 py-3 text-sm leading-relaxed" :class="resultTone">{{ resultMessage }}</p>
+      <p v-if="busy && !resultMessage" class="px-6 py-3 text-sm text-ios-secondary">正在更新…面板服务会重启，页面断开十几到几十秒。请保持此页打开。</p>
+      <div v-if="showUpdateButton || reloadAfterUpdate" class="flex flex-wrap justify-end gap-2 px-6 py-3">
         <button v-if="reloadAfterUpdate" class="ios-btn-primary" @click="reloadPage">刷新页面</button>
         <button v-if="showUpdateButton" class="ios-btn-primary" @click="confirmation = true">
           {{ `更新到 v${state.latest?.version ?? ''}` }}
@@ -45,17 +30,18 @@
       confirm-text="确认更新"
       @confirm="submit"
     />
-  </section>
+  </div>
 </template>
 
 <script setup lang="ts">
+import { instantLoad } from '../../../app/instantLoad';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { formatTime } from '../../../app/auth';
 import { showToast } from '../../../app/api';
 import { APIError } from '../../../app/apiClient';
 import ErrorState from '../../../components/ErrorState.vue';
-import LoadingSkeleton from '../../../components/LoadingSkeleton.vue';
 import ConfirmDialog from '../../../components/ConfirmDialog.vue';
+import SettingRow from '../../../components/SettingRow.vue';
 import { settingsAPI, type PanelUpdateInfo, type PanelUpdateStatus } from '../settingsApi';
 
 // The panel cannot replace its own binary: it writes a request file for a root
@@ -123,6 +109,8 @@ const resultMessage = computed(() => {
 const resultTone = computed(() => finished.value?.state === 'succeeded' ? 'text-ios-green' : 'text-ios-red');
 
 
+// Tells the settings page that the first read has answered or failed.
+const emit = defineEmits<{ (e: 'settled'): void }>();
 async function load(refresh: boolean, silent = false): Promise<PanelUpdateInfo | null> {
   try {
     const info = await settingsAPI.panelUpdate(refresh);
@@ -133,6 +121,8 @@ async function load(refresh: boolean, silent = false): Promise<PanelUpdateInfo |
   } catch (e) {
     if (!disposed && !silent) error.value = (e as Error).message;
     return null;
+  } finally {
+    if (!silent) emit('settled');
   }
 }
 
@@ -248,7 +238,8 @@ function recentlyFinished(status: PanelUpdateStatus): boolean {
 
 onMounted(async () => {
   document.addEventListener('visibilitychange', visibilityChanged);
-  const info = await load(false);
+  let info: PanelUpdateInfo | null = null;
+  await instantLoad(async () => { info = await load(false); });
   if (info?.status && !lastStatusRendered) {
     lastStatusRendered = true;
     if (info.status.state !== 'running' && recentlyFinished(info.status)) finished.value = info.status;

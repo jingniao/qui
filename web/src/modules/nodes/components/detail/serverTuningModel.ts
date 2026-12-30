@@ -7,6 +7,10 @@ export interface TuningField {
   choices?: string[];
   min?: number;
   max?: number;
+  /** The value is a byte count. */
+  bytes?: boolean;
+  /** Names for the values of a small enumeration. */
+  labels?: Record<string, string>;
 }
 
 export type KeyStatus = 'panel' | 'external' | 'default' | 'drift' | 'unavailable';
@@ -14,147 +18,149 @@ export type KeyStatus = 'panel' | 'external' | 'default' | 'drift' | 'unavailabl
 export const tuningFields: TuningField[] = [
   {
     key: 'net.ipv4.tcp_congestion_control',
-    label: 'TCP 拥塞控制',
+    label: '拥塞控制',
     choices: ['bbr', 'cubic', 'reno', 'htcp', 'hybla', 'bbr2', 'bbr3'],
-    help: '选择拥塞控制算法；BBR 在长距离和有丢包的线路上吞吐更稳定。'
+    help: 'BBR 在长距离、有丢包的线路上吞吐更稳定。'
   },
   {
     key: 'net.core.default_qdisc',
     label: '排队算法',
     choices: ['fq', 'fq_codel', 'cake', 'pfifo_fast'],
-    help: '网络包排队调度算法；fq 能为 BBR 提供精确的发送节奏控制。'
+    help: 'fq 能为 BBR 提供精确的发送节奏。'
   },
   {
     key: 'net.ipv4.tcp_slow_start_after_idle',
-    label: 'tcp_slow_start_after_idle',
+    label: '空闲后慢启动',
     min: 0,
     max: 1,
-    help: '0 表示长连接空闲后不重新慢启动；对代理长连接有利，几乎无副作用。'
+    help: '关闭后，长连接空闲一阵再传输不用重新提速。',
+    labels: { '0': '关闭', '1': '开启' }
   },
   {
     key: 'net.ipv4.tcp_notsent_lowat',
-    label: 'tcp_notsent_lowat',
+    label: '未发送缓冲阈值',
     min: 16384,
     max: 16777216,
-    help: '控制套接字未发送缓冲区阈值；减少发送端排队堆积，降低交互延迟。'
+    help: '减少发送端排队堆积，降低交互延迟。',
+    bytes: true
   },
   {
     key: 'net.ipv4.tcp_rmem',
-    label: 'tcp_rmem（仅最大值）',
+    label: 'TCP 接收缓冲上限',
     min: 4194304,
     max: 268435456,
-    help: 'TCP 接收缓冲区上限；长距离大带宽链路需要足够缓冲以充分利用带宽。'
+    help: '长距离大带宽线路需要足够缓冲。',
+    bytes: true
   },
   {
     key: 'net.ipv4.tcp_wmem',
-    label: 'tcp_wmem（仅最大值）',
+    label: 'TCP 发送缓冲上限',
     min: 4194304,
     max: 268435456,
-    help: 'TCP 发送缓冲区上限；决定单连接在长延迟高带宽链路上的发送窗口。'
+    help: '决定单连接在长延迟线路上的发送窗口。',
+    bytes: true
   },
   {
     key: 'net.core.rmem_max',
-    label: 'rmem_max',
+    label: '全局接收缓冲上限',
     min: 212992,
     max: 268435456,
-    help: '套接字接收缓冲全局最大值；QUIC（Hysteria2/TUIC）等 UDP 传输需要足够上限。'
+    help: 'Hysteria2、TUIC 等 UDP 传输需要足够上限。',
+    bytes: true
   },
   {
     key: 'net.core.wmem_max',
-    label: 'wmem_max',
+    label: '全局发送缓冲上限',
     min: 212992,
     max: 268435456,
-    help: '套接字发送缓冲全局最大值；QUIC（Hysteria2/TUIC）等 UDP 传输需要足够上限。'
+    help: 'Hysteria2、TUIC 等 UDP 传输需要足够上限。',
+    bytes: true
   },
   {
     key: 'net.ipv4.tcp_mtu_probing',
-    label: 'tcp_mtu_probing',
+    label: 'MTU 探测',
     min: 0,
     max: 2,
-    help: '路径 MTU 黑洞探测；设为 1 或 2 可在中转线路上自动避开 PMTU 黑洞。'
+    help: '中转线路上自动避开大包被丢弃的问题。',
+    labels: { '0': '关闭', '1': '遇到问题时探测', '2': '始终探测' }
   },
   {
     key: 'fs.file-max',
     label: '文件句柄上限',
     min: 65536,
     max: 16777216,
-    help: '系统级最大打开文件数；代理高并发连接时需确保足够上限。'
+    help: '系统最多能打开的文件数，高并发时要够用。'
   },
   {
     key: 'net.core.somaxconn',
     label: '连接队列',
     min: 128,
     max: 65535,
-    help: '监听队列上限；高并发接入时防止突发新建连接被拒绝。'
+    help: '突发新建连接较多时防止被拒绝。'
   },
   {
     key: 'net.ipv4.tcp_max_syn_backlog',
     label: '半连接队列',
     min: 128,
     max: 262144,
-    help: 'SYN 队列上限；防止大量突发握手请求导致握手超时或丢弃。'
+    help: '突发握手较多时防止超时或丢弃。'
   },
   {
     key: 'net.ipv4.tcp_fastopen',
     label: 'TCP Fast Open',
     min: 0,
     max: 3,
-    help: '仅在核心对连接启用 TFO 时有效，当前不渲染 TFO，通常保持默认。'
+    help: '核心目前没有启用，通常保持默认。',
+    labels: { '0': '关闭', '1': '仅客户端', '2': '仅服务端', '3': '两端都开' }
   },
   {
     key: 'net.ipv4.tcp_ecn',
-    label: 'tcp_ecn',
+    label: '拥塞通知 ECN',
     min: 0,
     max: 2,
-    help: '显式拥塞通知；建议保持默认 2，改为 1 可能被沿途旧设备误丢包。'
+    help: '建议保持默认，主动启用可能被沿途旧设备丢包。',
+    labels: { '0': '关闭', '1': '主动启用', '2': '仅响应对方' }
   },
   {
     key: 'net.ipv4.tcp_tw_reuse',
-    label: 'tcp_tw_reuse',
+    label: 'TIME_WAIT 重用',
     min: 0,
     max: 2,
-    help: '允许重用 TIME_WAIT 状态套接字用于新连接；缓解出向端口耗尽。'
+    help: '缓解出向端口耗尽。',
+    labels: { '0': '关闭', '1': '开启', '2': '仅本机回环' }
   },
   {
     key: 'net.core.rmem_default',
-    label: 'rmem_default',
+    label: '默认接收缓冲',
     min: 212992,
     max: 268435456,
-    help: '套接字接收缓冲默认值；未显式设置缓冲区的套接字使用此大小。'
+    help: '没有单独设置缓冲的套接字使用此大小。',
+    bytes: true
   },
   {
     key: 'net.core.wmem_default',
-    label: 'wmem_default',
+    label: '默认发送缓冲',
     min: 212992,
     max: 268435456,
-    help: '套接字发送缓冲默认值；未显式设置缓冲区的套接字使用此大小。'
+    help: '没有单独设置缓冲的套接字使用此大小。',
+    bytes: true
   },
   {
     key: 'net.ipv4.udp_rmem_min',
-    label: 'udp_rmem_min',
+    label: 'UDP 接收保底',
     min: 4096,
     max: 1048576,
-    help: 'UDP 接收缓冲保底值；系统内存压力下 UDP 仍能保留的基本缓冲区。'
+    help: '内存紧张时 UDP 仍能保留的缓冲。',
+    bytes: true
   },
   {
     key: 'net.ipv4.udp_wmem_min',
-    label: 'udp_wmem_min',
+    label: 'UDP 发送保底',
     min: 4096,
     max: 1048576,
-    help: 'UDP 发送缓冲保底值；系统内存压力下 UDP 仍能保留的基本缓冲区。'
+    help: '内存紧张时 UDP 仍能保留的缓冲。',
+    bytes: true
   }
-];
-
-export const essentialKeys: string[] = [
-  'net.ipv4.tcp_congestion_control',
-  'net.core.default_qdisc',
-  'net.ipv4.tcp_slow_start_after_idle',
-  'net.ipv4.tcp_notsent_lowat',
-  'net.ipv4.tcp_rmem',
-  'net.ipv4.tcp_wmem',
-  'net.core.rmem_max',
-  'net.core.wmem_max',
-  'net.ipv4.tcp_mtu_probing'
 ];
 
 function tuningValue(key: string, value?: string): string | undefined {
@@ -162,6 +168,25 @@ function tuningValue(key: string, value?: string): string | undefined {
     return value.trim().split(/\s+/).at(-1);
   }
   return value;
+}
+
+/** A value as people read it: named choices, sizes in KiB / MiB, and only the maximum of tcp_rmem / tcp_wmem. */
+export function tuningValueText(field: TuningField, raw?: string): string {
+  const value = tuningValue(field.key, raw)?.trim();
+  if (!value) return '—';
+  if (field.labels?.[value]) return field.labels[value];
+  if (!field.bytes || !/^-?\d+$/.test(value)) return value;
+  const bytes = Number(value);
+  if (bytes < 0 || bytes >= 4294967295) return '不限制';
+  if (bytes >= 1024 * 1024) return `${Number((bytes / 1024 / 1024).toFixed(2))} MiB`;
+  return bytes >= 1024 ? `${Number((bytes / 1024).toFixed(1))} KiB` : `${bytes} B`;
+}
+
+/** An entered number outside the allowed range. Empty means "do not set" and is fine. */
+export function outOfRange(field: TuningField, raw: string): boolean {
+  const value = raw.trim();
+  if (!value || field.choices) return false;
+  return !/^\d+$/.test(value) || Number(value) < field.min! || Number(value) > field.max!;
 }
 
 export function keyStatus(key: string, t: any, host: any): KeyStatus {
@@ -235,8 +260,8 @@ export function adoptExternal(draft: Record<string, string>, t: any, host: any):
   return result;
 }
 
-export function applyAdvice(draft: Record<string, string>, items: { key: string; value: string }[], available?: Set<string>, host?: any): Record<string, string> {
-  return applyPreset(draft, { settings: Object.fromEntries(items.map(item => [item.key, item.value])) }, available, host);
+export function applyAdvice(draft: Record<string, string>, items: { key: string; value: string }[], available?: Set<string>, host?: any, install = false): Record<string, string> {
+  return applyPreset(draft, { settings: Object.fromEntries(items.map(item => [item.key, item.value])) }, available, host, install);
 }
 
 function valueChoices(field: TuningField, host: any, install = false): string[] | undefined {
@@ -278,9 +303,20 @@ export function tuningRequest(nodeId: string, draft: Record<string, string>, cle
   return { settings, clear: false, confirmNodeId: nodeId, ...(install && hasTarget && (host?.tuningModuleInstallSupported || host?.tuning_module_install_supported) ? {installMissingModules:true} : {}) };
 }
 
-export const tuningPresets: { name: string; settings: Record<string, string> }[] = [
+export interface TuningPreset {
+  name: string;
+  /** Which servers it suits. */
+  summary: string;
+  /** What it does to the buffers, the part the presets differ in. */
+  buffers: string;
+  settings: Record<string, string>;
+}
+
+export const tuningPresets: TuningPreset[] = [
   {
     name: '通用代理',
+    summary: '只开 BBR 和低延迟项',
+    buffers: '缓冲用初始值',
     settings: {
       'net.ipv4.tcp_congestion_control': 'bbr',
       'net.core.default_qdisc': 'fq',
@@ -290,6 +326,8 @@ export const tuningPresets: { name: string; settings: Record<string, string> }[]
   },
   {
     name: '高带宽长距离',
+    summary: '跨洋或大带宽线路',
+    buffers: '缓冲 32 MiB',
     settings: {
       'net.ipv4.tcp_congestion_control': 'bbr',
       'net.core.default_qdisc': 'fq',
@@ -303,6 +341,8 @@ export const tuningPresets: { name: string; settings: Record<string, string> }[]
   },
   {
     name: 'QUIC/Hysteria2',
+    summary: '以 UDP 类协议为主',
+    buffers: '全局缓冲 8 MiB',
     settings: {
       'net.ipv4.tcp_congestion_control': 'bbr',
       'net.core.default_qdisc': 'fq',
@@ -314,6 +354,8 @@ export const tuningPresets: { name: string; settings: Record<string, string> }[]
   },
   {
     name: '小内存 VPS',
+    summary: '内存较小的机器',
+    buffers: '缓冲 8 MiB',
     settings: {
       'net.ipv4.tcp_congestion_control': 'bbr',
       'net.core.default_qdisc': 'fq',
@@ -328,11 +370,11 @@ export const tuningPresets: { name: string; settings: Record<string, string> }[]
 ];
 
 /** Merge a preset into the draft; keys the preset does not name keep their draft value. */
-export function applyPreset(draft: Record<string, string>, preset: { settings: Record<string, string> }, available?: Set<string>, host?: any): Record<string, string> {
+export function applyPreset(draft: Record<string, string>, preset: { settings: Record<string, string> }, available?: Set<string>, host?: any, install = false): Record<string, string> {
   const result: Record<string, string> = { ...draft };
   for (const [key, value] of Object.entries(preset.settings)) {
     const field = tuningFields.find(f => f.key === key);
-    const choices = field && valueChoices(field, host);
+    const choices = field && valueChoices(field, host, install);
     if ((!available || available.has(key)) && (!choices || choices.includes(value))) {
       result[key] = value;
     }
@@ -349,4 +391,13 @@ export function revertedKeys(desired: Record<string, string>, draft: Record<stri
     }
   }
   return result;
+}
+
+/** A preset replaces the whole draft; keys it does not name go back to their initial value. */
+export function presetDraft(preset: TuningPreset, available?: Set<string>, host?: any, install = false): Record<string, string> {
+  return { ...tuningDraft(), ...applyPreset({}, preset, available, host, install) };
+}
+
+export function sameSettings(a: Record<string, string>, b: Record<string, string>): boolean {
+  return tuningFields.every(({ key }) => (a[key] || '') === (b[key] || ''));
 }

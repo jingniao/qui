@@ -17,12 +17,12 @@ async function scenario({ failed = [], delayedInbounds = false } = {}) {
     if (kind === 'inbounds' && delayedInbounds) await new Promise(resolve => { releaseInbounds = resolve; });
     return { items: values };
   };
-  const load = new Function('loading', 'proxyNodeStore', 'choices', 'inventory', 'servers', 'serverInbounds', 'loadNodeRelays', 'canvasAPI', 'isOwner', 'loadImports', 'nodeGroups', 'loadCanvasSchemes', 'showToast', compile(`let serverRefreshGeneration = 0, loadAgain = false, publishStateDisposed = false;\n${loadBlock}\nreturn loadData;`))(
+  const load = new Function('loading', 'proxyNodeStore', 'choices', 'inventory', 'servers', 'serverInbounds', 'loadNodeRelays', 'canvasAPI', 'isOwner', 'loadImports', 'nodeGroups', 'loadCanvasSchemes', 'showToast', compile(`let serverRefreshGeneration = 0, loadAgain = false, publishStateDisposed = false;\nconst listReady = { value: false }, memory = { confirm() {} };\n${loadBlock}\nreturn loadData;`))(
     loading, store, async fetch => (await fetch(1, 100)).items,
     { readServers: async () => (await read('servers', [{ id: 'server' }])).items,
       readInbounds: async () => (await read('inbounds', [{ id: 'entry' }])).items,
       readGroups: async () => (await read('groups', [])).items },
-    servers, inbounds, () => {},
+    servers, inbounds, async () => {},
     { list: () => read('schemes', [{ id: 'scheme' }]) },
     { value: true }, () => read('imports', []), { value: [] },
     async (context, schemes) => { loaded.push({ context, schemes }); },

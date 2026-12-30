@@ -25,3 +25,18 @@ export function updateResultLabel(code?: string): string {
 export function updateResultGuidance(code?: string): string {
   return code && Object.prototype.hasOwnProperty.call(guidance, code) ? guidance[code] : '';
 }
+
+// Steps written by the updater on the server (deploy/linux/update.sh and
+// agent-update-request.sh). An unknown step keeps its original name.
+const phases: Record<string, string> = {
+  request_submit: '提交升级请求', request_check: '核对升级请求', download: '下载安装包', verification: '校验安装包', preflight: '升级前检查',
+  snapshot_prepared: '保存恢复点', bootstrap_install: '安装基础组件', bootstrap_health: '检查基础组件', managed_request: '提交 Agent 安装请求',
+  agent_install: '安装 Agent', agent_health: '检查 Agent 运行状态', recovery: '恢复原版本', managed_recovery: '恢复原版本',
+  interrupted: '升级程序中断', result_save: '保存结果', complete: '全部完成', signal_int: '升级被终止', signal_term: '升级被终止', signal_hup: '升级被终止',
+};
+const stages: Record<string, string> = { not_started: '未开始', running: '进行中', success: '成功', failed: '失败', unknown: '未确认' };
+const operations: Record<string, string> = { install: '安装', upgrade: '升级', recover: '恢复', recovery: '恢复' };
+const named = (names: Record<string, string>, value = '') => Object.prototype.hasOwnProperty.call(names, value) ? names[value] : value;
+export const updatePhaseLabel = (phase?: string) => named(phases, phase);
+export const updateStageLabel = (status?: string) => named(stages, status);
+export const updateOperationLabel = (operation?: string) => named(operations, operation);

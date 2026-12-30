@@ -1,12 +1,11 @@
 <template>
   <section class="panel-card p-6 space-y-5 text-sm">
     <div class="flex flex-wrap justify-between items-center gap-3">
-      <h2 class="text-base font-semibold leading-normal">Reality 预设</h2>
-      <button class="ios-btn-secondary" :disabled="loading || saving" @click="load(true)">刷新已保存预设</button>
+      <LabelHelp help="新建节点和中转入口时，可以直接填入预设里的握手目标和服务器名称。每个入站仍独立生成密钥与 Short ID。新预设保存后才能设为默认。"><h3 class="text-base font-semibold leading-normal">Reality 预设</h3></LabelHelp>
+      <button v-if="saved && items.length < 20" type="button" class="ios-btn-secondary" :disabled="saving" @click="add">添加预设</button>
     </div>
-    <ErrorState v-if="error" :message="error" @retry="load(true)" /><LoadingSkeleton v-else-if="!saved" />
-    <template v-else>
-      <p class="text-xs text-gray-500">创建节点与中转入口时填入握手目标和服务器名称；每个入站仍独立生成密钥与 Short ID。新预设保存后可设为默认。</p>
+    <ErrorState v-if="error" :message="error" @retry="load" />
+    <template v-else-if="saved">
       <fieldset :disabled="saving || loading" class="space-y-5">
         <p v-if="!items.length" class="text-xs text-gray-500">尚无系统预设，编辑器使用内置的 5 个常用目标。</p>
         <div v-for="(item, index) in items" :key="index" class="space-y-3 border-t border-ios-separator pt-4">
@@ -36,29 +35,25 @@
           <label class="block text-xs"><input v-model="item.sniGuard" type="checkbox" /> 防偷流量（SNI 守卫）：握手目标是开启了 CDN 的自有域名时勾选，填入入站后会开启守卫</label>
           </template>
         </div>
-        <div class="flex flex-wrap gap-3">
-          <button v-if="items.length < 20" type="button" class="ios-btn-secondary" @click="add">添加预设</button>
-          <button v-if="defaultId" type="button" class="ios-btn-secondary" @click="defaultId = ''">取消默认</button>
-        </div>
+        <button v-if="defaultId" type="button" class="text-xs font-medium text-ios-blue hover:underline" @click="defaultId = ''">取消默认</button>
       </fieldset>
-      <p v-if="formError" role="alert" class="text-ios-red">{{ formError }}</p>
-      <div class="flex flex-wrap justify-between items-center gap-3">
-        <span class="text-xs text-gray-500">{{ saved.revision ? `版本 ${saved.revision} · ${saved.updatedBy} · ${formatTime(saved.updatedAt)}` : '当前未设置' }}</span>
-        <button class="ios-btn-primary" :disabled="loading || saving" @click="save">{{ saving ? '保存中…' : '保存 Reality 预设' }}</button>
-      </div>
+      <SettingSave class="-mx-6" :dirty="dirty" :saving="saving" :error="formError" @save="save" @reset="fill(saved); formError = ''" />
     </template>
   </section>
 </template>
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { APIError } from '../../../app/apiClient';
 import { showToast } from '../../../app/api';
 import { formatTime } from '../../../app/auth';
 import ErrorState from '../../../components/ErrorState.vue';
-import LoadingSkeleton from '../../../components/LoadingSkeleton.vue';
+import LabelHelp from '../../../components/LabelHelp.vue';
+import SettingSave from '../../../components/SettingSave.vue';
 import { settingsAPI, type RealityPreset, type RealityPresets } from '../settingsApi';
-import { loadRealityPresets, rememberRealityPresets } from '../realityPresets';
+import { rememberRealityPresets } from '../realityPresets';
 
+// Tells the settings drawer that the first read has answered or failed.
+const emit = defineEmits<{ (e: 'settled'): void }>();
 const saved = ref<RealityPresets | null>(null), items = ref<RealityPreset[]>([]), defaultId = ref('');
 const loading = ref(false), saving = ref(false), error = ref(''), formError = ref('');
 // Saved presets show as one summary line until opened; new ones stay open.
@@ -69,6 +64,7 @@ function toggle(item: RealityPreset) {
 function transportLabel(item: RealityPreset) {
   return item.flow ? 'TCP（Vision）' : item.transport === 'tcp' ? 'TCP' : item.transport;
 }
+const dirty = computed(() => !!saved.value && (defaultId.value !== saved.value.defaultId || JSON.stringify(items.value) !== JSON.stringify(saved.value.items)));
 function fill(value: RealityPresets) {
   saved.value = value;
   expanded.value = new Set();
@@ -76,15 +72,12 @@ function fill(value: RealityPresets) {
   defaultId.value = value.defaultId;
   rememberRealityPresets(value);
 }
-async function load(refresh = false) {
+async function load() {
   if (loading.value || saving.value) return;
   loading.value = true;
-  try {
-    const value = refresh ? await settingsAPI.realityPresets() : await loadRealityPresets();
-    if (!value) throw new Error('读取 Reality 预设失败，请刷新重试');
-    fill(value); error.value = ''; formError.value = '';
-  } catch (e) { error.value = (e as Error).message; }
-  finally { loading.value = false; }
+  try { fill(await settingsAPI.realityPresets()); error.value = ''; formError.value = ''; }
+  catch (e) { error.value = (e as Error).message; }
+  finally { loading.value = false; emit('settled'); }
 }
 function add() { items.value.push({ id: '', name: '', handshakeTarget: '', serverNames: [], transport: '', flow: '', sniGuard: false }); }
 function remove(index: number) {
@@ -99,8 +92,8 @@ async function save() {
   if (!saved.value || saving.value) return;
   saving.value = true;
   try { fill(await settingsAPI.saveRealityPresets(items.value, defaultId.value, saved.value.revision)); formError.value = ''; showToast('Reality 预设已保存'); }
-  catch (e) { formError.value = e instanceof APIError && e.code === 'settings_conflict' ? '设置已被其他会话修改，请刷新后重试' : (e as Error).message; }
+  catch (e) { formError.value = e instanceof APIError && e.code === 'settings_conflict' ? '预设已在其他页面修改，请关闭后重新打开再改' : (e as Error).message; }
   finally { saving.value = false; }
 }
-onMounted(() => load());
+onMounted(load);
 </script>

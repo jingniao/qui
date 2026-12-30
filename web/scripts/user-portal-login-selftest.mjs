@@ -77,20 +77,20 @@ for (const ok of ['/login', '/manage-7f3k', '/a_b-1', '/abc','/' + 'a'.repeat(63
 for (const bad of ['login', '/ab', '/Login', '/a/b', '/a b', '/' + 'a'.repeat(64), '//abc', '/ab.c', '']) assert.notEqual(entry.adminEntryPathError(bad), '', bad || '(empty)');
 assert.equal(entry.adminEntryURL('https://p.example', '/manage-7f3k'), 'https://p.example/manage-7f3k');
 
-// Wiring: the drawer, detail page and settings use these helpers and the new texts.
+// Wiring: the drawer, user panel and settings use these helpers and the new texts.
 const read = rel => readFileSync(new URL(`../src/${rel}`, import.meta.url), 'utf8');
 const list = read('modules/users/pages/UserListPage.vue');
 assert.match(list, /代理凭据与用户门户登录使用的名称/);
 assert.match(list, /createUserWithPortalLogin/);
 assert.match(list, /允许登录用户门户/);
-const detail = read('modules/users/pages/UserDetailPage.vue');
+const detail = read('modules/users/components/UserPanel.vue');
 assert.doesNotMatch(detail, /可直接复制或导入/);
 assert.match(detail, /复制门户地址和订阅链接/);
 assert.match(detail, /orderedSubscriptionClients/);
 assert.match(detail, /AUTO_SUBSCRIPTION_LABEL/);
-assert.match(read('modules/system/components/RuntimeSettingsPanel.vue'), /Clash Verge／Mihomo Party／Clash Meta／FlClash → Clash Meta（mihomo）/);
+assert.match(read('modules/system/components/SubscriptionSettingsPanel.vue'), /Clash Verge／Mihomo Party／Clash Meta／FlClash → Clash Meta（mihomo）/);
 const settings = read('modules/system/pages/SettingsPage.vue');
-assert.match(settings, /<AdminEntryPanel v-if="isOwner && activeTab === 'security'"/);
+assert.match(settings, /<AdminEntryPanel v-if="isOwner"/);
 assert.match(read('modules/system/settingsApi.ts'), /'\/system\/admin-entry', 'PUT', \{ path, expectedRevision \}/);
 
 console.log('PASS USER PORTAL LOGIN: two-step save (success, second-step failure, first-step failure), portal address, admin entry validation, wiring');

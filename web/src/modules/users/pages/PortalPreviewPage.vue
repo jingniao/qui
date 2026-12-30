@@ -9,7 +9,7 @@
       <div class="flex gap-2"><button :disabled="page <= 1" class="ios-btn-secondary" @click="list(page - 1)">上一页</button><button :disabled="page * 50 >= total" class="ios-btn-secondary" @click="list(page + 1)">下一页</button><router-link to="/users" class="ios-btn-secondary">返回用户管理</router-link></div>
       <p class="text-xs text-ios-secondary">仅查看账号、节点与现有订阅，不创建 Token，不进入用户会话。</p>
       <ErrorState v-if="listError" :message="listError" @retry="list(requestedPage)" />
-      <ErrorState v-if="error" :message="error" @retry="load" /><LoadingSkeleton v-if="loading && !snapshot" />
+      <ErrorState v-if="error" :message="error" @retry="load" /><LoadingSkeleton v-if="loading && !snapshot" variant="cards" :rows="4" grid-class="sm:grid-cols-2" card-class="h-40" />
     </div>
     <PortalLayout v-if="snapshot" :key="selected" class="portal-preview-content" preview :snapshot="snapshot" />
   </div>

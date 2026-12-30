@@ -32,7 +32,7 @@
         </span>
         <span
           v-if="selectedOption?.badge"
-          class="px-1.5 py-0.5 rounded text-xs font-semibold bg-blue-50 text-ios-blue border border-blue-100/60 shrink-0"
+          class="text-xs shrink-0 font-normal text-ios-tertiary"
         >
           {{ selectedOption.badge }}
         </span>
@@ -103,7 +103,7 @@
                 <span class="font-medium truncate">{{ option.label }}</span>
                 <span
                   v-if="option.badge"
-                  class="px-1.5 py-0.5 rounded text-xs font-semibold bg-blue-100/60 text-ios-blue shrink-0"
+                  class="text-xs shrink-0 font-normal text-ios-tertiary"
                 >
                   {{ option.badge }}
                 </span>

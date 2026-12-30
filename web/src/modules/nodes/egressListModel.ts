@@ -58,7 +58,7 @@ export function parseEgressListText(text: string, host: boolean, serviceIds: str
     if (!line) continue;
     const lower = line.toLowerCase();
     if (lower.startsWith('suffix:') || lower.startsWith('keyword:')) {
-      if (host) throw new Error('服务器名单只能写域名和 IP/CIDR');
+      if (host) throw new Error('整台服务器名单只能写域名和 IP/CIDR');
       const value = line.slice(line.indexOf(':') + 1).trim();
       if (!value) throw new Error(`名单条目「${line}」缺少内容`);
       (lower.startsWith('suffix:') ? list.suffixes : list.keywords).push(value);

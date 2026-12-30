@@ -9,12 +9,11 @@
       class="absolute inset-0 z-40 bg-[#F5F5F7] flex flex-col items-center justify-center gap-3 px-6 text-center"
       role="status"
     >
-      <span class="w-12 h-12 rounded-2xl bg-ios-blue/10 text-ios-blue flex items-center justify-center">
-        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2" />
-        </svg>
-      </span>
-      <p v-if="schemesLoading" class="text-sm font-semibold text-ios-label">正在载入中转方案…</p>
+      <div v-if="schemesLoading" class="absolute inset-0 flex text-left" aria-label="正在载入中转方案">
+        <div class="hidden xl:block w-72 shrink-0 border-r border-black/[0.06] bg-white p-3"><LoadingSkeleton :rows="8" /></div>
+        <div class="flex-1"></div>
+        <div class="hidden xl:block w-80 shrink-0 border-l border-black/[0.06] bg-white p-4"><LoadingSkeleton variant="form" :rows="4" /></div>
+      </div>
       <template v-else-if="schemesLoadError">
         <p role="alert" class="text-sm font-semibold text-ios-label">{{ schemesLoadError }}</p>
         <button type="button" class="ios-btn-primary mt-1" @click="loadWorkspace">重试</button>
@@ -33,7 +32,7 @@
     <p v-if="runtimeError || resourcesRefreshError" role="alert" class="px-4 py-2 text-sm text-amber-700 bg-white">{{ runtimeError || resourcesRefreshError }}</p>
     <!-- 1. Top Integrated Studio Toolbar -->
     <!-- The single 56 px row only works when the studio really is desktop wide. The
-         shell sidebar takes 272 px, so at a 1120 px viewport the studio is ~850 px
+         shell sidebar takes 224 px, so at a 1120 px viewport the studio is ~896 px
          wide: the action group slid under the scheme capsule and the execution-mode
          control was pushed out of the fixed height onto the library header. Below xl
          (1280 px) the bar therefore grows and wraps into rows (icon labels keep
@@ -175,7 +174,7 @@
                     <div class="text-xs text-neutral-400 flex items-center gap-2 mt-0.5 font-normal">
                       <span>{{ s.nodes?.length || 0 }} 节点 · {{ s.connections?.length || 0 }} 连接</span>
                       <span>·</span>
-                      <span class="px-1 py-0.2 rounded bg-black/[0.04] text-xs text-neutral-500">
+                      <span class="text-xs text-ios-secondary">
                         {{ s.executionLocation === 'client' ? '客户端' : '服务端' }}
                       </span>
                     </div>
@@ -185,7 +184,7 @@
                   <div class="flex items-center gap-2 shrink-0">
                     <span
                       class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-xs font-medium"
-                      :class="!s.published ? 'bg-neutral-100 text-neutral-500' : (s.hasUnpublishedChanges ? 'bg-amber-50 text-amber-700 border border-amber-200/50' : 'bg-emerald-50 text-emerald-700 border border-emerald-200/50')"
+                      :class="s.published && s.hasUnpublishedChanges ? 'bg-amber-50 text-amber-700 border border-amber-200/50' : 'badge-plain'"
                     >
                       <span
                         class="w-1.5 h-1.5 rounded-full shrink-0"
@@ -370,7 +369,7 @@
           <div class="flex items-center justify-between">
             <div class="flex items-center gap-1.5">
               <span class="font-bold text-xs text-ios-label">拓扑资源库</span>
-              <span class="px-1.5 py-0.2 rounded-full text-xs bg-black/[0.05] text-ios-secondary font-mono">
+              <span class="text-xs font-mono text-ios-secondary">
                 {{ filteredServers.length + selfHostedNodes.length + subscriptionNodes.length + manualNodes.length }}
               </span>
             </div>
@@ -415,7 +414,7 @@
                 </svg>
                 <span>我的服务器</span>
               </div>
-              <span class="px-1.5 py-0.2 rounded-full bg-black/[0.05] text-xs text-ios-secondary">
+              <span class="text-xs text-ios-secondary">
                 {{ filteredServers.length }}
               </span>
             </button>
@@ -455,7 +454,7 @@
                 </svg>
                 <span>我的自建节点</span>
               </div>
-              <span class="px-1.5 py-0.2 rounded-full bg-black/[0.05] text-xs text-ios-secondary">
+              <span class="text-xs text-ios-secondary">
                 {{ selfHostedNodes.length }}
               </span>
             </button>
@@ -506,7 +505,7 @@
                 </svg>
                 <span>机场导入节点</span>
               </div>
-              <span class="px-1.5 py-0.2 rounded-full bg-black/[0.05] text-xs text-ios-secondary">
+              <span class="text-xs text-ios-secondary">
                 {{ subscriptionNodes.length }}
               </span>
             </button>
@@ -550,7 +549,7 @@
                 </svg>
                 <span>单独导入节点</span>
               </div>
-              <span class="px-1.5 py-0.2 rounded-full bg-black/[0.05] text-xs text-ios-secondary">
+              <span class="text-xs text-ios-secondary">
                 {{ manualNodes.length }}
               </span>
             </button>
@@ -716,8 +715,7 @@
                 {{ item.isManageable ? '服务器' : '代理节点' }}
               </span>
               <span
-                class="px-1.5 py-0.2 rounded-full text-xs font-bold"
-                :class="roleBadgeClass(item.role)"
+                class="px-1.5 py-0.2 rounded-full text-xs font-bold badge-plain"
               >
                 {{ roleBadgeText(item.role) }}
               </span>
@@ -976,7 +974,6 @@
     <AppDialog
       v-model="openPublishModal"
       title="发布方案"
-      description="选择方案执行位置并发布"
       max-width="lg"
     >
       <div class="space-y-4 text-xs">
@@ -1060,6 +1057,8 @@
 </template>
 
 <script setup lang="ts">
+import { instantLoad } from '../../../app/instantLoad';
+import LoadingSkeleton from '../../../components/LoadingSkeleton.vue';
 import { nodeHasUserCore } from '../../nodes/coreSummary';
 import { readTogether } from '../../../app/readTogether';
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue';
@@ -1801,12 +1800,6 @@ function getNodeNameByInst(instId: string): string {
   return currentScheme.value.nodes.find(n => n.instanceId === instId)?.name || '未知节点';
 }
 
-function roleBadgeClass(role: string): string {
-  if (role === 'entry') return 'bg-emerald-100 text-emerald-800';
-  if (role === 'relay') return 'bg-amber-100 text-amber-800';
-  return 'bg-blue-100 text-ios-blue';
-}
-
 function roleBadgeText(role: string): string {
   if (role === 'entry') return '入口 (Entry)';
   if (role === 'relay') return '中转 (Relay)';
@@ -2027,7 +2020,7 @@ async function loadWorkspace() {
 }
 
 onMounted(async () => {
-  await loadWorkspace();
+  await instantLoad(loadWorkspace, () => !!editor.value);
   if (!currentWorkspace(workspaceGeneration)) return;
   // Schemes are stored by the server now; the browser keeps no copy of them.
 

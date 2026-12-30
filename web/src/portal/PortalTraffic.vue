@@ -6,7 +6,7 @@
         <option value="24h">最近 24 小时</option><option value="7d">最近 7 天</option><option value="30d">最近 30 天</option>
       </select>
     </div>
-    <p v-if="preview" class="text-ios-secondary">只读预览仅提供账号、订阅和节点；流量历史请在用户详情查看。</p>
+    <p v-if="preview" class="text-ios-secondary">只读预览仅提供账号、订阅和节点；流量历史请在用户页查看。</p>
     <p v-else-if="!traffic.items.length" class="text-ios-tertiary">暂无流量记录</p>
     <template v-else>
       <p class="text-sm">合计 <b>{{ formatBytes(up + down) }}</b>（上传 {{ formatBytes(up) }} · 下载 {{ formatBytes(down) }}）</p>
@@ -21,7 +21,7 @@ import { BarController, BarElement, CategoryScale, Chart, Legend, LinearScale, T
 import type { Traffic } from './api';
 import { formatBytes } from './format';
 Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip, Legend);
-// Same palette as the admin charts (serverMetricsModel.CHART_COLORS); the portal
+// The grey tones match the admin charts (serverMetricsModel.CHART_COLORS); the portal
 // must not import admin modules, so the values are mirrored here.
 const CHART_COLORS = { blue: '#0071E3', green: '#34C759', tick: '#6E6E73', grid: 'rgba(0, 0, 0, 0.08)', tooltipBg: '#1D1D1F' } as const;
 type Range = '24h' | '7d' | '30d';

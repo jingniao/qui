@@ -8,15 +8,14 @@
     <ConfirmDialog :model-value="!!recoveryTarget" @update:model-value="v => { if (!v) recoveryTarget = null; }" title="恢复 Agent 更新任务" :message="recoveryTarget ? '确认对服务器「' + nodeName(recoveryTarget.nodeId) + '」的原任务发起恢复？请先核对尝试记录与节点日志；运行中任务的结果尚未确认。' : ''" @confirm="recoverAgent" />
     <AppDialog :model-value="!!attemptTaskId" @update:model-value="v => { if (!v) attemptTaskId = ''; }" title="Agent 更新尝试记录" :show-confirm="false">
       <ErrorState v-if="attemptError" :message="attemptError" @retry="loadAttempts" />
-      <LoadingSkeleton v-else-if="attemptLoading" />
-      <DataTable v-else-if="attempts.length"><template #header><th>代次 / 操作</th><th>状态</th><th>结果</th></template><template #body><tr v-for="a in attempts" :key="a.commandId"><td>{{ a.generation }} · {{ a.operation }} {{ a.current ? '（当前）' : '' }}</td><td>{{ a.status === 'superseded' ? '已由重装接替' : a.status }}</td><td><template v-if="attemptMode === 'system'"><p class="whitespace-pre-wrap break-words">{{ a.systemResult?.error || a.dispatchError || a.phase || a.status }}</p><button class="ios-action-btn-secondary" @click="showSystemDetail(attemptTaskId, a.commandId, a.phase, a.systemResult, a.dispatchError)">详情与输出</button></template><template v-else>{{ updateResultLabel(a.result?.code) }}</template></td></tr></template></DataTable>
+      <LoadingSkeleton v-else-if="attemptLoading" variant="table" :rows="3" :columns="3" />
+      <DataTable v-else-if="attempts.length"><template #header><th>次数 / 操作</th><th>状态</th><th>结果</th></template><template #body><tr v-for="a in attempts" :key="a.commandId" :class="attemptMode === 'system' ? 'row-link' : ''" :tabindex="attemptMode === 'system' ? 0 : undefined" @click="openAttempt(a)" @keydown.enter="openAttempt(a)"><td>第 {{ a.generation }} 次 · {{ updateOperationLabel(a.operation) }}{{ a.current ? '（当前）' : '' }}</td><td>{{ mapStatusMeta(a.status, 'agent').label }}</td><td><template v-if="attemptMode === 'system'"><p class="whitespace-pre-wrap break-words">{{ a.systemResult?.error || a.dispatchError || updatePhaseLabel(a.phase) || '—' }}</p></template><template v-else>{{ updateResultLabel(a.result?.code) }}</template></td></tr></template></DataTable>
       <EmptyState v-else title="暂无尝试记录" />
       <Pagination :total="attemptTotal" :current-page="attemptPage" :page-size="20" @update:page="changeAttemptPage" />
     </AppDialog>
     <PageHeader
       title="任务记录"
       parent="系统管理"
-      description="查看服务器 Agent 探针及代理核心的升级执行历史与任务结果。"
     >
       <template #actions>
         <button
@@ -54,248 +53,91 @@
       </template>
     </PageHeader>
 
-    <div class="panel-card p-5 space-y-4">
-      <!-- 顶部过滤与搜索栏 -->
-      <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-2.5">
-          <!-- 类型筛选 -->
-          <div class="relative">
-            <select
-              v-model="filterType"
-              class="form-input-base py-1.5 pl-3 pr-8 rounded-lg appearance-none bg-white cursor-pointer"
-            >
-              <option value="all">全部类型</option>
-              <option value="agent">Agent 探针</option>
-              <option value="xray">Xray 核心</option>
-              <option value="sing-box">sing-box 核心</option>
-            </select>
-            <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-gray-500">
-              <svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
-                <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" />
-              </svg>
-            </div>
-          </div>
-
-          <!-- 状态筛选 -->
-          <div class="relative">
-            <select
-              v-model="filterStatus"
-              class="form-input-base py-1.5 pl-3 pr-8 rounded-lg appearance-none bg-white cursor-pointer"
-            >
-              <option value="all">全部状态</option>
-              <option value="running">执行中</option>
-              <option value="unconfirmed">结果待确认</option>
-              <option value="queued">等待节点</option>
-              <option value="success">升级成功</option>
-              <option value="rolled_back">已回退 / 恢复</option>
-              <option value="failed">拒绝 / 失败</option>
-              <option value="superseded">已由重装接替</option>
-            </select>
-            <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-gray-500">
-              <svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
-                <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd" />
-              </svg>
-            </div>
-          </div>
-
-          <!-- 搜索输入框 -->
-          <div class="relative min-w-[200px]">
-            <input
-              v-model.trim="searchKeyword"
-              type="text"
-              placeholder="搜索服务器名称或版本..."
-              class="form-input-base py-1.5 pl-8 pr-3 w-full rounded-lg"
-            />
-            <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-2.5 text-gray-400">
-              <svg class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
-                <path fill-rule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clip-rule="evenodd" />
-              </svg>
-            </div>
-          </div>
-        </div>
-
-        <div class="text-xs text-gray-500 self-center">
-          共 <span class="font-medium text-gray-800">{{ total }}</span> 条任务记录
-        </div>
+    <div class="flex flex-wrap items-center gap-3">
+      <select v-model="filterType" aria-label="任务类型" class="form-input-base !w-36 cursor-pointer">
+        <option value="all">全部类型</option>
+        <option value="agent">Agent</option>
+        <option v-for="(label, component) in componentLabels" :key="component" :value="component">{{ label }}</option>
+      </select>
+      <select v-model="filterStatus" aria-label="任务状态" class="form-input-base !w-36 cursor-pointer">
+        <option value="all">全部状态</option>
+        <option value="running">执行中</option>
+        <option value="unconfirmed">结果待确认</option>
+        <option value="queued">等待节点</option>
+        <option value="success">升级成功</option>
+        <option value="rolled_back">已回退 / 恢复</option>
+        <option value="failed">拒绝 / 失败</option>
+        <option value="superseded">已由重装接替</option>
+      </select>
+      <div class="relative flex-1 min-w-[200px] max-w-md">
+        <svg class="w-4 h-4 text-ios-tertiary absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+        </svg>
+        <input v-model.trim="searchKeyword" type="text" placeholder="搜索服务器名称或版本…" class="ios-search-input" />
       </div>
-
-
-      <!-- 错误状态 -->
-      <ErrorState v-if="error" :message="error" @retry="loadAll" />
-
-      <!-- 加载中 -->
-      <div v-if="!display.ready && !error" class="py-12">
-        <LoadingSkeleton />
-      </div>
-
-      <!-- 空记录 -->
-      <EmptyState
-        v-else-if="display.ready && !filteredTasks.length"
-        title="暂无任务记录"
-        :description="allTasks.length ? '没有匹配当前筛选条件的任务记录。' : '当前尚无 Agent 探针或代理核心的升级执行历史。'"
-      />
-
-      <!-- 统一任务列表 -->
-      <DataTable v-else-if="display.ready" min-width="min-w-[860px]">
-        <template #header>
-          <th class="w-32">任务类型</th>
-          <th class="w-48">目标服务器</th>
-          <th class="w-36">目标版本</th>
-          <th class="w-36">任务状态</th>
-          <th>执行结果与诊断</th>
-          <th class="w-40">更新时间</th>
-          <th class="w-24 text-right">操作</th>
-        </template>
-        <template #body>
-          <tr
-            v-for="task in paginatedTasks"
-            :key="task.id"
-            class="hover:bg-gray-50/80 transition-colors"
-          >
-            <!-- 任务类型 -->
-            <td class="p-3.5 align-middle">
-              <span
-                v-if="task.source === 'agent'"
-                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200/60"
-              >
-                <svg class="w-3 h-3 text-blue-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-                </svg>
-                {{ task.mode === 'system' ? 'Agent 完整升级' : 'Agent 探针' }}
-              </span>
-              <span
-                v-else-if="task.component === 'xray'"
-                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-purple-50 text-purple-700 border border-purple-200/60"
-              >
-                <svg class="w-3 h-3 text-purple-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <circle cx="12" cy="12" r="3" />
-                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
-                </svg>
-                Xray 核心
-              </span>
-              <span
-                v-else
-                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/60"
-              >
-                <svg class="w-3 h-3 text-emerald-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-                </svg>
-                sing-box 核心
-              </span>
-            </td>
-
-            <!-- 目标服务器 -->
-            <td class="p-3.5 align-middle">
-              <router-link
-                :to="`/nodes/${task.nodeId}`"
-                class="font-medium text-blue-600 hover:text-blue-700 hover:underline inline-flex items-center gap-1"
-              >
-                {{ task.nodeName }}
-              </router-link>
-              <p class="text-xs text-gray-400 mt-0.5">
-                配置版本 #{{ task.revision || '—' }}
-              </p>
-            </td>
-
-            <!-- 目标版本 -->
-            <td class="p-3.5 align-middle">
-              <span class="font-mono text-xs text-gray-800 bg-gray-100 px-2 py-0.5 rounded">
-                {{ task.targetVersion }}
-              </span>
-            </td>
-
-            <!-- 任务状态 -->
-            <td class="p-3.5 align-middle">
-              <span
-                :class="[
-                  'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border',
-                  statusClass(task.statusTone)
-                ]"
-              >
-                <span
-                  :class="[
-                    'w-1.5 h-1.5 rounded-full shrink-0',
-                    statusDotClass(task.statusTone),
-                    task.status === 'running' ? 'animate-pulse' : ''
-                  ]"
-                />
-                {{ task.statusLabel }}
-              </span>
-            </td>
-
-            <!-- 执行结果与诊断 -->
-            <td class="p-3.5 align-middle">
-              <div class="space-y-0.5">
-                <div class="flex items-center gap-2 flex-wrap">
-                  <span class="text-xs text-gray-700 font-medium">
-                    {{ task.resultLabel }}
-                  </span>
-                  <span
-                    v-if="task.installedVersion"
-                    class="text-xs font-mono text-gray-500 bg-gray-50 px-1.5 py-0.2 rounded border border-gray-200"
-                  >
-                    已装 {{ task.installedVersion }}
-                  </span>
-                </div>
-                <p
-                  v-if="task.resultGuidance"
-                  class="text-xs text-amber-700 leading-relaxed"
-                >
-                  {{ task.resultGuidance }}
-                </p>
-              </div>
-            </td>
-
-            <!-- 更新时间 -->
-            <td class="p-3.5 align-middle text-xs text-gray-500">
-              {{ formatTime(task.updatedAt) }}
-            </td>
-
-            <!-- 操作 -->
-            <td class="p-3.5 align-middle text-right">
-              <button
-                v-if="isOwner && task.canClear"
-                type="button"
-                class="text-xs text-gray-500 hover:text-rose-600 transition-colors"
-                :disabled="busyId === task.id"
-                @click="requestClear(task.id)"
-              >
-                {{ busyId === task.id ? '清理中…' : '清除' }}
-              </button>
-              <span v-else-if="task.source !== 'agent'" class="text-xs text-ios-tertiary">—</span>
-              <div v-if="isOwner && task.source === 'agent'" class="flex gap-2 justify-end">
-                <button class="ios-action-btn-secondary" @click="openAttempts(task.id, task.mode)">尝试记录</button>
-                <button v-if="task.mode === 'system'" class="ios-action-btn-secondary" @click="openSystemDetail(task.id)">详情与输出</button>
-                <button v-if="task.mode === 'system' && task.status === 'failed'" class="ios-action-btn-secondary" :disabled="!!busyId" @click="prepareRetry(task.id)">重试</button>
-                <button v-if="task.mode !== 'system' && ['running', 'failed_closed'].includes(task.status)" class="ios-action-btn-secondary" :disabled="!!busyId" @click="prepareRecovery(task.id)">恢复</button>
-              </div>
-            </td>
-          </tr>
-        </template>
-        <template #footer>
-          <div class="p-4 border-t border-gray-100 flex items-center justify-between">
-            <span class="text-xs text-gray-500">
-              第 {{ currentPage }} 页，共 {{ totalPages }} 页 ({{ total }} 条记录)
-            </span>
-            <Pagination
-              :total="total"
-              :current-page="currentPage"
-              :page-size="pageSize"
-              @update:page="currentPage = $event"
-            />
-          </div>
-        </template>
-      </DataTable>
     </div>
+
+    <ErrorState v-if="error" :message="error" @retry="loadAll" />
+    <LoadingSkeleton v-if="!display.ready && !error" variant="table" :rows="8" :columns="6" row-class="h-[4.125rem]" />
+    <EmptyState
+      v-else-if="display.ready && !allTasks.length"
+      title="暂无任务记录"
+      :description="filtering ? '没有匹配当前筛选条件的任务记录。' : '当前尚无 Agent 或代理核心的升级执行历史。'"
+    />
+    <DataTable v-else-if="display.ready" min-width="min-w-[860px]">
+      <template #header>
+        <th>任务</th>
+        <th>服务器</th>
+        <th>状态</th>
+        <th class="w-full">结果</th>
+        <th>更新时间</th>
+        <th class="text-right">操作</th>
+      </template>
+      <template #body>
+        <tr v-for="task in allTasks" :key="task.id">
+          <td class="whitespace-nowrap">
+            <p class="text-sm text-ios-label">{{ task.typeLabel }}</p>
+            <p class="mt-0.5 text-xs font-mono text-ios-tertiary">{{ task.versionLabel }}</p>
+          </td>
+          <td class="whitespace-nowrap">
+            <router-link :to="`/nodes/${task.nodeId}`" class="block max-w-[11rem] truncate font-medium text-ios-blue hover:underline" :title="task.nodeName">{{ task.nodeName }}</router-link>
+            <p class="mt-0.5 text-xs text-ios-tertiary">配置版本 #{{ task.revision || '—' }}</p>
+          </td>
+          <td class="whitespace-nowrap"><StatusBadge :status="task.statusTone" :label="task.statusLabel" /></td>
+          <td class="min-w-[11rem] text-xs leading-relaxed">
+            <p v-if="task.resultLabel" class="line-clamp-3 break-words text-ios-label" :title="task.resultLabel">{{ task.resultLabel }}</p>
+            <p v-if="task.installedVersion" class="text-ios-secondary">已装 <span class="font-mono">{{ task.installedVersion }}</span></p>
+            <p v-if="task.resultGuidance" class="text-ios-secondary">{{ task.resultGuidance }}</p>
+          </td>
+          <td class="whitespace-nowrap text-xs tabular-nums text-ios-tertiary" :title="formatTime(task.updatedAt)">
+            <p v-for="part in formatTime(task.updatedAt).split(' ')" :key="part">{{ part }}</p>
+          </td>
+          <td class="whitespace-nowrap text-right text-xs">
+            <div v-if="isOwner" class="inline-flex justify-end gap-3">
+              <button v-if="task.mode === 'system' && task.source === 'agent'" type="button" class="py-1 text-ios-blue hover:underline" title="查看执行阶段和完整输出" @click="openSystemDetail(task.id)">详情</button>
+              <button v-if="task.source === 'agent'" type="button" class="py-1 text-ios-blue hover:underline" title="查看每次尝试的结果" @click="openAttempts(task.id, task.mode)">尝试记录</button>
+              <button v-if="task.mode === 'system' && task.status === 'failed'" type="button" class="py-1 text-ios-blue hover:underline disabled:opacity-40" :disabled="!!busyId" @click="prepareRetry(task.id)">重试</button>
+              <button v-if="task.source === 'agent' && task.mode !== 'system' && ['running', 'failed_closed'].includes(task.status)" type="button" class="py-1 text-ios-blue hover:underline disabled:opacity-40" :disabled="!!busyId" @click="prepareRecovery(task.id)">恢复</button>
+              <button v-if="task.canClear" type="button" class="py-1 text-ios-secondary hover:text-ios-red disabled:opacity-40" :disabled="busyId === task.id" @click="requestClear(task.id)">{{ busyId === task.id ? '清理中…' : '清除' }}</button>
+            </div>
+          </td>
+        </tr>
+      </template>
+      <template #footer>
+        <Pagination :total="total" :current-page="currentPage" :page-size="pageSize" @update:page="currentPage = $event" />
+      </template>
+    </DataTable>
   </div>
 </template>
 
 <script setup lang="ts">
+import { instantLoad } from '../../../app/instantLoad';
 import { retainedQuery } from '../../../app/retainedQuery';
 import { request, type Page } from '../../../app/apiClient';
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import PageHeader from '../../../components/PageHeader.vue';
 import DataTable from '../../../components/DataTable.vue';
+import StatusBadge from '../../../components/StatusBadge.vue';
 import Pagination from '../../../components/Pagination.vue';
 import LoadingSkeleton from '../../../components/LoadingSkeleton.vue';
 import EmptyState from '../../../components/EmptyState.vue';
@@ -308,26 +150,24 @@ import { throttleTrailing } from '../../../app/nodeStatusEvents';
 import { agentUpdatesAPI, type AgentUpdateAttempt, type AgentUpdateTask, type AgentSystemUpdateResult } from '../agentUpdatesApi';
 import AgentSystemUpdateDetails from '../components/AgentSystemUpdateDetails.vue';
 import { coreUpdatesAPI } from '../coreUpdatesApi';
-import { updateResultLabel, updateResultGuidance } from '../updateResultText';
+import { updateOperationLabel, updatePhaseLabel, updateResultLabel, updateResultGuidance } from '../updateResultText';
 
 
 interface UnifiedTask {
   id: string;
   source: 'agent' | 'core';
-  component: string;
+  typeLabel: string;
+  versionLabel: string;
   nodeId: string;
   nodeName: string;
   revision: number;
-  targetVersion: string;
   status: string;
   statusLabel: string;
   statusTone: 'green' | 'yellow' | 'red' | 'gray' | 'blue';
-  resultCode?: string;
   resultLabel: string;
   resultGuidance: string;
   installedVersion?: string;
   updatedAt: string;
-  timestamp: number;
   canClear: boolean;
   mode?: 'system' | 'worker';
 }
@@ -344,9 +184,11 @@ interface TaskRecord {
 const records = ref<TaskRecord[]>([]);
 const total = ref(0);
 
-const filterType = ref<'all' | 'agent' | 'xray' | 'sing-box'>('all');
+const componentLabels: Record<string, string> = { xray: 'Xray', 'sing-box': 'sing-box', gost: 'GOST', nginx: 'Nginx' };
+const filterType = ref('all');
 const filterStatus = ref<'all' | 'running' | 'unconfirmed' | 'queued' | 'success' | 'rolled_back' | 'failed' | 'superseded'>('all');
 const searchKeyword = ref('');
+const filtering = computed(() => filterType.value !== 'all' || filterStatus.value !== 'all' || !!searchKeyword.value);
 
 const currentPage = ref(1);
 const pageSize = 20;
@@ -386,6 +228,9 @@ async function retryAgent() {
   finally { busyId.value = ''; }
 }
 function showSystemDetail(taskId: string, attemptId: string, phase?: string, result?: AgentSystemUpdateResult, dispatchError?: string) { detailTarget.value = { taskId, attemptId, phase, result, dispatchError }; }
+function openAttempt(a: (typeof attempts.value)[number]) {
+  if (attemptMode.value === 'system') showSystemDetail(attemptTaskId.value, a.commandId, a.phase, a.systemResult, a.dispatchError);
+}
 function openSystemDetail(id: string) {
   const task = records.value.find(t => t.id === id);
   if (task?.systemUpdate) showSystemDetail(id, task.systemUpdate.commandId, task.phase, task.systemResult, task.dispatchError);
@@ -437,29 +282,9 @@ function mapStatusMeta(status: string, source: 'agent' | 'core'): {
   }
 }
 
-function statusClass(tone: 'green' | 'yellow' | 'red' | 'gray' | 'blue'): string {
-  const map: Record<string, string> = {
-    green: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-    yellow: 'bg-amber-50 text-amber-800 border-amber-200',
-    red: 'bg-rose-50 text-rose-800 border-rose-200',
-    gray: 'bg-black/[0.04] text-[#48484A] border-black/[0.08]',
-    blue: 'bg-blue-50 text-[#0071E3] border-blue-200'
-  };
-  return map[tone] || map.gray;
-}
-
-function statusDotClass(tone: 'green' | 'yellow' | 'red' | 'gray' | 'blue'): string {
-  const map: Record<string, string> = {
-    green: 'bg-emerald-500',
-    yellow: 'bg-amber-500',
-    red: 'bg-rose-500',
-    gray: 'bg-[#6E6E73]',
-    blue: 'bg-[#0071E3]'
-  };
-  return map[tone] || map.gray;
-}
-
-const display = retainedQuery(() => { records.value = []; total.value = 0; });
+const display = retainedQuery(() => { records.value = []; total.value = 0; }, {
+  name: 'tasks', read: () => ({ rows: records.value, count: total.value }), show: saved => { records.value = saved.rows; total.value = saved.count; }
+});
 function beginQuery() { display.begin(currentPage.value, filterType.value, filterStatus.value, searchKeyword.value); }
 let refreshing = false, disposed = false;
 let refreshAgain = false;
@@ -494,17 +319,24 @@ async function loadAll(silent = false) {
   }
 }
 
-// 统一合并 Agent 与 Core 的升级任务
+function systemResultLabel(t: TaskRecord): string {
+  const failure = t.systemResult?.error || t.dispatchError;
+  if (failure || !t.phase) return failure || '';
+  return `${['failed', 'superseded'].includes(t.status) ? '停在' : '当前步骤'}：${updatePhaseLabel(t.phase)}`;
+}
 const allTasks = computed<UnifiedTask[]>(() => records.value.map(t => {
-  const meta = mapStatusMeta(t.status, t.source);
-  return { ...t, statusLabel: meta.label, statusTone: meta.tone,
-    resultCode: t.result?.code, resultLabel: t.mode === 'system' ? (t.systemResult?.error || t.dispatchError || t.phase || meta.label) : updateResultLabel(t.result?.code),
-    resultGuidance: t.status === 'superseded' ? '旧更新记录已保留，不再下发给重装后的 Agent；此状态不代表远端更新已取消。' : t.mode === 'system' ? [t.systemResult?.serviceError, t.systemResult?.logError, t.systemResult?.persistenceError].filter(Boolean).join('；') : updateResultGuidance(t.result?.code), installedVersion: t.mode === 'system' ? t.systemResult?.installedVersion.version : t.result?.installed_version,
-    timestamp: Date.parse(t.updatedAt), canClear: t.source === 'core' && !['cleared', 'superseded'].includes(t.status) };
+  const meta = mapStatusMeta(t.status, t.source), system = t.mode === 'system';
+  const installedVersion = system ? t.systemResult?.installedVersion.version : t.result?.installed_version;
+  const label = componentLabels[t.component] || t.component;
+  return { ...t, installedVersion, statusLabel: meta.label, statusTone: meta.tone,
+    typeLabel: t.source === 'agent' ? (system ? 'Agent 完整升级' : 'Agent 探针') : label,
+    // The panel prefixes core versions with the component, which the type already names.
+    versionLabel: t.source === 'core' && t.targetVersion.startsWith(t.component + ' ') ? t.targetVersion.slice(t.component.length + 1) : t.targetVersion,
+    // The status and the installed version already tell a success.
+    resultLabel: t.status === 'success' && installedVersion ? '' : system ? systemResultLabel(t) : updateResultLabel(t.result?.code),
+    resultGuidance: t.status === 'superseded' ? '旧更新记录已保留，不再下发给重装后的 Agent；此状态不代表远端更新已取消。' : system ? [t.systemResult?.serviceError, t.systemResult?.logError, t.systemResult?.persistenceError].filter(Boolean).join('；') : updateResultGuidance(t.result?.code),
+    canClear: t.source === 'core' && !['cleared', 'superseded'].includes(t.status) };
 }));
-const filteredTasks = allTasks;
-const totalPages = computed(() => Math.ceil(total.value / pageSize) || 1);
-const paginatedTasks = allTasks;
 let filterTimer: ReturnType<typeof setTimeout> | undefined;
 watch([filterType, filterStatus, searchKeyword], () => {
   generation++; beginQuery(); error.value = '';
@@ -530,7 +362,7 @@ async function clearCoreTask(id: string) {
 const reloadOnNodeStatus = throttleTrailing(() => { if (!document.hidden) void loadAll(true); }, 5000);
 function visibilityChanged() { if (!document.hidden) reloadOnNodeStatus(); }
 onMounted(() => {
-  void loadAll();
+  void instantLoad(loadAll);
   window.addEventListener('proxy-node-status', reloadOnNodeStatus);
   document.addEventListener('visibilitychange', visibilityChanged);
 });

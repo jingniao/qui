@@ -3,7 +3,6 @@
     v-if="!deletingService"
     :model-value="modelValue"
     :title="editingId ? `编辑规则集 · v${service?.version || 1}` : '创建自定义规则集'"
-    description="维护可复用的域名、后缀、关键字和 IP/CIDR，也可以添加外部规则来源。"
     :confirm-text="editingId ? '保存修改' : '创建规则集'"
     :loading="saving"
     @update:model-value="emit('update:modelValue', $event)"
@@ -19,8 +18,8 @@
           <p>客户端配置：{{ profile.name }}（{{ profile.active ? '活动' : '未启用' }}）</p>
           <p v-for="rule in profile.rules" :key="rule.id" class="pl-3">规则 {{ rule.id }}（{{ rule.enabled ? '启用' : '禁用' }}）</p>
         </div>
-        <p v-for="server in references.nodes" :key="server.id">核心出站名单：{{ server.name }}</p>
-        <p v-for="server in references.hostLists" :key="server.id">服务器出站名单：{{ server.name }}</p>
+        <p v-for="server in references.nodes" :key="server.id">代理流量名单：{{ server.name }}</p>
+        <p v-for="server in references.hostLists" :key="server.id">整台服务器名单：{{ server.name }}</p>
         <p v-for="inbound in references.inbounds" :key="inbound.id">节点出口名单：{{ inbound.nodeName }} · {{ inbound.name }}</p>
         <p v-if="referencesLoaded && !referencesError && !hasReferences">暂无已保存引用</p>
       </div>
@@ -121,13 +120,13 @@
           <div class="flex items-center justify-between gap-2">
             <span class="text-xs font-bold text-neutral-700">来源 #{{ idx + 1 }}</span>
             <div class="flex items-center gap-2">
-              <span v-if="source.format === 'native'" class="px-1.5 py-0.5 rounded text-xs font-bold bg-sky-50 text-sky-700">
+              <span v-if="source.format === 'native'" class="text-xs text-ios-secondary">
                 仅节点可用 · 由节点下载
               </span>
               <span v-else-if="source.nodeUsable === false" class="px-1.5 py-0.5 rounded text-xs font-bold bg-amber-50 text-amber-700">
                 仅客户端可用
               </span>
-              <span v-else-if="source.nodeUsable" class="px-1.5 py-0.5 rounded text-xs font-bold bg-emerald-50 text-emerald-700">
+              <span v-else-if="source.nodeUsable" class="text-xs text-ios-secondary">
                 节点可用
               </span>
               <button

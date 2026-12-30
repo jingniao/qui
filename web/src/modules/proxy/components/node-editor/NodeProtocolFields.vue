@@ -112,7 +112,7 @@
           <label class="block">证书
             <select v-model="f.certificateId" class="form-input-base mt-2"><option value="" disabled>请选择证书</option><option v-for="item in acmeCertificates" :key="item.id" :value="item.id">{{ item.domains.join('、') }}（{{ formatTime(item.notAfter) }} 到期）</option></select>
           </label>
-          <p class="text-xs">没有合适的证书？<router-link to="/system/settings?tab=base" class="text-ios-blue font-medium hover:underline">在「证书与 DNS」申请新证书</router-link></p>
+          <p class="text-xs">没有合适的证书？<router-link to="/proxy/nodes?settings=1" class="text-ios-blue font-medium hover:underline">到「节点列表 → 证书与预设」申请新证书</router-link></p>
           <p class="text-xs">证书由面板自动续期；续期后在「自动发布时段」内自动发布到节点，客户端无需改动。</p>
           <p v-if="acmeHint" role="alert" class="text-xs text-ios-orange">{{ acmeHint }}<router-link v-if="server" :to="`/nodes/${server.id}?tab=settings`" class="ml-2 text-ios-blue font-medium hover:underline">去设置连接地址</router-link></p>
         </template>

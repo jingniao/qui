@@ -691,3 +691,24 @@ legend + * {
   .defer-row { contain-intrinsic-block-size: auto 76px; }
   .defer-card:focus-within, .defer-row:focus-within { content-visibility: visible; }
 }
+
+/* A row or card whose only action is opening something: the whole of it is the target. */
+.row-link {
+  cursor: pointer;
+}
+.row-link:hover {
+  background-color: rgba(0, 0, 0, 0.025);
+}
+.row-link:focus-visible {
+  outline: 2px solid rgba(0, 113, 227, 0.4);
+  outline-offset: -2px;
+}
+
+/* The ordinary state of a status label: plain text. The pill is kept for states somebody has to act on. */
+.badge-plain {
+  padding-inline: 0 !important;
+  border-color: transparent !important;
+  background-color: transparent !important;
+  color: theme('colors.ios.secondary') !important;
+  font-weight: 400 !important;
+}

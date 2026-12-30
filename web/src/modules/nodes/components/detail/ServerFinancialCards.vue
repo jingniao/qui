@@ -1,80 +1,45 @@
 <template>
-  <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-    <!-- 节点价格 -->
-    <div class="panel-card p-3.5 sm:p-4 bg-white flex flex-col justify-between space-y-2 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-sm">
-      <div class="flex items-center justify-between text-xs text-ios-secondary font-medium">
-        <span>节点价格</span>
-        <svg class="w-3.5 h-3.5 text-ios-tertiary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <rect x="2" y="4" width="20" height="16" rx="2" stroke-width="1.5"></rect>
-          <line x1="2" y1="10" x2="22" y2="10" stroke-width="1.5"></line>
-        </svg>
+  <!-- The "费用" group of the basic information card. -->
+  <div class="min-w-0">
+    <h2 class="text-sm font-semibold text-ios-secondary mb-1">费用</h2>
+    <dl class="divide-y divide-black/[0.05] text-xs tabular-nums">
+      <div class="flex items-baseline justify-between gap-3 py-2">
+        <dt class="text-ios-secondary shrink-0">节点价格</dt>
+        <dd class="text-sm font-medium text-ios-label text-right">
+          <template v-if="priceInfo">{{ priceInfo.symbol }}{{ priceInfo.price }}<template v-if="priceInfo.cycle"> / {{ priceInfo.cycle }}</template></template>
+          <span v-else class="text-ios-tertiary font-normal">未设置</span>
+        </dd>
       </div>
-      <div class="text-xl sm:text-2xl font-bold font-mono tracking-normal text-ios-label tabular-nums">
-        <template v-if="priceInfo">
-          <span>{{ priceInfo.symbol }}{{ priceInfo.price }}</span>
-          <span v-if="priceInfo.cycle" class="text-xs text-ios-secondary font-normal font-sans ml-1">/ {{ priceInfo.cycle }}</span>
-        </template>
-        <span v-else class="text-ios-tertiary font-normal text-base">未设置</span>
+      <!-- A monthly price already is the monthly cost. -->
+      <div v-if="monthly && priceInfo?.cycle !== '月'" class="flex items-baseline justify-between gap-3 py-2">
+        <dt class="text-ios-secondary shrink-0">月均支出</dt>
+        <dd class="text-sm font-medium text-ios-label text-right">{{ monthly.symbol }}{{ monthly.value }} / 月</dd>
       </div>
-    </div>
-
-    <!-- 月均支出 -->
-    <div class="panel-card p-3.5 sm:p-4 bg-white flex flex-col justify-between space-y-2 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-sm">
-      <div class="flex items-center justify-between text-xs text-ios-secondary font-medium">
-        <span>月均支出</span>
-        <svg class="w-3.5 h-3.5 text-ios-tertiary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z"></path>
-        </svg>
+      <div class="flex items-baseline justify-between gap-3 py-2">
+        <dt class="text-ios-secondary shrink-0">剩余时间</dt>
+        <dd class="text-sm font-medium text-right" :class="remainingColor">
+          <span v-if="remaining.days === null" class="text-ios-tertiary font-normal">—</span>
+          <template v-else-if="remaining.days === 0">今日到期</template>
+          <template v-else>{{ remaining.days < 0 ? `已逾期 ${-remaining.days}` : remaining.days }} 天</template>
+        </dd>
       </div>
-      <div class="text-xl sm:text-2xl font-bold font-mono tracking-normal text-ios-label tabular-nums">
-        <template v-if="monthly">
-          <span>{{ monthly.symbol }}{{ monthly.value }} {{ monthly.currency }}</span>
-          <span class="text-xs text-ios-secondary font-normal font-sans ml-1">/ 月</span>
-        </template>
-        <span v-else class="text-ios-tertiary font-normal text-base">—</span>
+      <div v-if="remaining.days !== null" class="flex items-baseline justify-between gap-3 py-2">
+        <dt class="text-ios-secondary shrink-0">到期</dt>
+        <dd class="text-sm font-medium text-ios-label text-right">{{ meta.renewDate?.slice(0, 10) }}</dd>
       </div>
-    </div>
-
-    <!-- 剩余时间 -->
-    <div class="panel-card p-3.5 sm:p-4 bg-white flex flex-col justify-between space-y-2 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-sm">
-      <div class="flex items-center justify-between text-xs text-ios-secondary font-medium">
-        <span>剩余时间</span>
-        <svg class="w-3.5 h-3.5 text-ios-tertiary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <rect x="3" y="4" width="18" height="18" rx="2" stroke-width="1.5"></rect>
-          <line x1="16" y1="2" x2="16" y2="6" stroke-width="1.5"></line>
-          <line x1="8" y1="2" x2="8" y2="6" stroke-width="1.5"></line>
-          <line x1="3" y1="10" x2="21" y2="10" stroke-width="1.5"></line>
-        </svg>
+      <div class="flex items-baseline justify-between gap-3 py-2">
+        <dt class="text-ios-secondary shrink-0">剩余价值</dt>
+        <dd class="relative flex flex-wrap items-baseline justify-end gap-x-2 text-sm font-medium text-ios-label text-right">
+          <!-- In the row itself: the card keeps its height when the rates cannot be read. -->
+          <details v-if="residualError" role="alert" class="text-xs font-normal text-ios-red">
+            <summary class="cursor-pointer list-none underline decoration-dotted underline-offset-4">汇率读取失败</summary>
+            <p class="absolute right-0 bottom-full z-10 mb-1 w-60 rounded-xl border border-black/[0.06] bg-white p-3 text-left text-ios-secondary shadow-lg break-words">未换算成 {{ displayCurrency }}：{{ residualError }}</p>
+          </details>
+          <span v-if="residual" :title="residual.original">{{ residual.symbol }}{{ residual.value }}</span>
+          <span v-else class="text-ios-tertiary font-normal">—</span>
+        </dd>
       </div>
-      <div class="text-xl sm:text-2xl font-bold font-mono tracking-normal tabular-nums">
-        <template v-if="remaining.days !== null">
-          <span v-if="remaining.days > 0" class="text-emerald-500 font-bold">{{ remaining.days }}</span>
-          <span v-else-if="remaining.days === 0" class="text-amber-500 font-bold">今日到期</span>
-          <span v-else class="text-rose-500 font-bold">已逾期 {{ Math.abs(remaining.days) }}</span>
-          <span v-if="remaining.days !== 0" class="text-xs text-ios-secondary font-normal font-sans ml-1">天</span>
-        </template>
-        <span v-else class="text-ios-tertiary font-normal text-base">—</span>
-      </div>
-    </div>
-
-    <!-- 剩余价值 -->
-    <div class="panel-card p-3.5 sm:p-4 bg-white flex flex-col justify-between space-y-2 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-sm">
-      <div class="flex items-center justify-between text-xs text-ios-secondary font-medium">
-        <span>剩余价值</span>
-        <svg class="w-3.5 h-3.5 text-ios-tertiary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <circle cx="8" cy="8" r="6" stroke-width="1.5"></circle>
-          <path d="M18 12a6 6 0 0 1-6 6" stroke-width="1.5"></path>
-        </svg>
-      </div>
-      <div class="text-xl sm:text-2xl font-bold font-mono tracking-normal text-ios-label tabular-nums">
-        <template v-if="residual">
-          <span :title="residual.original">{{ residual.symbol }}{{ residual.value }}</span>
-          <span class="text-xs text-ios-secondary font-normal font-sans ml-1">{{ residual.currency }}</span>
-        </template>
-        <span v-else-if="residualError" class="block text-xs text-ios-red font-normal font-sans break-words" role="alert">{{ residualError }}</span>
-        <span v-else class="text-ios-tertiary font-normal text-base">—</span>
-      </div>
-    </div>
+    </dl>
   </div>
 </template>
 
@@ -107,8 +72,15 @@ const priceInfo = computed(() => {
 
 const monthly = computed(() => calculateMonthlyExpenditure(props.meta));
 const remaining = computed(() => calculateRemainingDays(props.meta.renewDate));
+// Coloured only once the renewal needs attention, like the server list.
+const remainingColor = computed(() => {
+  const days = remaining.value.days;
+  if (days === null || days > (props.meta.renewNoticeDays ?? 7)) return 'text-ios-label';
+  return days < 0 ? 'text-ios-red' : 'text-ios-orange';
+});
 // The remaining value is shown in the currency picked on the dashboard, with
-// the amount in the server's own currency on hover.
+// the amount in the server's own currency on hover. When it cannot be
+// converted, the own-currency amount is shown together with the reason.
 const rates = ref<ExchangeRates | null>(todaysExchangeRates());
 const ratesError = ref('');
 onMounted(async () => {
@@ -126,12 +98,13 @@ const converted = computed(() => {
   const target = displayCurrency.value;
   const show = (amount: number) => ({ symbol: CURRENCY_SYMBOLS[target] || target, value: amount.toFixed(2), currency: target, original: `按原币种：${original}` });
   if (own.currency === target) return { value: { ...show(Number(own.value)), original: '' }, error: '' };
-  if (ratesError.value) return { value: null, error: ratesError.value };
+  const unconverted = { symbol: own.symbol, value: own.value, currency: own.currency, original: '' };
+  if (ratesError.value) return { value: unconverted, error: ratesError.value };
   if (!rates.value) return { value: null, error: '' };
   try {
     return { value: show(convertAmount(Number(own.value), own.currency, target, rates.value)), error: '' };
   } catch (e) {
-    return { value: null, error: (e as Error).message };
+    return { value: unconverted, error: (e as Error).message };
   }
 });
 const residual = computed(() => converted.value.value);

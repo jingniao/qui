@@ -1,7 +1,6 @@
 import { formatBytes as formatByteSize } from '../../../app/bytes';
 import { authState } from '../../../app/auth';
-import type { NodeMetricPoint, NodeView } from '../api';
-import { hostMetrics } from '../metrics';
+import type { NodeMetricPoint } from '../api';
 export interface SystemMetricPoint {
   time: number;
   tcp: number | null;
@@ -58,14 +57,6 @@ export function formatXTick(timestamp: number, spanMs: number): string {
   return spanMs > 86400000 ? `${formatTimeMD(timestamp)} ${formatTimeHM(timestamp)}` : formatTimeHM(timestamp);
 }
 
-/** Compact chart range: "10/30 09:34 – 10:34" (second date omitted on the same day). */
-export function formatMetricRange(start: number, end: number): string {
-  const a = timeParts(start), b = timeParts(end);
-  const head = `${a.month}/${a.day} ${a.hour}:${a.minute}`;
-  const sameDay = a.year === b.year && a.month === b.month && a.day === b.day;
-  return sameDay ? `${head} – ${b.hour}:${b.minute}` : `${head} – ${b.month}/${b.day} ${b.hour}:${b.minute}`;
-}
-
 /** Single metric value with the same units the chart cards use for the live value. */
 export function formatMetricValue(key: MetricKey, value: number | null): string {
   if (value === null || !Number.isFinite(value)) return '—';
@@ -88,54 +79,33 @@ export function formatAxisTick(unit: AxisUnit, value: number): string {
   return String(Number(value.toFixed(2)));
 }
 
-/** "最低 18.2% · 最高 31.5%" for the visible series; "—" when nothing was measured. */
-export function metricRangeLabel(points: SystemMetricPoint[], key: MetricKey): string {
-  const values = points.map(point => point[key]).filter((value): value is number => value !== null && value !== undefined && Number.isFinite(value));
-  if (!values.length) return '最低 — · 最高 —';
-  return `最低 ${formatMetricValue(key, Math.min(...values))} · 最高 ${formatMetricValue(key, Math.max(...values))}`;
-}
-
 /**
  * Chart.js draws on a canvas and cannot use Tailwind classes, so chart colours
- * live here as hex copies of the semantic `colors.ios` values in
- * tailwind.config.js. This is the only place chart colours are defined.
+ * live here. This is the only place the node chart colours are defined.
  */
-export const CHART_COLORS = {
-  blue: '#0071E3', green: '#34C759', orange: '#FF9500', purple: '#AF52DE', red: '#FF3B30', teal: '#5AC8FA', indigo: '#5856D6',
-  tick: '#6E6E73', grid: 'rgba(0, 0, 0, 0.08)', tooltipBg: '#1D1D1F'
-} as const;
+export const CHART_COLORS = { tick: '#6E6E73', grid: 'rgba(0, 0, 0, 0.08)', tooltipBg: '#1D1D1F' } as const;
 
-export interface MetricSeries { key: MetricKey; label: string; color: 'blue' | 'green' | 'orange' | 'purple' | 'red' | 'teal' | 'indigo'; fill?: boolean; axis?: 'y' | 'y1'; optional?: boolean }
-export interface MetricCard {
-  id: string; title: string; series: MetricSeries[];
-  axes: { y: { unit: AxisUnit; max?: number }; y1?: { unit: AxisUnit } };
-  /** Key whose min/max summary is shown in the footer; omitted for multi-series cards. */
-  footerKey?: MetricKey;
-}
-export const metricCards: MetricCard[] = [
-  { id: 'cpu', title: 'CPU', footerKey: 'cpu', axes: { y: { unit: 'percent', max: 100 }, y1: { unit: 'load' } }, series: [
-    { key: 'cpu', label: 'CPU', color: 'blue', fill: true }, { key: 'load', label: '1 分钟负载', color: 'orange', axis: 'y1' }] },
-  { id: 'memory', title: '内存', footerKey: 'memoryBytes', axes: { y: { unit: 'bytes' } }, series: [
-    { key: 'memoryBytes', label: '已用', color: 'green', fill: true }, { key: 'swapBytes', label: '交换已用', color: 'orange', optional: true }] },
-  { id: 'disk', title: '磁盘', footerKey: 'diskBytes', axes: { y: { unit: 'bytes' } }, series: [
-    { key: 'diskBytes', label: '已用', color: 'purple', fill: true }] },
-  { id: 'network', title: '网络', axes: { y: { unit: 'rate' } }, series: [
-    { key: 'rxRate', label: '下载', color: 'blue' }, { key: 'txRate', label: '上传', color: 'green' }] },
-  { id: 'connections', title: '连接', axes: { y: { unit: 'count' } }, series: [
-    { key: 'tcp', label: 'TCP（全部状态）', color: 'blue' }, { key: 'udp', label: 'UDP 套接字', color: 'teal' },
-    { key: 'connections', label: '代理活跃会话', color: 'orange', optional: true }] },
-  { id: 'processes', title: '进程数', footerKey: 'processes', axes: { y: { unit: 'count' } }, series: [
-    { key: 'processes', label: '进程数', color: 'indigo', fill: true }] },
-  { id: 'retrans', title: 'TCP 重传率', footerKey: 'retransRate', axes: { y: { unit: 'retrans' } }, series: [
-    { key: 'retransRate', label: 'TCP 重传率', color: 'red' }] }
+/** Fixed line colours of the 概况 charts, in series order; the 4th and 5th are also dashed. */
+export const TREND_LINES: { color: string; dash?: number[] }[] = [
+  { color: '#2f6fe0' }, { color: '#e08a00' }, { color: '#0f9d74' }, { color: '#8e44c9', dash: [6, 3] }, { color: '#5b6270', dash: [2, 3] }
+];
+
+/** 概况 charts: one unit per chart, so none needs a second axis. The first two stay visible, the rest sit under 更多指标. */
+export interface TrendCard { id: string; title: string; unit: AxisUnit; max?: number; series: { key: MetricKey; label: string }[] }
+export const trendCards: TrendCard[] = [
+  { id: 'usage', title: 'CPU / 内存', unit: 'percent', max: 100, series: [{ key: 'cpu', label: 'CPU' }, { key: 'memory', label: '内存' }] },
+  { id: 'network', title: '网络速率', unit: 'rate', series: [{ key: 'rxRate', label: '下载' }, { key: 'txRate', label: '上传' }] }
+];
+export const moreTrendCards: TrendCard[] = [
+  { id: 'disk', title: '硬盘', unit: 'percent', max: 100, series: [{ key: 'disk', label: '硬盘' }] },
+  { id: 'load', title: '1 分钟负载', unit: 'load', series: [{ key: 'load', label: '负载' }] },
+  { id: 'tcp', title: 'TCP 连接', unit: 'count', series: [{ key: 'tcp', label: 'TCP' }] },
+  { id: 'udp', title: 'UDP 套接字', unit: 'count', series: [{ key: 'udp', label: 'UDP' }] },
+  { id: 'processes', title: '进程数', unit: 'count', series: [{ key: 'processes', label: '进程数' }] },
+  { id: 'retrans', title: 'TCP 重传率', unit: 'retrans', series: [{ key: 'retransRate', label: '重传率' }] }
 ];
 
 const isMeasured = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
-/** Series worth drawing: required ones always, optional ones only when measured in range. */
-export function visibleSeries(card: MetricCard, points: SystemMetricPoint[]): MetricSeries[] {
-  return card.series.filter(s => !s.optional || points.some(p => isMeasured(p[s.key])));
-}
-
 /**
  * Chart.js line data with "缺测处断线": a null y is emitted for unmeasured
  * points and between neighbours more than 1.5 x the sampling step apart.
@@ -155,23 +125,6 @@ export function seriesData(points: SystemMetricPoint[], key: MetricKey, interval
 }
 
 const measured = (value: unknown): number | null => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
-export function extractCurrentValues(node: NodeView, now = Date.now()): Omit<SystemMetricPoint, 'time'> {
-  const fresh = hostMetrics(node, now);
-  const hb = Object.keys(fresh).length ? node.heartbeat : undefined;
-  const rates = (direction: 'receive' | 'transmit') => {
-    const values = fresh.interfaces?.map(nic => measured(nic[direction === 'receive' ? 'receive_bytes_per_second' : 'transmit_bytes_per_second']));
-    return values?.length && values.every(v => v !== null) ? values.reduce<number>((sum, v) => sum + (v ?? 0), 0) : null;
-  };
-  return { cpu: measured(hb?.cpu_percent), memory: measured(hb?.memory_percent), disk: measured(hb?.disk_percent),
-    connections: hb?.active_connections_measured === true ? measured(hb.active_connections) : null,
-    rxRate: rates('receive'), txRate: rates('transmit'), tcp: decimal(hb?.tcpConnections), udp: decimal(hb?.udpSockets), processes: decimal(hb?.processCount), load: measured(hb?.load1), retransRate: null,
-    memoryBytes: decimal(hb?.memoryUsedBytes), swapBytes: decimal(hb?.swapUsedBytes), diskBytes: decimal(hb?.diskUsedBytes) };
-}
-// Legacy live-heartbeat adapter retained for consumers.
-// Only append a fresh, distinct heartbeat observed while this component is open.
-function decimal(value: unknown): number | null {
-  return typeof value === 'string' && /^\d+$/.test(value) ? measured(Number(value)) : null;
-}
 export function metricPoint(p: NodeMetricPoint): SystemMetricPoint {
   return {
     time: Date.parse(p.at),

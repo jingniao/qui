@@ -1,438 +1,199 @@
 <template>
   <p v-if="node.deletedAt" class="panel-card p-4 text-sm text-ios-secondary">服务器已删除，设置不可修改。</p>
-  <div v-else class="space-y-3.5 sm:space-y-4">
-    <!-- Balanced 2-Column Responsive Settings Grid (Matching Overview Layout) -->
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5 sm:gap-4 items-start">
-      <!-- Left Column: 基本信息, 订阅与访问控制, 程序与运维 -->
-      <div class="space-y-3.5 sm:space-y-4 min-w-0">
-        <!-- 1. 基本信息 Form Card -->
-        <form id="server-basic" class="panel-card p-3.5 sm:p-4 bg-white space-y-3" @submit.prevent="save('basic')">
-          <div class="flex items-center justify-between border-b border-black/[0.05] pb-2.5">
-            <div class="flex items-center gap-2">
-              <h2 class="text-ios-label text-base font-semibold leading-normal">基本信息</h2>
-              <span v-if="dirty.basic" class="px-1.5 py-0.5 rounded text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200/60">未保存更改</span>
-              <span v-else class="px-1.5 py-0.5 rounded text-xs font-medium bg-black/[0.03] text-neutral-400">已同步</span>
-            </div>
-            <button
-              type="submit"
-              class="ios-action-btn-primary text-xs px-3 py-1 flex items-center gap-1.5"
-              :disabled="!!saving"
-            >
-              <span v-if="saving === 'basic'" class="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
-              <span>保存基本信息</span>
-            </button>
-          </div>
+  <div v-else class="space-y-4">
+    <form id="server-settings" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3" @submit.prevent="saveAll">
+      <!-- 1. Identity and addresses -->
+      <div class="panel-card p-4 sm:p-5">
+        <h2 class="section-title">基本信息</h2>
+        <div class="fields">
+          <label>
+            <span class="field-label">服务器名称</span>
+            <input v-model.trim="form.name" required maxlength="40" class="form-input-base" :class="mark('basic', 'name')" />
+          </label>
+          <label>
+            <span class="field-label">地区</span>
+            <input v-model.trim="metaForm.region" class="form-input-base" :class="mark('basic', 'region')" placeholder="例如 🇯🇵 东京" />
+          </label>
+          <label>
+            <span class="field-label">备注</span>
+            <input v-model.trim="metaForm.remark" class="form-input-base" :class="mark('basic', 'remark')" placeholder="仅管理员可见" />
+          </label>
+          <label>
+            <span class="field-label">线路带宽（Mbps）</span>
+            <input v-model.number="metaForm.bandwidthMbps" type="number" min="1" max="100000" class="form-input-base" :class="mark('basic', 'bandwidthMbps')" placeholder="不限" />
+          </label>
+        </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-ios-secondary">
-            <label class="space-y-1">
-              <span class="font-medium text-neutral-600 text-xs">服务器名称 <span class="text-rose-500">*</span></span>
-              <input v-model.trim="form.name" required maxlength="40" class="form-input-base" />
+        <div class="section-next">
+          <h2 class="section-title">地址与端口</h2>
+          <div class="fields">
+            <label class="col-span-2">
+              <span class="field-label flex justify-between gap-2">
+                <span>公网 IP</span>
+                <span v-if="publicIpSource !== 'auto'" :class="publicIpSource === 'selected' ? 'text-ios-blue' : ''">{{ publicIpSourceText }}</span>
+              </span>
+              <select v-model="form.publicIpSelected" class="form-input-base truncate" :class="mark('basic', 'publicIpSelected')">
+                <option value="">自动探测（{{ node.publicIp || '未探测到' }}）</option>
+                <option v-for="cand in node.publicAddresses || []" :key="cand.address" :value="cand.address">{{ candidateLabel(cand) }}</option>
+                <option v-if="node.publicIpSelectionMissing && node.publicIpSelected" :value="node.publicIpSelected">{{ node.publicIpSelected }} · 原手动地址</option>
+              </select>
+              <span v-if="node.publicIpSelectionMissing" role="alert" class="field-note !text-amber-700">原手动地址不在探测结果中，请确认</span>
+              <span v-else class="field-note">中转和节点之间通信用</span>
             </label>
-            <div class="sm:col-span-2 space-y-2">
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div class="space-y-1.5">
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="font-medium text-neutral-600 text-xs">公网 IP（中转 / 节点间通信）</span>
-                    <span class="text-xs" :class="props.node.publicIpSource === 'selected' ? 'text-ios-blue' : 'text-ios-tertiary'">{{ publicIpSourceText }}</span>
-                  </div>
-                  <div class="space-y-1 rounded-xl bg-ios-bg p-2 text-xs">
-                    <label class="flex items-center gap-2 cursor-pointer">
-                      <input v-model="form.publicIpSelected" type="radio" value="" class="accent-ios-blue" />
-                      <span>自动探测 <span class="text-ios-tertiary">(当前: {{ props.node.publicIp || '未探测到' }})</span></span>
-                    </label>
-                    <label v-for="cand in (props.node.publicAddresses || [])" :key="cand.address" class="flex items-center gap-2 cursor-pointer font-mono">
-                      <input v-model="form.publicIpSelected" type="radio" :value="cand.address" class="accent-ios-blue" />
-                      <span>{{ candidateLabel(cand) }}</span>
-                    </label>
-                    <label v-if="props.node.publicIpSelectionMissing && props.node.publicIpSelected" class="flex items-center gap-2 cursor-pointer font-mono text-ios-orange">
-                      <input v-model="form.publicIpSelected" type="radio" :value="props.node.publicIpSelected" class="accent-ios-blue" />
-                      <span>{{ props.node.publicIpSelected }} · 原手动地址</span>
-                    </label>
-                  </div>
-                  <p v-if="props.node.publicIpSelectionMissing" role="alert" class="text-xs text-ios-orange">原手动地址不在探测结果中，请确认</p>
-                </div>
-                <label class="space-y-1">
-                  <span class="font-medium text-neutral-600 text-xs">客户端连接地址</span>
-                  <input v-model.trim="form.connectHost" class="form-input-base font-mono" placeholder="可填域名或 IP，留空使用公网 IP" />
-                </label>
-              </div>
-              <p class="text-xs text-ios-tertiary leading-relaxed">订阅与分享链接优先使用客户端连接地址；中转、隧道与画布仍使用公网 IP。</p>
-            </div>
-            <label class="space-y-1">
-              <span class="font-medium text-neutral-600 text-xs">地区 / 位置</span>
-              <input v-model.trim="metaForm.region" class="form-input-base" placeholder="例如：🇯🇵 东京" />
+            <label class="col-span-2">
+              <span class="field-label">客户端连接地址</span>
+              <input v-model.trim="form.connectHost" class="form-input-base" :class="mark('basic', 'connectHost')" placeholder="用公网 IP" />
+              <span class="field-note">订阅和分享链接用，可填域名</span>
             </label>
-            <label class="space-y-1">
-              <span class="font-medium text-neutral-600 text-xs">备注说明</span>
-              <input v-model.trim="metaForm.remark" class="form-input-base" placeholder="管理员自定备注" />
-            </label>
-            <label class="space-y-1 sm:col-span-2">
-              <span class="font-medium text-neutral-600 text-xs">线路带宽 (Mbps)</span>
-              <input v-model.number="metaForm.bandwidthMbps" type="number" min="1" max="100000" class="form-input-base font-mono" placeholder="留空不限制（1 - 100000）" />
-            </label>
-
-            <!-- 默认端口分配范围 -->
-            <div class="sm:col-span-2 pt-2 border-t border-black/[0.04] space-y-1.5">
-              <div class="flex flex-col gap-1 xl:flex-row xl:items-center xl:justify-between xl:gap-3">
-                <span class="font-medium text-neutral-700 text-xs flex items-center gap-1.5 whitespace-nowrap">
-                  <svg class="w-3.5 h-3.5 text-ios-blue" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
-                  </svg>
-                  <span>默认端口分配范围</span>
-                </span>
-                <span class="text-xs text-neutral-400 leading-relaxed">新入站随机端口使用此范围；未指定中转端口时由后端分配。留空表示未设置。</span>
-              </div>
-              <div class="grid grid-cols-2 gap-2.5">
-                <label class="space-y-1">
-                  <span class="text-neutral-500 text-xs">起始端口 (1 - 65535)</span>
-                  <input
-                    v-model.number="metaForm.portRangeStart"
-                    type="number"
-                    min="1"
-                    max="65535"
-                    class="form-input-base font-mono"
-                    placeholder="留空不设置"
-                  />
-                </label>
-                <label class="space-y-1">
-                  <span class="text-neutral-500 text-xs">结束端口 (1 - 65535)</span>
-                  <input
-                    v-model.number="metaForm.portRangeEnd"
-                    type="number"
-                    min="1"
-                    max="65535"
-                    class="form-input-base font-mono"
-                    placeholder="留空不设置"
-                  />
-                </label>
-              </div>
-              <p class="text-xs text-ios-tertiary">设置后，该服务器创建新节点、中转转发或加密隧道时，端口将自动从此区间内随机选取未被占用的端口。</p>
-            </div>
-
-            <!-- 整机流量 (T1)：独立保存按钮与脏标记，不作为基本信息提交的一部分 -->
-            <div class="sm:col-span-2 pt-2 border-t border-black/[0.04] space-y-1.5" @keydown.enter.prevent>
-              <div class="flex flex-col gap-1 xl:flex-row xl:items-center xl:justify-between xl:gap-3">
-                <span class="font-medium text-neutral-700 text-xs flex items-center gap-1.5 whitespace-nowrap">
-                  <svg class="w-3.5 h-3.5 text-ios-blue" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7h16M4 12h16M4 17h10" />
-                  </svg>
-                  <span>整机流量</span>
-                  <span v-if="machineDirty" class="px-1.5 py-0.5 rounded text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200/60">未保存更改</span>
-                  <span v-else class="px-1.5 py-0.5 rounded text-xs font-medium bg-black/[0.03] text-neutral-400">已同步</span>
-                </span>
-                <button
-                  v-if="isOwner"
-                  type="button"
-                  class="ios-action-btn-primary text-xs px-3 py-1 flex items-center gap-1.5"
-                  :disabled="!!saving"
-                  @click="saveMachineTraffic"
-                >
-                  <span v-if="saving === 'machine'" class="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
-                  <span>保存整机流量</span>
-                </button>
-              </div>
-              <div class="grid grid-cols-2 gap-2.5">
-                <label class="space-y-1">
-                  <span class="text-neutral-500 text-xs">统计方式</span>
-                  <select v-model="machineForm.method" class="form-input-base">
-                    <option v-for="item in MACHINE_TRAFFIC_METHODS" :key="item.value" :value="item.value">{{ item.label }}</option>
-                  </select>
-                </label>
-                <label class="space-y-1">
-                  <span class="text-neutral-500 text-xs">流量重置日 (1 - 31)</span>
-                  <input v-model.number="machineForm.resetDay" type="number" min="1" max="31" class="form-input-base font-mono" />
-                </label>
-                <label class="space-y-1">
-                  <span class="text-neutral-500 text-xs">统计网卡</span>
-                  <input
-                    v-model.trim="machineForm.interfaceName"
-                    list="machine-traffic-interfaces"
-                    class="form-input-base font-mono"
-                    :placeholder="`留空自动（${autoInterface}）`"
-                  />
-                  <datalist id="machine-traffic-interfaces">
-                    <option v-for="name in interfaceOptions" :key="name" :value="name"></option>
-                  </datalist>
-                </label>
-                <div class="space-y-1">
-                  <span class="text-neutral-500 text-xs block">额度（留空不限）</span>
-                  <div class="flex items-center gap-1.5">
-                    <input v-model.trim="machineForm.allowanceValue" inputmode="decimal" class="form-input-base font-mono" placeholder="不设置" />
-                    <select v-model="machineForm.allowanceUnit" class="form-input-base font-mono !w-20">
-                      <option v-for="unit in MACHINE_TRAFFIC_UNITS" :key="unit" :value="unit">{{ unit }}</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-              <p class="text-xs text-ios-tertiary">网卡解析：自动（{{ autoInterface }}）。切换网卡会按所选网卡重新计算本期；自动模式使用最近上报的默认路由网卡。</p>
-              <p class="text-xs text-ios-tertiary">短月份按最后一天重置，使用面板时区。额度仅用于展示，不限速、不停用服务。</p>
-              <p v-if="errors.machine" role="alert" class="text-xs text-ios-red font-medium">{{ errors.machine }}</p>
+            <div class="col-span-2" role="group" aria-label="默认端口范围">
+              <span class="field-label">默认端口范围</span>
+              <span class="flex items-center gap-2">
+                <input v-model.number="metaForm.portRangeStart" type="number" min="1" max="65535" aria-label="起始端口" class="form-input-base min-w-0" :class="mark('basic', 'portRangeStart')" placeholder="起始" />
+                <span class="text-ios-secondary">–</span>
+                <input v-model.number="metaForm.portRangeEnd" type="number" min="1" max="65535" aria-label="结束端口" class="form-input-base min-w-0" :class="mark('basic', 'portRangeEnd')" placeholder="结束" />
+              </span>
+              <span class="field-note">新入站和中转的随机端口从这里分配</span>
             </div>
           </div>
-
-          <p v-if="errors.basic" role="alert" class="text-xs text-ios-red font-medium">{{ errors.basic }}</p>
-        </form>
-
-        <!-- 3. 订阅与访问控制 Form Card -->
-        <form id="server-access" class="panel-card p-3.5 sm:p-4 bg-white space-y-3" @submit.prevent="save('access')">
-          <div class="flex items-center justify-between border-b border-black/[0.05] pb-2.5">
-            <div class="flex items-center gap-2">
-              <h2 class="text-ios-label text-base font-semibold leading-normal">订阅与维护</h2>
-              <span v-if="dirty.access" class="px-1.5 py-0.5 rounded text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200/60">未保存更改</span>
-              <span v-else class="px-1.5 py-0.5 rounded text-xs font-medium bg-black/[0.03] text-neutral-400">已同步</span>
-            </div>
-            <button
-              type="submit"
-              class="ios-action-btn-primary text-xs px-3 py-1 flex items-center gap-1.5"
-              :disabled="!!saving"
-            >
-              <span v-if="saving === 'access'" class="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
-              <span>保存订阅设置</span>
-            </button>
-          </div>
-
-          <div class="space-y-2">
-            <label class="flex items-start justify-between gap-3 p-2.5 rounded-xl bg-black/[0.02] border border-black/[0.04] cursor-pointer hover:bg-black/[0.03] transition-colors">
-              <div class="space-y-0.5">
-                <div class="text-xs font-semibold text-ios-label">启用服务器控制连接</div>
-                <p class="text-xs text-ios-secondary">停用后将拒绝该服务器 Agent 的心跳上报与配置下发指令</p>
-              </div>
-              <input v-model="form.enabled" type="checkbox" class="mt-1 h-4 w-4 rounded border-gray-300 text-ios-blue focus:ring-ios-blue" />
-            </label>
-            <label class="flex items-start justify-between gap-3 p-2.5 rounded-xl bg-black/[0.02] border border-black/[0.04] cursor-pointer hover:bg-black/[0.03] transition-colors">
-              <div class="space-y-0.5">
-                <div class="text-xs font-semibold text-ios-label">允许用户订阅</div>
-                <p class="text-xs text-ios-secondary">开启后该服务器绑定的节点将正常分发至前台用户订阅</p>
-              </div>
-              <input v-model="form.allowSubscription" type="checkbox" class="mt-1 h-4 w-4 rounded border-gray-300 text-ios-blue focus:ring-ios-blue" />
-            </label>
-            <label class="flex items-start justify-between gap-3 p-2.5 rounded-xl bg-black/[0.02] border border-black/[0.04] cursor-pointer hover:bg-black/[0.03] transition-colors">
-              <div class="space-y-0.5">
-                <div class="text-xs font-semibold text-ios-label">维护模式</div>
-                <p class="text-xs text-ios-secondary">处于维护状态时将临时从用户订阅中排除，不影响节点已有配置</p>
-              </div>
-              <input v-model="form.maintenance" type="checkbox" class="mt-1 h-4 w-4 rounded border-gray-300 text-ios-blue focus:ring-ios-blue" />
-            </label>
-          </div>
-
-          <p v-if="errors.access" role="alert" class="text-xs text-ios-red font-medium">{{ errors.access }}</p>
-        </form>
-
-        <!-- 5. 程序与运维管理 Section -->
-        <section id="server-programs" class="panel-card p-3.5 sm:p-4 bg-white space-y-3">
-          <div class="flex items-center justify-between border-b border-black/[0.05] pb-2.5">
-            <h2 class="text-ios-label text-base font-semibold leading-normal">程序与运维</h2>
-            <div class="flex items-center gap-2">
-              <router-link to="/nodes/versions" class="ios-action-btn-secondary text-xs px-2.5 py-1">版本管理</router-link>
-              <button v-if="isOwner && node.status === 'pending'" class="ios-action-btn-secondary text-xs px-2.5 py-1" @click="$emit('install')">安装命令</button>
-            </div>
-          </div>
-
-          <!-- Status Tile -->
-          <div class="bg-black/[0.02] border border-black/[0.04] rounded-xl p-2.5 text-xs text-ios-secondary flex items-center justify-between gap-2 flex-wrap">
-            <div class="flex items-center gap-2">
-              <span class="font-medium text-neutral-600">Agent:</span>
-              <span class="font-mono font-semibold text-neutral-800">{{ node.agentVersion || '—' }}</span>
-            </div>
-            <div class="flex items-center gap-2">
-              <span class="font-medium text-neutral-600">核心:</span>
-              <span class="font-semibold text-neutral-800">{{ coreSummaryLabel(node) }}</span>
-            </div>
-          </div>
-
-          <!-- 核心更新折叠面板 -->
-          <details @toggle="coreUpdatesOpened ||= ($event.target as HTMLDetailsElement).open" ref="coreDetails" class="rounded-xl border border-black/[0.05] p-2.5 bg-black/[0.01]">
-            <summary class="cursor-pointer text-xs font-medium text-ios-secondary hover:text-ios-blue transition-colors select-none">
-              核心更新选项
-            </summary>
-            <div class="pt-2">
-              <CoreUpdatesPanel v-if="coreUpdatesOpened" :nodes="[node]" :fixed-node-id="node.id" />
-            </div>
-          </details>
-
-          <!-- 重启面板 -->
-          <NodeRestartPanel :node="node" />
-        </section>
+        </div>
       </div>
 
-      <!-- Right Column: 续费设置, 出站网络自定义, 危险区域 -->
-      <div class="space-y-3.5 sm:space-y-4 min-w-0">
-        <!-- 2. 续费设置 Form Card -->
-        <form id="server-renewal" class="panel-card p-3.5 sm:p-4 bg-white space-y-3" @submit.prevent="save('renewal')">
-          <div class="flex items-center justify-between border-b border-black/[0.05] pb-2.5">
-            <div class="flex items-center gap-2">
-              <h2 class="text-ios-label text-base font-semibold leading-normal">续费</h2>
-              <span v-if="dirty.renewal" class="px-1.5 py-0.5 rounded text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200/60">未保存更改</span>
-              <span v-else class="px-1.5 py-0.5 rounded text-xs font-medium bg-black/[0.03] text-neutral-400">已同步</span>
-            </div>
-            <button
-              type="submit"
-              class="ios-action-btn-primary text-xs px-3 py-1 flex items-center gap-1.5"
-              :disabled="!!saving"
-            >
-              <span v-if="saving === 'renewal'" class="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
-              <span>保存续费设置</span>
-            </button>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-ios-secondary">
-            <label class="space-y-1">
-              <span class="font-medium text-neutral-600 text-xs">续费日期</span>
-              <input v-model="metaForm.renewDate" type="date" class="form-input-base font-mono" />
-            </label>
-            <label class="space-y-1">
-              <span class="font-medium text-neutral-600 text-xs">提前提醒天数</span>
-              <input v-model.number="metaForm.renewNoticeDays" type="number" min="0" max="60" class="form-input-base font-mono" />
-            </label>
-            <label class="space-y-1">
-              <span class="font-medium text-neutral-600 text-xs">币种</span>
-              <select v-model="metaForm.renewCurrency" class="form-input-base">
+      <!-- 2. Renewal and machine traffic -->
+      <div class="panel-card p-4 sm:p-5">
+        <h2 class="section-title">续费<span v-if="metaForm.renewDate" class="title-note">{{ calculateRemainingDays(metaForm.renewDate).label }}</span></h2>
+        <div class="fields">
+          <label>
+            <span class="field-label">到期日期</span>
+            <input v-model="metaForm.renewDate" type="date" class="form-input-base !pr-2" :class="mark('renewal', 'renewDate')" />
+          </label>
+          <label>
+            <span class="field-label">提前提醒（天）</span>
+            <input v-model.number="metaForm.renewNoticeDays" type="number" required min="0" max="60" class="form-input-base" :class="mark('renewal', 'renewNoticeDays')" />
+          </label>
+          <div class="col-span-2" role="group" aria-label="续费价格">
+            <span class="field-label">续费价格</span>
+            <span class="flex gap-2">
+              <input v-model="metaForm.renewPrice" type="number" min="0" step="any" aria-label="价格" class="form-input-base min-w-0 flex-1" :class="mark('renewal', 'renewPrice')" placeholder="0.00" />
+              <select v-model="metaForm.renewCurrency" aria-label="币种" class="form-input-base unit-select !w-[5.75rem]" :class="mark('renewal', 'renewCurrency')">
                 <option v-for="c in CURRENCY_LIST" :key="c.code" :value="c.code">{{ c.label }}</option>
               </select>
-            </label>
-            <div class="grid grid-cols-2 gap-1.5">
-              <label class="space-y-1">
-                <span class="font-medium text-neutral-600 text-xs">续费价格</span>
-                <input v-model="metaForm.renewPrice" type="number" min="0" step="any" class="form-input-base font-mono" placeholder="0.00" />
-              </label>
-              <label class="space-y-1">
-                <span class="font-medium text-neutral-600 text-xs">周期</span>
-                <select v-model="metaForm.renewCycle" class="form-input-base">
-                  <option v-for="cycle in CYCLE_LIST" :key="cycle">{{ cycle }}</option>
-                </select>
-              </label>
-            </div>
+              <select v-model="metaForm.renewCycle" aria-label="周期" class="form-input-base unit-select !w-[4.75rem]" :class="mark('renewal', 'renewCycle')">
+                <option v-for="cycle in CYCLE_LIST" :key="cycle">{{ cycle }}</option>
+              </select>
+            </span>
           </div>
-
-          <label v-if="canAutoRenew(metaForm.renewDate, metaForm.renewCycle)" class="flex items-center gap-2 cursor-pointer text-xs font-medium text-neutral-800">
-            <input v-model="metaForm.autoRenew" type="checkbox" class="rounded border-black/20 text-ios-blue" />
-            <span>自动续费（过了到期日按续费周期自动顺延）</span>
+          <label v-if="canAutoRenew(metaForm.renewDate, metaForm.renewCycle)" class="switch-row">
+            <span><span class="switch-name">自动续费</span><span class="field-note !mt-0">过了到期日自动顺延一个周期</span></span>
+            <AppSwitch v-model="metaForm.autoRenew" aria-label="自动续费" />
           </label>
+        </div>
 
-          <div v-if="metaForm.renewDate" class="bg-black/[0.02] border border-black/[0.04] rounded-lg p-2 text-xs flex items-center justify-between">
-            <span class="text-neutral-500 text-xs">到期状态：</span>
-            <span class="font-semibold text-neutral-800">{{ calculateRemainingDays(metaForm.renewDate).label }}</span>
-          </div>
-
-          <p v-if="errors.renewal" role="alert" class="text-xs text-ios-red font-medium">{{ errors.renewal }}</p>
-        </form>
-
-        <!-- 4. 出站网络自定义 Form Card -->
-        <form id="server-network" class="panel-card p-3.5 sm:p-4 bg-white space-y-3" @submit.prevent="save('network')">
-          <div class="flex items-center justify-between border-b border-black/[0.05] pb-2.5">
-            <div class="flex items-center gap-2">
-              <h2 class="text-ios-label text-base font-semibold leading-normal">出站网络</h2>
-              <span v-if="dirty.network" class="px-1.5 py-0.5 rounded text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200/60">未保存更改</span>
-              <span v-else class="px-1.5 py-0.5 rounded text-xs font-medium bg-black/[0.03] text-neutral-400">已同步</span>
+        <div class="section-next">
+          <h2 class="section-title">整机流量</h2>
+          <div class="fields">
+            <div class="col-span-2" role="group" aria-label="每月额度">
+              <span class="field-label">每月额度</span>
+              <span class="flex gap-2">
+                <input v-model.trim="machineForm.allowanceValue" inputmode="decimal" aria-label="额度" class="form-input-base min-w-0 flex-1" :class="mark('machine', 'allowanceValue')" placeholder="不限" />
+                <select v-model="machineForm.allowanceUnit" aria-label="单位" class="form-input-base unit-select !w-[4.75rem]" :class="mark('machine', 'allowanceUnit')">
+                  <option v-for="unit in MACHINE_TRAFFIC_UNITS" :key="unit" :value="unit">{{ unit }}</option>
+                </select>
+              </span>
+              <span class="field-note">只用于展示，不限速</span>
             </div>
-            <button
-              type="submit"
-              class="ios-action-btn-primary text-xs px-3 py-1 flex items-center gap-1.5"
-              :disabled="!!saving"
-            >
-              <span v-if="saving === 'network'" class="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
-              <span>保存出站网络</span>
-            </button>
-          </div>
-
-          <p class="text-xs text-ios-secondary leading-relaxed">
-            核心源 IP / 网卡仅影响代理核心流量；服务器强制出站作用于整机新建连接。保存后需发布配置生效，选择「系统默认」清除对应设置。
-          </p>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-ios-secondary">
-            <NetworkSelect v-for="field in networkFields" :key="node.id + ':' + field.key"
-              v-model="form[field.key]" :label="field.label" :options="networkOptions[field.key]" />
-          </div>
-
-          <fieldset v-if="form.outboundSourceIp" class="space-y-2 border-t border-black/[0.05] pt-2.5 text-xs text-ios-secondary">
-            <legend class="font-medium text-neutral-600 text-xs">核心出站源 IP 的使用方式（代理用户的直连流量）</legend>
-            <label v-for="option in EGRESS_MODE_OPTIONS" :key="'outbound-' + option.value" class="flex items-center gap-2 cursor-pointer text-neutral-800">
-              <input v-model="listForm.outboundSourceMode" type="radio" name="outbound-source-mode" :value="option.value" class="text-ios-blue" />
-              <span>{{ option.label }}</span>
+            <label class="col-span-2">
+              <span class="field-label">统计方式</span>
+              <select v-model="machineForm.method" class="form-input-base" :class="mark('machine', 'method')">
+                <option v-for="item in MACHINE_TRAFFIC_METHODS" :key="item.value" :value="item.value">{{ item.label }}</option>
+              </select>
             </label>
-            <template v-if="listForm.outboundSourceMode">
-              <textarea v-model="listForm.outboundListText" rows="4" class="form-input-base font-mono w-full" aria-label="核心出站名单" placeholder="每行一条：netflix.com、suffix:openai.com、keyword:google、8.8.8.8/32"></textarea>
-              <div v-if="serviceSetChoices.length" class="space-y-1">
-                <span class="font-medium text-neutral-600">引用规则集</span>
-                <div class="flex flex-wrap gap-x-3 gap-y-1 max-h-32 overflow-y-auto">
-                  <label v-for="set in serviceSetChoices" :key="set.id" class="flex items-center gap-1.5 cursor-pointer text-neutral-800">
-                    <input v-model="listForm.outboundServiceIds" type="checkbox" :value="set.id" class="rounded border-black/20 text-ios-blue" />
-                    <span>{{ set.name }}{{ set.enabled ? '' : '（已停用）' }}</span>
-                  </label>
-                </div>
-              </div>
-              <p v-if="serviceSetError" class="text-ios-red">{{ serviceSetError }}</p>
-              <p v-if="isPublicAddress(form.outboundSourceIp)" class="text-ios-orange">这个 IP 就是服务器默认使用的地址，名单外的流量也会用它</p>
-            </template>
-          </fieldset>
-
-          <fieldset v-if="form.hostSourceIpv4 || form.hostSourceIpv6" class="space-y-2 border-t border-black/[0.05] pt-2.5 text-xs text-ios-secondary">
-            <legend class="font-medium text-neutral-600 text-xs">服务器强制出站 IP 的使用方式（整台服务器的流量）</legend>
-            <label v-for="option in EGRESS_MODE_OPTIONS" :key="'host-' + option.value" class="flex items-center gap-2 cursor-pointer text-neutral-800">
-              <input v-model="listForm.hostSourceMode" type="radio" name="host-source-mode" :value="option.value" class="text-ios-blue" />
-              <span>{{ option.label }}</span>
+            <label>
+              <span class="field-label">每月重置日</span>
+              <input v-model.number="machineForm.resetDay" type="number" required min="1" max="31" class="form-input-base" :class="mark('machine', 'resetDay')" />
+              <span class="field-note">短月份按最后一天</span>
             </label>
-            <template v-if="listForm.hostSourceMode">
-              <textarea v-model="listForm.hostListText" rows="4" class="form-input-base font-mono w-full" aria-label="服务器出站名单" placeholder="每行一条：example.com、1.1.1.0/24"></textarea>
-              <div class="space-y-1">
-                <span class="font-medium text-neutral-600">引用规则集</span>
-                <div v-if="hostServiceSetChoices.length" class="flex max-h-32 flex-wrap gap-x-3 gap-y-1 overflow-y-auto">
-                  <label v-for="set in hostServiceSetChoices" :key="set.id" class="flex items-center gap-1.5 text-ios-label">
-                    <input v-model="listForm.hostServiceIds" type="checkbox" :value="set.id" />
-                    {{ set.name }}
-                  </label>
-                </div>
-                <p v-else-if="serviceSetsFetched">暂无可引用的规则集</p>
-                <p v-for="item in hostIgnoredEntries" :key="item.id" class="text-ios-orange">「{{ item.name }}」的 {{ item.ignored }}不生效，服务器名单只用规则集里的精确域名和 IP。要按后缀或关键词选出口，请用核心出站源 IP 的名单或节点出口名单。</p>
-                <p v-if="excludedHostSets.length">未列出：{{ excludedHostSets.map(set => set.name).join('、') }}（含外部来源，服务器名单不能引用）</p>
-                <p v-for="set in unavailableHostSets" :key="set.id" class="flex items-center gap-2">
-                  {{ set.name }}（不可用）
-                  <button type="button" class="ios-action-btn-secondary" @click="listForm.hostServiceIds = listForm.hostServiceIds.filter(id => id !== set.id)">移除引用</button>
-                </p>
-              </div>
-              <p v-if="serviceSetError" class="text-ios-red">{{ serviceSetError }}</p>
-              <p>{{ HOST_LIST_HINT }}</p>
-              <p v-if="isPublicAddress(form.hostSourceIpv4) || isPublicAddress(form.hostSourceIpv6)" class="text-ios-orange">这个 IP 就是服务器默认使用的地址，名单外的流量也会用它</p>
-            </template>
-          </fieldset>
-
-          <p v-if="errors.network" role="alert" class="text-xs text-ios-red font-medium">{{ errors.network }}</p>
-        </form>
-
-        <!-- 6. 危险区域 Section Card -->
-        <section id="server-danger" class="panel-card p-3.5 sm:p-4 bg-rose-50/20 border border-rose-200/80 space-y-3">
-          <div class="flex items-center justify-between border-b border-rose-200/50 pb-2.5">
-            <h2 class="text-rose-600 flex items-center gap-1.5 text-base font-semibold leading-normal">
-              <svg class="w-4 h-4 text-rose-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-              </svg>
-              <span>危险区域</span>
-            </h2>
+            <div class="min-w-0">
+              <NetworkSelect :key="'nic:' + resets" v-model="machineForm.interfaceName" label="统计网卡" :options="interfaceOptions.map(name => ({ value: name, label: name }))"
+                :default-label="autoInterface ? `自动（${autoInterface}）` : '自动'" :edited="changed('machine', 'interfaceName')" />
+              <span class="field-note">更换后重新计算本期</span>
+            </div>
           </div>
+          <p v-if="machineError" role="alert" class="mt-3 text-[13px] text-ios-red">读取整机流量设置失败：{{ machineError }} <button type="button" class="ml-1 text-ios-blue hover:underline" @click="loadMachineTraffic">重试</button></p>
+        </div>
+      </div>
 
-          <p class="text-xs text-ios-secondary leading-relaxed">
-            删除前请检查配置引用与发布状态；删除后吊销节点身份，历史流量和访问记录保留。吊销证书后该服务器不能再使用当前证书建立连接。
-          </p>
+      <!-- 3. Access and outbound network -->
+      <div class="panel-card p-4 sm:p-5 md:col-span-2 xl:col-span-1">
+        <h2 class="section-title">订阅与维护</h2>
+        <div class="grid gap-3">
+          <label class="switch-row">
+            <span class="switch-name">允许用户订阅</span>
+            <AppSwitch v-model="form.allowSubscription" aria-label="允许用户订阅" />
+          </label>
+          <label class="switch-row">
+            <span><span class="switch-name">维护模式</span><span class="field-note !mt-0">暂时从用户订阅中移除</span></span>
+            <AppSwitch v-model="form.maintenance" aria-label="维护模式" />
+          </label>
+          <label class="switch-row">
+            <span><span class="switch-name">控制连接</span><span class="field-note !mt-0">关闭后不收心跳，也不能下发配置</span></span>
+            <AppSwitch v-model="form.enabled" aria-label="控制连接" />
+          </label>
+        </div>
 
-          <div class="flex flex-wrap gap-2.5 pt-1">
-            <button type="button" class="ios-btn-danger px-3.5 py-1.5" @click="$emit('delete')">
-              删除服务器
-            </button>
-            <button type="button" class="ios-btn-danger px-3.5 py-1.5" @click="revokeOpen = true">
-              吊销证书
+        <div class="section-next">
+          <h2 class="section-title">出站网络<span class="title-note">保存后要发布配置才生效</span></h2>
+          <div class="-mx-2.5 -mb-2">
+            <button v-for="row in egressRows" :key="row.target" type="button" class="egress-row" @click="editEgress(row.target)">
+              <span class="w-[4.25rem] shrink-0 text-[13px] leading-5 text-ios-secondary">{{ row.name }}</span>
+              <span class="min-w-0 flex-1" :class="row.edited ? 'text-ios-blue' : 'text-ios-label'">
+                <span v-if="!row.ips.length" class="block text-[13px] leading-5" :class="{ 'text-ios-secondary': !row.edited }">系统默认</span>
+                <span v-for="ip in row.ips" :key="ip" class="block break-all text-[13px] font-medium leading-5">{{ ip }}</span>
+                <span v-if="row.usage" class="row-note">{{ row.usage }}</span>
+                <span v-if="row.nic" class="row-note">网卡 {{ row.nic }}</span>
+                <span v-if="row.unavailable" class="row-note !text-amber-700">有 {{ row.unavailable }} 个规则集不可用，点开移除</span>
+              </span>
+              <span class="shrink-0 text-ios-tertiary" aria-hidden="true">›</span>
             </button>
           </div>
+          <p v-if="serviceSetError" role="alert" class="mt-3 text-[13px] text-ios-red">{{ serviceSetError }}</p>
+        </div>
+      </div>
+    </form>
 
-          <p v-if="errors.revoke" role="alert" class="text-xs text-ios-red font-medium">{{ errors.revoke }}</p>
-        </section>
+    <!-- 4. Programs, certificate and deletion -->
+    <section class="panel-card flex flex-wrap items-baseline gap-x-4 gap-y-2 px-4 py-3.5 text-[13px] sm:px-5">
+      <span class="text-ios-secondary">Agent <b class="font-medium text-ios-label">{{ node.agentVersion || '—' }}</b></span>
+      <router-link to="/nodes/versions" class="text-ios-blue hover:underline">版本管理</router-link>
+      <button v-if="isOwner && node.status === 'pending'" type="button" class="text-ios-blue hover:underline" @click="$emit('install')">安装命令</button>
+      <span class="text-ios-secondary sm:ml-3">代理核心 <b class="font-medium text-ios-label">{{ coreSummaryLabel(node) }}</b></span>
+      <button type="button" class="text-ios-blue hover:underline" :aria-expanded="coreUpdatesOpen" @click="coreUpdatesOpen = !coreUpdatesOpen">{{ coreUpdatesOpen ? '收起核心更新' : '核心更新' }}</button>
+      <NodeRestartPanel :node="node" />
+      <span class="flex gap-4 sm:ml-auto">
+        <button type="button" class="text-ios-red hover:underline" :disabled="revoking" @click="revokeOpen = true">吊销证书</button>
+        <button type="button" class="text-ios-red hover:underline" @click="$emit('delete')">删除服务器</button>
+      </span>
+      <p v-if="revokeError" role="alert" class="w-full text-ios-red">{{ revokeError }}</p>
+    </section>
+    <EgressDialog v-model="egressOpen" :target="egressTarget" :value="egressValue" :options="networkOptions" :default-ip="node.publicIp" :sets="serviceSets" :sets-ready="serviceSetsFetched" :sets-error="serviceSetError" @apply="applyEgress" @reload="loadServiceSets" />
+    <CoreUpdatesPanel v-if="coreUpdatesOpen" :nodes="[node]" :fixed-node-id="node.id" />
+
+    <!-- 5. One save for every change on the page -->
+    <div v-if="hasUnsaved || saveError" class="sticky bottom-4 z-20 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-ios-blue/25 bg-white py-3 pl-5 pr-3 shadow-ios-lg">
+      <p v-if="hasUnsaved" class="text-sm font-medium text-ios-label">{{ changedLabels.length }} 项改动未保存</p>
+      <p v-if="saveError" role="alert" class="min-w-0 text-[13px] text-ios-red">{{ saveError }}</p>
+      <p v-else class="min-w-0 text-[13px] text-ios-secondary">{{ changedLabels.slice(0, 4).join('、') }}{{ changedLabels.length > 4 ? '等' : '' }}</p>
+      <div class="ml-auto flex items-center gap-4">
+        <button type="button" class="text-[13px] text-ios-blue hover:underline" :disabled="saving" @click="discardChanges">{{ hasUnsaved ? '放弃' : '关闭' }}</button>
+        <button v-if="hasUnsaved" type="submit" form="server-settings" class="ios-btn-primary" :disabled="saving || !isOwner">{{ saving ? '保存中…' : '保存' }}</button>
       </div>
     </div>
 
-    <!-- Confirm Dialog for Certificate Revocation -->
     <ConfirmDialog
       v-model="revokeOpen"
       title="吊销服务器证书"
       message="吊销后此服务器不能再使用当前证书建立控制连接，已有连接也会在下一次消息校验时关闭。"
+      confirm-text="吊销"
+      is-danger
       @confirm="revoke"
     />
   </div>
@@ -448,6 +209,8 @@ import { invalidateStatistics } from '../../../../app/useStatistics';
 import NodeRestartPanel from '../NodeRestartPanel.vue';
 import CoreUpdatesPanel from '../../../system/components/CoreUpdatesPanel.vue';
 import NetworkSelect from './NetworkSelect.vue';
+import EgressDialog from './EgressDialog.vue';
+import AppSwitch from '../../../../components/AppSwitch.vue';
 import ConfirmDialog from '../../../../components/ConfirmDialog.vue';
 import { isDirty } from './serverDetailModel';
 import { coreSummaryLabel } from '../../coreSummary';
@@ -456,13 +219,14 @@ import {
   MACHINE_TRAFFIC_METHODS, MACHINE_TRAFFIC_UNITS, formFromSettings, payloadFromForm, type MachineTrafficForm
 } from '../../machineTrafficModel';
 import { addressChanges, validConnectHost, candidateLabel, type NodeAddress } from '../../nodeAddress';
-import { EGRESS_MODE_OPTIONS, HOST_LIST_HINT, emptyEgressList, formatEgressListText, hostListEligible, hostListIgnoredEntries, parseEgressListText } from '../../egressListModel';
+import { formatEgressListText, hostListEligible } from '../../egressListModel';
+import { EGRESS_TARGETS, egressModeOf, interfacePattern, networkBody, type EgressTarget, type NetworkSnapshot } from '../../egressSettings';
 import type { EgressMode } from '../../api';
+import { ipv4, ipv6 } from '../../networkValidation';
 import { policyAPI, type ServiceSet } from '../../../routing/api';
 import { allPages } from '../../../../app/pagination';
 
-const coreDetails = ref<HTMLDetailsElement>();
-const coreUpdatesOpened = ref(false);
+const coreUpdatesOpen = ref(false);
 
 const props = defineProps<{ node: NodeView; meta: NodeMeta }>();
 const emit = defineEmits<{ changed: []; install: []; delete: [] }>();
@@ -482,9 +246,16 @@ const metaForm = reactive({
   bandwidthMbps: undefined as number | undefined
 });
 
-const saving = ref('');
+const saving = ref(false);
+const saveError = ref('');
+const machineError = ref('');
 const revokeOpen = ref(false);
-const errors = reactive<Record<string, string>>({});
+const revoking = ref(false);
+const revokeError = ref('');
+// Selects remount after a discard, so an open manual input closes with it.
+const resets = ref(0);
+// A cleared number input holds '', which means the same as an absent value.
+const optional = (value: unknown) => value === '' || value === null ? undefined : value as number | undefined;
 
 // The public address is the Agent's detection unless the Owner typed one, so
 // the hint names which of the two the stored value is (§11.1).
@@ -496,8 +267,8 @@ const publicIpSourceText = computed(() => {
   return '未探测到';
 });
 
-// 整机流量 (T1): the settings are saved on their own, so they carry their own
-// form copy, baseline and dirty flag instead of the basic-information snapshot.
+// 整机流量 (T1): the settings have their own endpoint, so they carry their own
+// form copy, baseline and dirty flag instead of a group in the snapshots.
 const machineForm = reactive<MachineTrafficForm>(formFromSettings(null));
 const machineBaseline = ref<MachineTrafficForm>(formFromSettings(null));
 let machineGeneration = 0;
@@ -510,14 +281,14 @@ const machineSnapshot = computed<MachineTrafficForm>(() => ({
   resetDay: machineForm.resetDay
 }));
 const machineDirty = computed(() => isDirty(machineSnapshot.value, machineBaseline.value));
-const autoInterface = computed(() => props.node.heartbeat?.defaultRouteInterface || '—');
+const autoInterface = computed(() => props.node.heartbeat?.defaultRouteInterface || '');
 const interfaceOptions = computed(() => {
   const names = (props.node.heartbeat as unknown as HostMetrics)?.interfaces?.map(nic => nic.name) || [];
   return [...new Set(names)].sort();
 });
 
 // The list settings are edited as text (one entry per line) and rule set IDs;
-// they are converted to the API shape only when the network group is saved.
+// they are converted to the API shape only when they are saved.
 const listForm = reactive({
   outboundSourceMode: '' as EgressMode,
   outboundListText: '',
@@ -541,19 +312,9 @@ function loadListForm(node: NodeView) {
 const serviceSets = ref<ServiceSet[]>([]);
 const serviceSetError = ref('');
 let serviceSetsLoaded = false;
-// Enabled rule sets can be chosen; a disabled one stays listed only while it is
-// selected, so the Owner can see and remove it.
-const serviceSetChoices = computed(() => serviceSets.value.filter(set => set.enabled || listForm.outboundServiceIds.includes(set.id)));
-const hostServiceSetChoices = computed(() => serviceSets.value.filter(hostListEligible));
-const unavailableHostSets = computed(() => serviceSets.value.filter(set => listForm.hostServiceIds.includes(set.id) && !hostListEligible(set)));
-const excludedHostSets = computed(() => serviceSets.value.filter(set => set.enabled && !hostListEligible(set) && !listForm.hostServiceIds.includes(set.id)));
-const hostIgnoredEntries = computed(() => hostServiceSetChoices.value
-  .filter(set => listForm.hostServiceIds.includes(set.id))
-  .map(set => ({ id: set.id, name: set.name, ignored: hostListIgnoredEntries(set) }))
-  .filter(item => item.ignored));
 const serviceSetsFetched = ref(false);
-watch(() => listForm.outboundSourceMode || listForm.hostSourceMode, async mode => {
-  if (!mode || serviceSetsLoaded) return;
+async function loadServiceSets() {
+  if (serviceSetsLoaded) return;
   serviceSetsLoaded = true;
   serviceSetError.value = '';
   try {
@@ -563,13 +324,9 @@ watch(() => listForm.outboundSourceMode || listForm.hostSourceMode, async mode =
     serviceSetsLoaded = false;
     serviceSetError.value = `读取规则集失败：${(e as Error).message}`;
   }
-});
-
-function isPublicAddress(address?: string) {
-  return !!address && address === props.node.publicIp;
 }
+watch(() => listForm.outboundSourceMode || listForm.hostSourceMode, mode => { if (mode) void loadServiceSets(); });
 
-const interfacePattern = /^[A-Za-z0-9_.:-]{1,15}$/;
 const networkOptions = computed(() => {
   const names = new Set(interfaceOptions.value);
   const route = props.node.heartbeat?.defaultRouteInterface;
@@ -577,7 +334,7 @@ const networkOptions = computed(() => {
   const addresses = (props.node.publicAddresses || []).map(({ address, source }) => {
     const nic = source.startsWith('interface:') ? source.slice('interface:'.length) : '';
     if (nic) names.add(nic);
-    return { value: address, label: address + (nic ? ' · ' + nic : ' · 连接对端') };
+    return { value: address, label: address + ' · ' + (address === props.node.publicIp ? '默认出口' : nic || '连接对端') };
   });
   const v4 = addresses.filter(item => ipv4(item.value));
   const v6 = addresses.filter(item => ipv6(item.value));
@@ -589,13 +346,6 @@ const networkOptions = computed(() => {
     hostSourceIpv6: v6
   };
 });
-
-const networkFields = [
-  { key: 'outboundSourceIp', label: '核心出站源 IP' },
-  { key: 'outboundInterface', label: '核心出站网卡' },
-  { key: 'hostSourceIpv4', label: '服务器强制出站 IPv4' },
-  { key: 'hostSourceIpv6', label: '服务器强制出站 IPv6' }
-] as const;
 
 watch(() => props.node.id, () => {
   Object.assign(form, props.node);
@@ -643,6 +393,16 @@ watch(() => props.meta, (meta) => {
   }
 });
 
+const egressValue = computed<NetworkSnapshot>(() => ({
+  outboundSourceIp: form.outboundSourceIp || '',
+  outboundInterface: form.outboundInterface || '',
+  hostSourceIpv4: form.hostSourceIpv4 || '',
+  hostSourceIpv6: form.hostSourceIpv6 || '',
+  ...listForm
+}));
+const outboundMode = computed(() => egressModeOf(egressValue.value, 'core'));
+const hostMode = computed(() => egressModeOf(egressValue.value, 'host'));
+
 const snapshots = computed(() => ({
   basic: {
     name: form.name,
@@ -650,33 +410,98 @@ const snapshots = computed(() => ({
     connectHost: form.connectHost ?? '',
     region: metaForm.region,
     remark: metaForm.remark,
-    portRangeStart: metaForm.portRangeStart,
-    portRangeEnd: metaForm.portRangeEnd,
-    bandwidthMbps: metaForm.bandwidthMbps
+    portRangeStart: optional(metaForm.portRangeStart),
+    portRangeEnd: optional(metaForm.portRangeEnd),
+    bandwidthMbps: optional(metaForm.bandwidthMbps)
   },
   renewal: {
     renewDate: metaForm.renewDate,
     renewCurrency: metaForm.renewCurrency,
-    renewPrice: metaForm.renewPrice,
+    // A number input hands back a number; the saved price is text.
+    renewPrice: String(metaForm.renewPrice ?? ''),
     renewCycle: metaForm.renewCycle,
-    renewNoticeDays: metaForm.renewNoticeDays,
+    renewNoticeDays: optional(metaForm.renewNoticeDays),
     autoRenew: metaForm.autoRenew
   },
   access: { enabled: form.enabled, allowSubscription: form.allowSubscription, maintenance: form.maintenance },
+  // A list only counts while its IP and mode are set; what is hidden is not a change.
   network: {
-    ...Object.fromEntries(networkFields.map(field => [field.key, form[field.key]])),
-    outboundSourceMode: listForm.outboundSourceMode,
-    outboundListText: listForm.outboundListText,
-    outboundServiceIds: [...listForm.outboundServiceIds].sort(),
-    hostSourceMode: listForm.hostSourceMode,
-    hostListText: listForm.hostListText,
-    hostServiceIds: [...listForm.hostServiceIds].sort()
+    outboundSourceIp: form.outboundSourceIp || '',
+    outboundInterface: form.outboundInterface || '',
+    hostSourceIpv4: form.hostSourceIpv4 || '',
+    hostSourceIpv6: form.hostSourceIpv6 || '',
+    outboundSourceMode: outboundMode.value,
+    outboundListText: outboundMode.value ? listForm.outboundListText : '',
+    outboundServiceIds: outboundMode.value ? [...listForm.outboundServiceIds].sort() : [],
+    hostSourceMode: hostMode.value,
+    hostListText: hostMode.value ? listForm.hostListText : '',
+    hostServiceIds: hostMode.value ? [...listForm.hostServiceIds].sort() : []
   }
 }));
 
 const baseline = reactive<Record<string, unknown>>(JSON.parse(JSON.stringify(snapshots.value)));
 const dirty = computed(() => Object.fromEntries(Object.entries(snapshots.value).map(([key, value]) => [key, isDirty(value, baseline[key])])));
 const hasUnsaved = computed(() => machineDirty.value || Object.values(dirty.value).some(Boolean));
+
+type FieldGroup = 'basic' | 'renewal' | 'access' | 'network' | 'machine';
+function changed(group: FieldGroup, key: string) {
+  const current = (group === 'machine' ? machineSnapshot.value : snapshots.value[group]) as unknown as Record<string, unknown>;
+  const saved = (group === 'machine' ? machineBaseline.value : baseline[group]) as unknown as Record<string, unknown>;
+  return isDirty(current[key], saved[key]);
+}
+const mark = (group: FieldGroup, key: string) => ({ 'field-edited': changed(group, key) });
+const CHANGE_LABELS: [string, FieldGroup, string[]][] = [
+  ['服务器名称', 'basic', ['name']], ['地区', 'basic', ['region']], ['备注', 'basic', ['remark']], ['线路带宽', 'basic', ['bandwidthMbps']],
+  ['公网 IP', 'basic', ['publicIpSelected']], ['客户端连接地址', 'basic', ['connectHost']], ['默认端口范围', 'basic', ['portRangeStart', 'portRangeEnd']],
+  ['到期日期', 'renewal', ['renewDate']], ['提前提醒', 'renewal', ['renewNoticeDays']], ['续费价格', 'renewal', ['renewCurrency', 'renewPrice', 'renewCycle']], ['自动续费', 'renewal', ['autoRenew']],
+  ['每月额度', 'machine', ['allowanceValue', 'allowanceUnit']], ['统计方式', 'machine', ['method']], ['每月重置日', 'machine', ['resetDay']], ['统计网卡', 'machine', ['interfaceName']],
+  ['允许用户订阅', 'access', ['allowSubscription']], ['维护模式', 'access', ['maintenance']], ['控制连接', 'access', ['enabled']],
+  ['代理流量出口 IP', 'network', ['outboundSourceIp']], ['代理流量网卡', 'network', ['outboundInterface']], ['代理流量出口用法', 'network', ['outboundSourceMode']], ['代理流量名单', 'network', ['outboundListText', 'outboundServiceIds']],
+  ['整台服务器出口 IPv4', 'network', ['hostSourceIpv4']], ['整台服务器出口 IPv6', 'network', ['hostSourceIpv6']], ['整台服务器出口用法', 'network', ['hostSourceMode']], ['整台服务器名单', 'network', ['hostListText', 'hostServiceIds']]
+];
+const changedLabels = computed(() => CHANGE_LABELS.filter(([, group, keys]) => keys.some(key => changed(group, key))).map(([label]) => label));
+
+// 出站网络 shows one line per half and edits it in a dialog.
+const egressOpen = ref(false);
+const egressTarget = ref<EgressTarget>('core');
+const egressRows = computed(() => (['core', 'host'] as const).map(target => {
+  const { name, ips, mode: modeKey, text, ids } = EGRESS_TARGETS[target];
+  const value = egressValue.value, mode = egressModeOf(value, target);
+  const chosen = value[ids].map(id => serviceSets.value.find(set => set.id === id));
+  const names = [...chosen.map(set => set?.name || '已删除的规则集'), ...value[text].split('\n').map(line => line.trim()).filter(Boolean)];
+  const listNames = value[ids].length && !serviceSetsFetched.value ? '名单里的' : names.slice(0, 3).join('、') + (names.length > 3 ? ` 等 ${names.length} 条` : '');
+  const keys = [...ips.map(ip => ip.key), modeKey, text, ids, ...(target === 'core' ? ['outboundInterface'] : [])];
+  return {
+    target, name,
+    ips: ips.map(ip => value[ip.key]).filter(Boolean),
+    usage: !ips.some(ip => value[ip.key]) ? '' : !mode ? '全部流量' : `${mode === 'only_listed' ? '只有' : '除了'} ${listNames}`,
+    nic: target === 'core' ? value.outboundInterface : '',
+    unavailable: mode && serviceSetsFetched.value ? chosen.filter(set => !set || target === 'host' && !hostListEligible(set)).length : 0,
+    edited: keys.some(key => changed('network', key))
+  };
+}));
+function editEgress(target: EgressTarget) {
+  egressTarget.value = target;
+  egressOpen.value = true;
+  void loadServiceSets();
+}
+function applyEgress(value: NetworkSnapshot) {
+  for (const [key, item] of Object.entries(value)) Object.assign(key in listForm ? listForm : form, { [key]: item });
+}
+
+function discardChanges() {
+  saveError.value = '';
+  const saved = JSON.parse(JSON.stringify(baseline)) as Record<string, Record<string, unknown>>;
+  // Keys missing from the baseline were saved without a value.
+  for (const group of ['basic', 'renewal', 'access', 'network'] as const) {
+    for (const key of Object.keys(snapshots.value[group])) {
+      const target = key in listForm ? listForm : key in metaForm ? metaForm : form;
+      Object.assign(target, { [key]: saved[group][key] });
+    }
+  }
+  Object.assign(machineForm, machineBaseline.value);
+  resets.value++;
+}
 
 // The addresses the form was loaded (or last saved) with. Only a field the Owner
 // moved away from these is submitted, because a non-empty public IP is stored as
@@ -688,50 +513,6 @@ const loadedAddresses = computed<NodeAddress>(() => {
 
 defineExpose({ hasUnsaved });
 
-import { ipv4, ipv6 } from '../../networkValidation';
-
-function validateNetwork() {
-  if (form.outboundSourceIp && !ipv4(form.outboundSourceIp) && !ipv6(form.outboundSourceIp)) {
-    throw new Error('核心出站源 IP 需要有效 IPv4 或 IPv6 地址');
-  }
-  if (form.outboundInterface && !interfacePattern.test(form.outboundInterface)) {
-    throw new Error('网卡名需为 1～15 个字母、数字或 _ . : -');
-  }
-  if (form.hostSourceIpv4 && !ipv4(form.hostSourceIpv4)) {
-    throw new Error('服务器强制出站 IPv4 格式无效');
-  }
-  if (form.hostSourceIpv6 && !ipv6(form.hostSourceIpv6)) {
-    throw new Error('服务器强制出站 IPv6 格式无效');
-  }
-}
-
-interface NetworkSnapshot {
-  outboundSourceIp: string; outboundInterface: string; hostSourceIpv4: string; hostSourceIpv6: string;
-  outboundSourceMode: EgressMode; outboundListText: string; outboundServiceIds: string[];
-  hostSourceMode: EgressMode; hostListText: string; hostServiceIds: string[];
-}
-
-// A list mode only exists while its IP does: clearing the IP sends the
-// all-traffic mode with an empty list, which the panel requires.
-function networkBody(submitted: NetworkSnapshot) {
-  const outboundMode = submitted.outboundSourceIp ? submitted.outboundSourceMode : '';
-  const hostMode = submitted.hostSourceIpv4 || submitted.hostSourceIpv6 ? submitted.hostSourceMode : '';
-  const outboundList = outboundMode ? parseEgressListText(submitted.outboundListText, false, submitted.outboundServiceIds) : emptyEgressList();
-  const hostList = hostMode ? parseEgressListText(submitted.hostListText, true, submitted.hostServiceIds) : emptyEgressList();
-  const outboundEntries = outboundList.domains.length + outboundList.suffixes.length + outboundList.keywords.length + outboundList.cidrs.length + outboundList.serviceIds.length;
-  if (outboundMode && !outboundEntries) throw new Error('核心出站名单至少填写一条或选择一个规则集');
-  if (hostMode && !hostList.domains.length && !hostList.cidrs.length && !hostList.serviceIds.length) throw new Error('服务器出站名单至少填写一条或选择一个规则集');
-  return {
-    outboundSourceIp: submitted.outboundSourceIp,
-    outboundInterface: submitted.outboundInterface,
-    hostSourceIpv4: submitted.hostSourceIpv4,
-    hostSourceIpv6: submitted.hostSourceIpv6,
-    outboundSourceMode: outboundMode,
-    outboundSourceList: outboundList,
-    hostSourceMode: hostMode,
-    hostSourceList: hostList
-  };
-}
 
 // Everything the update endpoint requires plus the outbound network, read from
 // the server's current row so a partial save cannot reset another group. The two
@@ -750,90 +531,85 @@ function settingsBody(latest: NodeView, name: string): NodeSettingsInput {
   };
 }
 
-// Clearing the address drops the manual mark, so the next heartbeat fills the
-// detected address again (§11.1).
-
-
-async function save(group: 'basic' | 'renewal' | 'access' | 'network') {
-  if (saving.value || !isOwner.value) return;
-  saving.value = group;
-  errors[group] = '';
-  try {
-    if (group === 'network') validateNetwork();
-    if (group === 'basic') {
-
-      if (!validConnectHost(form.connectHost ?? '')) {
-        throw new Error('客户端连接地址需为域名或 IP，不能包含协议、端口或方括号');
-      }
-      const hasStart = metaForm.portRangeStart !== undefined && metaForm.portRangeStart !== null && (metaForm.portRangeStart as any) !== '';
-      const hasEnd = metaForm.portRangeEnd !== undefined && metaForm.portRangeEnd !== null && (metaForm.portRangeEnd as any) !== '';
-      if (hasStart && hasEnd) {
-        const s = Number(metaForm.portRangeStart);
-        const e = Number(metaForm.portRangeEnd);
-        if (!Number.isInteger(s) || !Number.isInteger(e) || s < 1 || s > 65535 || e < 1 || e > 65535) {
-          throw new Error('端口范围必须在 1 到 65535 之间');
-        }
-        if (s > e) {
-          throw new Error('起始端口不能大于结束端口');
-        }
-      } else if (hasStart || hasEnd) {
-        throw new Error('请同时指定起始端口和结束端口，或全部留空清除范围');
-      }
-
-      if (metaForm.bandwidthMbps !== undefined && metaForm.bandwidthMbps !== null && (metaForm.bandwidthMbps as any) !== '') {
-        const bw = Number(metaForm.bandwidthMbps);
-        if (!Number.isInteger(bw) || bw < 1 || bw > 100000) {
-          throw new Error('线路带宽需为 1 到 100000 之间的整数（Mbps），或留空');
-        }
-      }
-    }
-
-    const submitted = JSON.parse(JSON.stringify(snapshots.value[group]));
-    const latest = await nodeAPI.get(props.node.id);
-    if (group !== 'renewal') {
-      await nodeAPI.save(group === 'basic'
-        ? { ...settingsBody(latest, submitted.name), ...addressChanges(loadedAddresses.value, submitted) }
-        : { ...settingsBody(latest, latest.name), ...(group === 'network' ? networkBody(submitted) : submitted) });
-    }
-    if (group === 'basic' || group === 'renewal') {
-      const latestMeta = await loadNodeMeta(props.node.id);
-      const metaChange = group === 'basic' ? {
-        region: submitted.region,
-        remark: submitted.remark,
-        portRangeStart: submitted.portRangeStart ? Number(submitted.portRangeStart) : undefined,
-        portRangeEnd: submitted.portRangeEnd ? Number(submitted.portRangeEnd) : undefined,
-        bandwidthMbps: submitted.bandwidthMbps ? Number(submitted.bandwidthMbps) : null
-      } : submitted;
-      await saveNodeMeta(props.node.id, { ...latestMeta, ...metaChange });
-    }
-    baseline[group] = submitted;
-    showToast(group === 'network' ? '出站网络已保存，发布配置后生效' : '设置已保存');
-    emit('changed');
-  } catch (e) {
-    errors[group] = (e as Error).message;
-    emit('changed');
-  } finally {
-    saving.value = '';
+function validateBasic() {
+  if (!validConnectHost(form.connectHost ?? '')) {
+    throw new Error('客户端连接地址需为域名或 IP，不能包含协议、端口或方括号');
+  }
+  const { portRangeStart: start, portRangeEnd: end, bandwidthMbps } = snapshots.value.basic;
+  const port = (value: number) => Number.isInteger(value) && value >= 1 && value <= 65535;
+  if (start !== undefined && end !== undefined) {
+    if (!port(start) || !port(end)) throw new Error('端口范围必须在 1 到 65535 之间');
+    if (start > end) throw new Error('起始端口不能大于结束端口');
+  } else if (start !== undefined || end !== undefined) {
+    throw new Error('请同时指定起始端口和结束端口，或全部留空清除范围');
+  }
+  if (bandwidthMbps !== undefined && (!Number.isInteger(bandwidthMbps) || bandwidthMbps < 1 || bandwidthMbps > 100000)) {
+    throw new Error('线路带宽需为 1 到 100000 之间的整数（Mbps），或留空');
   }
 }
 
-async function saveMachineTraffic() {
-  if (saving.value || !isOwner.value) return;
-  const current = ++machineGeneration;
-  saving.value = 'machine';
-  const submitted = { ...machineSnapshot.value };
-  errors.machine = '';
+const NODE_KEYS = ['name', 'publicIpSelected', 'connectHost'] as const;
+const META_KEYS = ['region', 'remark', 'portRangeStart', 'portRangeEnd', 'bandwidthMbps'] as const;
+
+// One save for the page. Everything is checked before the first write, and each
+// finished write moves its own baseline, so after a failure only the rest stays
+// unsaved.
+async function saveAll() {
+  if (saving.value || !isOwner.value || !hasUnsaved.value) return;
+  const id = props.node.id;
+  const submitted = JSON.parse(JSON.stringify(snapshots.value)) as typeof snapshots.value;
+  const machine = { ...machineSnapshot.value };
+  const { access, network, renewal } = dirty.value;
+  const nodeBasic = NODE_KEYS.some(key => changed('basic', key)), metaBasic = META_KEYS.some(key => changed('basic', key));
+  const saveMachine = machineDirty.value;
+  const done: string[] = [];
+  saving.value = true;
+  saveError.value = '';
   try {
-    const saved = await nodeAPI.saveMachineTrafficSettings(props.node.id, payloadFromForm(submitted));
-    invalidateStatistics();
-    if (current !== machineGeneration) return;
-    mergeMachineSettings(formFromSettings(saved), submitted);
-    showToast('整机流量设置已保存');
-    emit('changed');
+    if (dirty.value.basic) validateBasic();
+    const outbound = network ? networkBody(submitted.network) : {};
+    if (saveMachine && machineError.value) throw new Error('整机流量设置还没有读取成功，请先重试读取');
+    const machineBody = saveMachine ? payloadFromForm(machine) : null;
+
+    if (nodeBasic || access || network) {
+      const latest = await nodeAPI.get(id);
+      await nodeAPI.save({
+        ...settingsBody(latest, nodeBasic ? submitted.basic.name : latest.name),
+        ...(nodeBasic ? addressChanges(loadedAddresses.value, submitted.basic) : {}),
+        ...(access ? submitted.access : {}),
+        ...outbound
+      });
+      const { name, publicIpSelected, connectHost } = submitted.basic;
+      baseline.basic = { ...(baseline.basic as object), name, publicIpSelected, connectHost };
+      if (access) baseline.access = submitted.access;
+      if (network) baseline.network = submitted.network;
+      done.push(network ? '服务器和出站网络设置' : '服务器设置');
+    }
+    if (metaBasic || renewal) {
+      const { region, remark, portRangeStart, portRangeEnd, bandwidthMbps } = submitted.basic;
+      const latestMeta = await loadNodeMeta(id);
+      await saveNodeMeta(id, {
+        ...latestMeta,
+        ...(metaBasic ? { region, remark, portRangeStart, portRangeEnd, bandwidthMbps: bandwidthMbps ?? null } : {}),
+        ...(renewal ? submitted.renewal : {})
+      });
+      baseline.basic = { ...(baseline.basic as object), region, remark, portRangeStart, portRangeEnd, bandwidthMbps };
+      if (renewal) baseline.renewal = submitted.renewal;
+      done.push(metaBasic && renewal ? '备注信息和续费' : renewal ? '续费' : '备注信息');
+    }
+    if (machineBody) {
+      const current = ++machineGeneration;
+      const saved = await nodeAPI.saveMachineTrafficSettings(id, machineBody);
+      invalidateStatistics();
+      if (current !== machineGeneration) return;
+      mergeMachineSettings(formFromSettings(saved), machine);
+    }
+    showToast(network ? '设置已保存，出站网络发布配置后生效' : '设置已保存');
   } catch (e) {
-    errors.machine = (e as Error).message;
+    saveError.value = (done.length ? done.join('、') + '已保存，其余未保存：' : '') + (e as Error).message;
   } finally {
-    saving.value = '';
+    saving.value = false;
+    emit('changed');
   }
 }
 
@@ -846,35 +622,44 @@ function mergeMachineSettings(incoming: MachineTrafficForm, previous: MachineTra
 async function loadMachineTraffic() {
   const current = ++machineGeneration;
   const id = props.node.id, previous = { ...machineBaseline.value };
-  errors.machine = '';
+  machineError.value = '';
   try {
     const settings = await nodeAPI.machineTrafficSettings(id);
     if (current !== machineGeneration || id !== props.node.id) return;
     mergeMachineSettings(formFromSettings(settings), previous);
   } catch (e) {
-    errors.machine = (e as Error).message;
+    if (current === machineGeneration) machineError.value = (e as Error).message;
   }
 }
 
 async function revoke() {
-  if (saving.value) return;
-  saving.value = 'revoke';
-  errors.revoke = '';
+  if (revoking.value) return;
+  revoking.value = true;
+  revokeError.value = '';
   try {
     await nodeAPI.revoke(props.node.id);
     showToast('服务器证书已吊销');
     emit('changed');
   } catch (e) {
-    errors.revoke = (e as Error).message;
+    revokeError.value = '吊销失败：' + (e as Error).message;
   } finally {
-    saving.value = '';
+    revoking.value = false;
   }
 }
 </script>
 
 <style scoped>
-#server-programs :deep(.panel-card) {
-  padding: 0.875rem 1rem !important;
-  border-color: rgba(0, 0, 0, 0.05);
-}
+.section-title { @apply mb-3 flex flex-wrap items-baseline gap-x-2 text-[15px] font-semibold text-ios-label; }
+.title-note { @apply text-xs font-normal text-ios-secondary; }
+.section-next { @apply mt-5 border-t border-black/[0.06] pt-4; }
+.fields { @apply grid grid-cols-2 gap-3; }
+.fields > * { @apply min-w-0; }
+.field-label { @apply mb-1 block text-xs text-ios-secondary; }
+.field-note { @apply mt-1 block text-[11px] text-ios-secondary; }
+.switch-row { @apply col-span-full flex min-h-[36px] cursor-pointer items-center justify-between gap-3; }
+.switch-name { @apply block text-sm text-ios-label; }
+.egress-row { @apply flex w-full items-start gap-2 rounded-xl px-2.5 py-2.5 text-left text-sm transition-colors hover:bg-black/[0.03]; }
+.row-note { @apply block text-xs text-ios-secondary; }
+.unit-select { @apply shrink-0 pl-2.5 pr-7; background-position: right 0.4rem center; }
+.field-edited { border-color: #0071E3; background-color: rgba(0, 113, 227, 0.04); }
 </style>

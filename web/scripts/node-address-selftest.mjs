@@ -128,7 +128,7 @@ assert.equal(versionPanel.match(/connectAddress\(/g).length, 2);
 assert.doesNotMatch(versionPanel, /publicIp \|\| [^\n]*hostname \|\| '[^']*地址/);
 // Both settings forms stopped echoing the loaded public IP back on every save.
 const settings = read('modules/nodes/components/detail/ServerSettings.vue');
-assert.match(settings, /addressChanges\(loadedAddresses\.value, submitted\)/);
+assert.match(settings, /addressChanges\(loadedAddresses\.value, submitted\.basic\)/);
 assert.doesNotMatch(settings, /publicIp: submitted\.publicIp/);
 assert.doesNotMatch(settings, /v-model(\.trim)?="form\.publicIp"/);
 const enrollment = read('modules/nodes/components/ServerEnrollment.vue');

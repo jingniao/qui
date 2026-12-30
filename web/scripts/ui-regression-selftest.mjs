@@ -42,9 +42,8 @@ assert.match(tuningF2,/ConfirmDialog/); assert.match(tuningF2,/3000/); assert.ma
 const metricF2 = read('modules/nodes/components/ServerMetricsGrid.vue');
 assert.match(metricF2,/nodeAPI\.metrics\(/); assert.match(metricF2,/60000/); assert.doesNotMatch(metricF2,/proxy-node-status/); // heartbeat events no longer trigger reads (v1.5.2 item 1)
 assert.doesNotMatch(metricF2,/history\.value|持久化历史即将支持/);
-assert.match(read('modules/nodes/components/detail/ServerMonitoring.vue'),/v-model:hours="monitoringHours"/);
 for (const path of ['modules/nodes/components/detail/ServerTuning.vue','modules/nodes/components/detail/serverTuningModel.ts','modules/nodes/components/ServerMetricsGrid.vue','modules/nodes/components/hostObservationModel.ts']) assert.doesNotMatch(read(path), /\?{3,}/, 'F2 Chinese labels must survive UTF-8: '+path);
-console.log('PASS F2 UI: backend tuning/metrics wiring, no local applied state, linked range retained, UTF-8 labels');
+console.log('PASS F2 UI: backend tuning/metrics wiring, no local applied state, UTF-8 labels');
 
 // U1b keeps canvas plans and legacy references while removing the shared library.
 const canvasPage = read('modules/proxy/pages/RelayCanvasPage.vue');
@@ -204,9 +203,10 @@ for (const file of ['modules/nodes/components/ServerEnrollment.vue']) {
   assert.doesNotMatch(source, /v-model\.number="port"/, file + ' must not offer a per-dialog panel port input');
   assert.doesNotMatch(source, /不写回设置/, file + ' must not describe one-off edits any more');
 }
-assert.match(read('modules/system/pages/SettingsPage.vue'), /saveInstallEndpoint\(/, '系统设置 saves the install endpoint');
-assert.match(read('modules/system/pages/SettingsPage.vue'), /Agent gRPC 地址/, '系统设置 edits the Agent gRPC address');
-assert.match(read('modules/system/pages/SettingsPage.vue'), /Agent gRPC 端口/, '系统设置 edits the Agent gRPC port');
+assert.match(read('modules/nodes/pages/NodeListPage.vue'), /<PageSettings v-if="isOwner"[^>]*settingsPanels[\s\S]*settingsPanels = \[InstallEndpointPanel/, '服务器列表 opens the install endpoint');
+assert.match(read('modules/system/components/InstallEndpointPanel.vue'), /saveInstallEndpoint\(/, '接入设置 saves the install endpoint');
+assert.match(read('modules/system/components/InstallEndpointPanel.vue'), /Agent gRPC 地址/, '接入设置 edits the Agent gRPC address');
+assert.match(read('modules/system/components/InstallEndpointPanel.vue'), /Agent gRPC 端口/, '接入设置 edits the Agent gRPC port');
 console.log('PASS F3 ENDPOINT: one saved panel address feeds both install dialogs, browser address only as fallback');
 
 // The editor's local port check follows the Agent's node-wide numeric rule: a TCP
@@ -283,7 +283,7 @@ const sourceAddressA = await import('data:text/javascript;base64,' + Buffer.from
   assert.equal(sourceAddressA.sourceAddressAlert({ heartbeat: { source_address_status: { revision: 3 } } }, 'online'), null);
   assert.deepEqual(sourceAddressA.sourceAddressAlert(node, 'core_error'), { failed: false, issues: missing.missing });
   assert.deepEqual(sourceAddressA.sourceAddressAlert({ heartbeat: { source_address_status: { error: 'source_check_failed' } } }, 'online'), { failed: true, issues: [] });
-  assert.deepEqual(missing.missing.map(sourceAddressA.describeSourceIssue), ['代理节点出口 IP 2001:db8::7', '服务器强制出站 IPv4 192.0.2.4', '核心出站源 网卡 wg0']);
+  assert.deepEqual(missing.missing.map(sourceAddressA.describeSourceIssue), ['代理节点出口 IP 2001:db8::7', '整台服务器出口 IPv4 192.0.2.4', '代理流量出口 网卡 wg0']);
   console.log('PASS source address alert: live-only display, check failure, issue descriptions');
 }
 const bytesCode = ts.transpileModule(read('app/bytes.ts'), { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext } }).outputText;
@@ -322,16 +322,12 @@ assert.ok(!failedA.some(i => i.link.includes('recovered')));
 console.log('PASS walkthrough A dashboard: disabled/expired/quota users, pending/degraded nodes, measured health, latest results and node links');
 
 for (const path of ['modules/nodes/components/ServerMetricsGrid.vue', 'modules/nodes/components/detail/ServerTuning.vue', 'portal/PortalPage.vue', 'portal/format.ts', 'portal/PortalOverview.vue', 'portal/PortalTraffic.vue', 'portal/PortalAccount.vue']) assert.doesNotMatch(read(path), /\.toLocaleString\s*\(/, path + ' uses explicit Chinese time formatting');
-assert.match(read('modules/nodes/components/ServerMetricsGrid.vue'), /formatTime\(/);
 assert.match(read('modules/nodes/components/detail/ServerTuning.vue'), /formatTime\(/);
 assert.match(read('portal/format.ts'), /Intl\.DateTimeFormat\('zh-CN'/);
 globalThis.walkthroughAuth = { timezone: 'Asia/Shanghai' };
-const hostCodeA = ts.transpileModule(read('modules/nodes/metrics.ts'), { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext } }).outputText;
-globalThis.walkthroughHostMetrics = (await import('data:text/javascript;base64,' + Buffer.from(hostCodeA).toString('base64'))).hostMetrics;
 const metricsSourceA = read('modules/nodes/components/serverMetricsModel.ts')
   .replace("import { authState } from '../../../app/auth';", 'const authState = globalThis.walkthroughAuth;')
-  .replace("from '../../../app/bytes'", "from 'data:text/javascript;base64," + Buffer.from(bytesCode).toString('base64') + "'")
-  .replace("import { hostMetrics } from '../metrics';", 'const hostMetrics = globalThis.walkthroughHostMetrics;');
+  .replace("from '../../../app/bytes'", "from 'data:text/javascript;base64," + Buffer.from(bytesCode).toString('base64') + "'");
 const metricsCodeA = ts.transpileModule(metricsSourceA, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext } }).outputText;
 const metricsA = await import('data:text/javascript;base64,' + Buffer.from(metricsCodeA).toString('base64'));
 const midnightA = Date.parse('2026-10-29T16:05:09Z');
@@ -344,26 +340,14 @@ assert.equal(metricsA.formatTimeMD(midnightA), '10/29');
 console.log('PASS walkthrough A time: zh-CN, panel timezone and midnight rollover; portal uses browser timezone');
 
 const gridPathA = 'modules/nodes/components/ServerMetricsGrid.vue';
-const metricNowA = Date.now();
-const metricPropsA = { node: { status: 'online', lastHeartbeat: new Date(metricNowA).toISOString(), heartbeat: { cpu_percent: 12 } }, now: metricNowA };
-const metricStateA = vueSubset(gridPathA, ['currentUnavailable', 'current'], { props: metricPropsA, extractCurrentValues: metricsA.extractCurrentValues });
-assert.equal(metricStateA.currentUnavailable.value, false);
-assert.equal(metricStateA.current.value.cpu, 12);
-metricPropsA.node.status = 'offline';
-assert.equal(metricStateA.currentUnavailable.value, true);
-assert.equal(metricStateA.current.value.cpu, null, 'fresh but disconnected samples are not current values');
-metricPropsA.node.status = 'online'; metricPropsA.now += 45000;
-assert.equal(metricStateA.currentUnavailable.value, true, 'stale heartbeat is unavailable even with history');
-assert.equal(metricStateA.current.value.cpu, null);
-assert.match(read(gridPathA), /currentUnavailable \? '服务器离线，当前值不可用' : '暂无读数'/);
 assert.ok(!read(gridPathA).includes('需要新版 Agent 上报'), 'misleading upgrade hint removed');
 assert.doesNotMatch(read(gridPathA), /需要 Agent 1\.2/);
-const connectionCardA = read('modules/users/pages/UserDetailPage.vue').split('<!-- 连接控制 -->')[1].split('<!--')[0];
+const connectionCardA = read('modules/users/components/UserPanel.vue').split('<!-- 设备上限 -->')[1].split('</PanelRow>')[0];
 assert.doesNotMatch(connectionCardA, /formatResetCycle/);
 const deviceBadgeA = connectionCardA.match(/\{\{ (user\.deviceLimit === 0[^\n]+) \}\}/)[1];
 const badgeA = new Function('user', 'return ' + deviceBadgeA);
-assert.equal(badgeA({ deviceLimit: 0 }), '不限设备');
-assert.equal(badgeA({ deviceLimit: 3 }), '最多 3 个地址');
+assert.equal(badgeA({ deviceLimit: 0 }), '不限');
+assert.equal(badgeA({ deviceLimit: 3 }), '3 台');
 const { readdirSync } = await import('node:fs');
 function checkGroupNamesA(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -623,10 +607,9 @@ assert.doesNotMatch(versionPanelE, /:disabled="!!upgradeUnavailableReason/, 'upg
 assert.doesNotMatch(versionPanelE, /（已启用）|（不可用）/, 'unavailable core options are removed from the lists');
 assert.match(versionPanelE, /v-for="name in addCoreOptions"/, 'only cores the server does not run yet are offered');
 assert.match(versionPanelE, /v-if="!isCoreInstalled\('xray'\)"/);
-// (5) The three 概况 panels use 2 columns below xl and readable values.
+// (5) The 概况 status strip shows four usage bars from 2xl and readable values.
 const systemPanelsE = read('modules/nodes/components/detail/ServerSystemPanels.vue');
-assert.match(systemPanelsE, /grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3\.5 sm:gap-4 items-stretch/);
-assert.match(systemPanelsE, /md:col-span-2 xl:col-span-1/);
+assert.match(systemPanelsE, /grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-4/);
 assert.doesNotMatch(systemPanelsE, /tabular-nums truncate/, 'panel values wrap instead of being clipped');
 // (12) Group members show the server (or import source) under the member name.
 assert.match(read('modules/proxy/pages/LineGroupPage.vue'), /memberServerLabel\(node\)/);
@@ -652,44 +635,24 @@ const overviewE = read('modules/nodes/components/detail/ServerOverview.vue');
 assert.doesNotMatch(overviewE, /rev\.resultCode \|\| ''/, 'raw English result codes are no longer appended');
 console.log('PASS walkthrough E events: success code dropped, known failure codes translated, raw codes gone');
 
-// (7) Charts show a compact range plus the min/max of the visible series.
-const chartStartE = Date.parse('2026-10-30T01:34:00Z'); // 09:34 in Asia/Shanghai
-assert.equal(metricsA.formatMetricRange(chartStartE, chartStartE + 3600000), '10/30 09:34 – 10:34', 'the same-day range repeats no date');
-assert.equal(metricsA.formatMetricRange(Date.parse('2026-10-29T15:00:00Z'), Date.parse('2026-10-29T20:05:00Z')), '10/29 23:00 – 10/30 04:05', 'a cross-day range keeps both dates');
+// (7) Chart values and axes.
 assert.equal(metricsA.formatMetricValue('cpu', 31.5), '31.5%');
 assert.equal(metricsA.formatMetricValue('processes', 111), '111');
 assert.equal(metricsA.formatMetricValue('rxRate', 1048576), '1.0 MiB/s');
 assert.equal(metricsA.formatMetricValue('cpu', null), '—');
-assert.equal(metricsA.metricRangeLabel([{ time: 0, cpu: 18.24 }, { time: 1, cpu: null }, { time: 2, cpu: 31.46 }], 'cpu'), '最低 18.2% · 最高 31.5%');
-assert.equal(metricsA.metricRangeLabel([{ time: 0, cpu: null }], 'cpu'), '最低 — · 最高 —');
 const gridE = read('modules/nodes/components/ServerMetricsGrid.vue');
-assert.match(gridE, /metricRangeLabel\(points, card\.footerKey\)/);
-assert.match(gridE, /formatMetricRange\(start\.value, end\.value\)/);
-assert.doesNotMatch(gridE, /formatTime\(new Date\(start\)\.toISOString\(\)\)/, 'the full date is no longer printed twice');
 // v1.5.1 item 8: Chart.js cards replace the hand-written SVG (the metric.key assertion above became card.footerKey).
 const chartE = read('modules/nodes/components/MetricLineChart.vue');
 assert.match(chartE, /from 'chart\.js';/); assert.doesNotMatch(chartE, /chart\.js\/auto/, 'register Chart.js piecemeal');
-assert.match(chartE, /Chart\.register\(LineController, LineElement, PointElement, LinearScale, Filler, Tooltip, Legend\)/);
+assert.match(chartE, /Chart\.register\(LineController, LineElement, PointElement, LinearScale, Filler, Tooltip\)/);
 assert.match(chartE, /const FONT = \{ size: 12 \}/); assert.doesNotMatch(chartE, /size:\s*(?:[0-9]|1[01])\b/, 'chart fonts are at least 12px');
-assert.match(chartE, /titleFont: FONT, bodyFont: FONT/); assert.ok((chartE.match(/font: FONT/g) || []).length >= 3, 'tick and legend fonts use FONT');
+assert.match(chartE, /titleFont: FONT, bodyFont: FONT/); assert.ok((chartE.match(/font: FONT/g) || []).length >= 2, 'tick fonts use FONT');
 assert.match(chartE, /type: 'linear'/); assert.match(chartE, /spanGaps: false/);
-assert.match(gridE, /defineAsyncComponent\(\(\) => import\('\.\/MetricLineChart\.vue'\)\)/, 'Chart.js loads lazily');
+assert.match(read('modules/nodes/components/detail/TrendChart.vue'), /defineAsyncComponent\(\(\) => import\('\.\.\/MetricLineChart\.vue'\)\)/, 'Chart.js loads lazily');
 assert.doesNotMatch(gridE, /<svg|metricPath/, 'no hand-written SVG charts remain');
-const cardE = id => metricsA.metricCards.find(c => c.id === id);
-assert.deepEqual(metricsA.metricCards.map(c => c.id), ['cpu', 'memory', 'disk', 'network', 'connections', 'processes', 'retrans']);
-assert.deepEqual(cardE('cpu').series.map(s => [s.key, s.axis ?? 'y']), [['cpu', 'y'], ['load', 'y1']]);
-assert.equal(cardE('cpu').axes.y.max, 100); assert.equal(cardE('cpu').axes.y1.unit, 'load');
-assert.deepEqual(cardE('network').series.map(s => s.key), ['rxRate', 'txRate']);
-assert.deepEqual(cardE('connections').series.map(s => [s.key, !!s.optional]), [['tcp', false], ['udp', false], ['connections', true]]);
-assert.deepEqual(cardE('memory').series.map(s => s.key), ['memoryBytes', 'swapBytes']);
-const noneE = { time: 0, swapBytes: null, connections: null }, someE = { time: 1, swapBytes: 5, connections: 2 };
-assert.deepEqual(metricsA.visibleSeries(cardE('memory'), [noneE]).map(s => s.key), ['memoryBytes']);
-assert.deepEqual(metricsA.visibleSeries(cardE('connections'), [someE]).map(s => s.key), ['tcp', 'udp', 'connections']);
-assert.match(gridE, /headline\(card\)/);
-for (const gone of ['接收速率', '发送速率', '代理活跃会话', '1 分钟负载']) assert.ok(!gridE.includes(gone), 'merged card label lives in the model only: ' + gone);
 assert.equal(metricsA.formatTimeFull(midnightA), '2026-10-30 00:05:09');
 assert.equal(metricsA.formatXTick(midnightA, 3600000), '00:05'); assert.equal(metricsA.formatXTick(midnightA, 7 * 86400000), '10/30 00:05');
-console.log('PASS walkthrough E charts: compact panel-timezone range, min/max of visible series, no duplicated timestamps');
+console.log('PASS walkthrough E charts: metric units, panel-timezone ticks, Chart.js registered piecemeal and loaded lazily');
 
 // (9) An empty tuning draft value selects 不设置, and hints no longer duplicate placeholders.
 const tuningModelE = await walkthroughEModule('modules/nodes/components/detail/serverTuningModel.ts');
@@ -715,17 +678,14 @@ globalThis.walkthroughAuth.timezone = 'America/Los_Angeles';
 assert.equal(timeE.formatMinute('2026-11-26T09:36:14Z'), '2026/11/26 01:36', 'the cell follows the panel timezone');
 globalThis.walkthroughAuth.timezone = 'Asia/Shanghai';
 const usersListE = read('modules/users/pages/UserListPage.vue');
-assert.match(usersListE, /formatMinute\(user\.expiresAt\)/);
-assert.match(usersListE, /tabular-nums text-ios-tertiary whitespace-nowrap/);
-assert.doesNotMatch(usersListE, /formatTime\(user\.expiresAt\) \}\}/, 'the seconds-bearing formatter is no longer printed in the cell');
-const userDetailE = read('modules/users/pages/UserDetailPage.vue');
-assert.match(userDetailE, /expiryParts\.date/, 'the expiry card shows the date on its own line');
-assert.match(userDetailE, /expiryParts\.time/, 'and the time on a smaller second line');
-const availableCardE = userDetailE.split('可用节点</h3>')[1].split('</section>')[0];
-assert.match(availableCardE, /v-for="item in previewItems"/, 'the available-node card lists the subscription preview items');
+const userPanelE = read('modules/users/components/UserPanel.vue');
+assert.match(userPanelE, /`到 \$\{formatMinute\(at\)\}`/, 'the expiry is shown to the minute');
+for (const source of [usersListE, userPanelE]) assert.doesNotMatch(source, /formatTime\(/, 'the seconds-bearing formatter is not used for users');
+const availableCardE = userPanelE.split('<!-- 可用节点 -->')[1].split('</PanelRow>')[0];
+assert.match(availableCardE, /v-for="item in previewItems"/, 'the available-node row lists the subscription preview items');
 assert.match(availableCardE, /\{\{ item\.name \}\}/, 'each row shows the subscription display name');
 assert.doesNotMatch(availableCardE, /导入来源：|capabilities\?\.core_name|connectAddress/, 'the card shows no server information');
-console.log('PASS walkthrough E expiry: minute precision in the panel timezone, nowrap cell, split detail card, available nodes from the preview');
+console.log('PASS walkthrough E expiry: minute precision in the panel timezone, user panel, available nodes from the preview');
 
 // (11a) The dashboard date chip uses the panel timezone, not the browser's.
 assert.equal(timeE.panelDateLabel(new Date('2026-10-29T17:00:00Z')), '10月30日 周五');
@@ -750,7 +710,7 @@ assert.deepEqual(rankedE.topAttentionUsers.value.map(user => user.id), ['over', 
 assert.equal(rankedE.userAttentionRank({ status: 'disabled', trafficLimit: 0, usedTraffic: 0 }, Date.now()), 4);
 console.log('PASS walkthrough E dashboard: panel-timezone date chip, compact ranking rows, attention ordering');
 
-// The panel updates itself from 系统设置 → 系统信息: the card heads that tab, only
+// The panel updates itself from 系统设置 → 系统信息: it heads that card, only
 // offers the update when the server reports one, hides the action while a request is
 // outstanding, polls the helper status and never claims success by itself.
 const updatePanel = read('modules/system/components/PanelUpdatePanel.vue');
@@ -764,55 +724,25 @@ assert.match(updatePanel, /更新请求超过 10 分钟没有被服务器处理/
 assert.match(updatePanel, /上次更新没有完成就被中断了/, 'an interrupted run says the server rolls back at boot');
 assert.doesNotMatch(updatePanel, /localStorage/, 'the update state comes from the backend');
 assert.match(read('modules/system/settingsApi.ts'), /panelUpdate: \(refresh/, 'the settings API exposes the update state');
-assert.match(read('modules/system/pages/SettingsPage.vue'), /<PanelUpdatePanel v-if="isOwner && activeTab === 'info'" \/>/, '系统信息 heads with the panel update card');
+assert.match(read('modules/system/pages/SettingsPage.vue'), /<PanelUpdatePanel v-if="isOwner"[\s\S]*<SystemInfoPanel /, '系统信息 heads with the panel update card');
 console.log('PASS panel update: Owner-only card, confirmed request, helper polling, no local state');
 
-// Owner report: in the expanded sidebar an open section must collapse when its
-// header is clicked even if the current page lives outside it — it used to
-// navigate to the section's first accessible page and stay open instead.
-let sidebarSection = 'users';
-const sidebarPushed = [];
-const sidebarCollapsed = { value: false };
-const sidebarA = vueSubset('components/AppSidebar.vue', ['openSections', 'handleSectionClick'], {
-  ref: value => ({ value }),
-  navSections: [
-    { id: 'users', label: '用户管理', iconPath: '', path: '/users' },
-    { id: 'servers', label: '服务器', iconPath: '', items: [
-      { label: '服务器列表', path: '/nodes', iconPath: '' },
-      { label: '版本与更新', path: '/nodes/versions', iconPath: '', ownerOnly: true }
-    ] }
-  ],
-  router: { push: path => sidebarPushed.push(path) },
-  isOwner: { value: true },
-  isCollapsed: sidebarCollapsed,
-  isSectionActive: id => id === sidebarSection
-});
-// A closed section still opens and navigates to its first accessible page.
-sidebarA.openSections.value.servers = false;
-sidebarA.handleSectionClick('servers');
-assert.equal(sidebarA.openSections.value.servers, true, 'a closed section opens');
-assert.deepEqual(sidebarPushed, ['/nodes'], 'a closed section outside the route navigates to its first accessible page');
-// The reported bug: open + current page outside the section → collapse, never navigate.
-sidebarPushed.length = 0;
-sidebarA.handleSectionClick('servers');
-assert.equal(sidebarA.openSections.value.servers, false, 'an open section collapses even when the current page is outside it');
-assert.deepEqual(sidebarPushed, [], 'collapsing a section must not navigate');
-// Open + current page inside the section → still just collapses.
-sidebarA.openSections.value.servers = true;
-sidebarSection = 'servers';
-sidebarA.handleSectionClick('servers');
-assert.equal(sidebarA.openSections.value.servers, false, 'an open section containing the current page also collapses');
-assert.deepEqual(sidebarPushed, [], 'collapsing the active section must not navigate');
-// The collapsed sidebar and sections with a direct path stay unchanged.
-sidebarCollapsed.value = true;
-sidebarA.openSections.value.servers = false;
-sidebarA.handleSectionClick('servers');
-assert.equal(sidebarA.openSections.value.servers, false, 'the collapsed sidebar does not expand sections');
-assert.deepEqual(sidebarPushed, ['/nodes'], 'the collapsed sidebar navigates to the first accessible page');
-sidebarPushed.length = 0;
-sidebarA.handleSectionClick('users');
-assert.deepEqual(sidebarPushed, ['/users'], 'a section with a direct path still navigates');
-console.log('PASS sidebar: an open section collapses on header click even outside its pages, closed sections still open and navigate');
+// Owner request: the sidebar has one entry per section and no folders; the pages
+// of a section are tabs, and every role only sees pages it can open.
+const navSource = ts.transpileModule(read('app/adminNav.ts').replace(/^import .*$/gm, '').replace(/^export /gm, ''), { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
+const viewerPaths = ['/dashboard', '/nodes', '/proxy/tunnels', '/proxy/tunnel-rules'];
+const navFor = role => new Function('isOwner', 'isViewer', 'viewerCanOpen', navSource + '; return { visibleNavGroups, inSection, pageTabs };')(
+  { value: role === 'Owner' }, { value: role === 'Viewer' }, path => viewerPaths.includes(path));
+const sectionsOf = nav => nav.visibleNavGroups().flatMap(group => group.sections);
+const ownerNav = navFor('Owner'), viewerNav = navFor('Viewer');
+assert.equal(sectionsOf(ownerNav).length, 7, 'the Owner sees seven sections');
+assert.equal(sectionsOf(ownerNav).flatMap(section => section.pages).length, 16, 'every page stays reachable');
+assert.deepEqual(sectionsOf(viewerNav).flatMap(section => section.pages.map(page => page.path)), ['/dashboard', '/nodes', '/proxy/tunnels'], 'a Viewer only sees pages it can open');
+assert.equal(sectionsOf(navFor('Admin')).find(section => section.base === '/proxy').pages[0].path, '/proxy/tunnels', 'a section opens its first accessible page');
+for (const section of sectionsOf(ownerNav)) for (const page of section.pages) assert.deepEqual(sectionsOf(ownerNav).filter(other => ownerNav.inSection(other, page.path)).map(other => other.base), [section.base], page.path + ' lights up its own section only');
+assert.equal(ownerNav.pageTabs('/proxy/tunnel-rules').length, 4, 'tunnel rules keep the tabs of the section');
+assert.equal(ownerNav.pageTabs('/routing/rules/new'), undefined, 'an editor keeps its own title');
+console.log('PASS sidebar: seven sections, tabs per section, role filter and active section');
 
 const toast = read('components/ToastContainer.vue');
 assert.match(toast, /<Teleport to="body">/, 'toasts must be teleported after the dialogs');
@@ -823,7 +753,7 @@ for (const file of ['components/AppDialog.vue', 'components/ConfirmDialog.vue', 
 }
 console.log('PASS P1 TOAST: toasts above every dialog and drawer');
 
-for (const file of ['modules/users/pages/UserListPage.vue', 'modules/users/pages/UserDetailPage.vue']) {
+for (const file of ['modules/users/pages/UserListPage.vue', 'modules/users/components/UserPanel.vue']) {
   assert.doesNotMatch(read(file), /allowedProtocols/, file + ' no longer edits or filters by protocol');
 }
 console.log('PASS P1 USERS: no per-user protocol control');

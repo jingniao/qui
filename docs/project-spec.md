@@ -112,7 +112,7 @@ Nginx 是 Reality 防偷守卫核心（qui 自建静态构建 1.30.8 + OpenSSL 3
 ```text
 系统总览
 
-用户管理（用户详情内管理订阅、登录与凭据）
+用户管理（用户页内管理订阅、登录与凭据）
 
 服务器
 ├─ 服务器列表
@@ -142,7 +142,7 @@ Nginx 是 Reality 防偷守卫核心（qui 自建静态构建 1.30.8 + OpenSSL 3
 ├─ 管理员
 ├─ 备份恢复
 ├─ 操作日志
-└─ 系统设置
+└─ 系统设置（平台、通知、登录安全、系统信息；其他设置在各自功能页的“设置”按钮里）
 ```
 
 配置版本、发布、差异与回滚在节点详情内操作。终端用户另有门户入口：概览、订阅、节点、流量、账号。
@@ -896,9 +896,9 @@ GET    /portal/subscription                    POST   /portal/subscription/reset
 
 批次回滚失败时，页面列出可能仍在运行新配置的服务器。Owner 可从结果中提交原批次的回滚（`POST /api/v1/deployment-batches/{id}/rollback`）；相关服务器仍由原批次占用，等待回滚确认。
 
-## 27.14 系统设置：节点安装连接地址
+## 27.14 服务器接入设置：节点安装连接地址
 
-存于 `system_settings` 键 `install_endpoint`（`{host,httpPort,grpcHost,grpcPort,revision,updatedAt,updatedBy}`）。Owner 专用 `GET/PUT /api/v1/system/install-endpoint`（PUT 须 CSRF 与 `expectedRevision`，冲突 409 `settings_conflict`）。
+页面入口：「服务器列表 → 接入设置」（旧地址 `/system/settings?tab=…` 中已搬走的分类会转到对应页面）。存于 `system_settings` 键 `install_endpoint`（`{host,httpPort,grpcHost,grpcPort,revision,updatedAt,updatedBy}`）。Owner 专用 `GET/PUT /api/v1/system/install-endpoint`（PUT 须 CSRF 与 `expectedRevision`，冲突 409 `settings_conflict`）。
 
 `host`/`grpcHost` 为空或匹配 `^[A-Za-z0-9.-]+$`（≤253、每段 ≤63，不接受裸 IPv6、协议或端口）；两端口各为 0 或 1–65535 且非 0 时不可相同。新建服务器、原位恢复与添加内核命令对话框共用该设置。
 
@@ -939,9 +939,9 @@ POST /api/v1/notification-channels/{id}/test
 
 门户补充字段：`GET /portal/me` 含 `trafficResetCycle` 与 `nextTrafficResetAt`；`GET /portal/nodes` 每项含本人可见 `protocols`；`GET /portal/subscription` 含 `defaultFormat`。
 
-## 27.19 系统设置：Reality 预设（v1.6.0）
+## 27.19 节点设置：Reality 预设（v1.6.0）
 
-存于 `system_settings.reality_presets`，`GET/PUT /api/v1/system/reality-presets`（Owner＋CSRF＋`expectedRevision`）。最多 20 项，仅存公开参数 `{id,name,handshakeTarget,serverNames,transport,flow,sniGuard}` 与 `defaultId`（不含私钥或 Short ID）；名称 1–64 字符唯一，`serverNames` 为 1–16 个具体 DNS 主机名，`transport` 为 `''`/`tcp`/`xhttp`，Vision 仅配 `tcp`。编辑器仅复制参数，不绑定预设 ID。`sniGuard` 一并复制到入站的 `reality.sni_guard`，节点未装 Nginx 时走同一安装确认。
+页面入口：「节点列表 → 证书与预设」。存于 `system_settings.reality_presets`，`GET/PUT /api/v1/system/reality-presets`（Owner＋CSRF＋`expectedRevision`）。最多 20 项，仅存公开参数 `{id,name,handshakeTarget,serverNames,transport,flow,sniGuard}` 与 `defaultId`（不含私钥或 Short ID）；名称 1–64 字符唯一，`serverNames` 为 1–16 个具体 DNS 主机名，`transport` 为 `''`/`tcp`/`xhttp`，Vision 仅配 `tcp`。编辑器仅复制参数，不绑定预设 ID。`sniGuard` 一并复制到入站的 `reality.sni_guard`，节点未装 Nginx 时走同一安装确认。
 
 # 28. gRPC 节点通信
 

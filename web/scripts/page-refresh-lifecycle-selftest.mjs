@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { retainedQuery, readTogether, APIError } from './retained-query-fixture.mjs';
+import { pageMemory, retainedQuery, readTogether, APIError } from './retained-query-fixture.mjs';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 const read = path => readFileSync(new URL('../src/' + path, import.meta.url), 'utf8');
@@ -13,7 +13,7 @@ const access = read('modules/access/pages/AccessRecordPage.vue');
 const loader = access.slice(access.indexOf('let generation = 0;'), access.indexOf('watch(() => route.query.tab'));
 const reads = [];
 const readAPI = kind => (...args) => { const pending = deferred(); reads.push({ kind, args, ...pending }); return pending.promise; };
-const state = { readTogether, retainedQuery, selected: ref(null), drawer: ref(false), activeTab: ref('all'), page: ref(1), loading: ref(false), error: ref(''), records: ref([]), domains: ref([]), total: ref(0), summary: ref(null), accountSummary: ref(null) };
+const state = { users: ref([]), nodes: ref([]), rules: ref([]), chains: ref([]), outbounds: ref([]), pageMemory, readTogether, retainedQuery, selected: ref(null), drawer: ref(false), activeTab: ref('all'), page: ref(1), loading: ref(false), error: ref(''), records: ref([]), domains: ref([]), total: ref(0), summary: ref(null), accountSummary: ref(null) };
 const load = new Function('accessAPI', 'selectedFilter', 'ref', ...Object.keys(state), compile(loader + '\nreturn load;'))(
   { list: readAPI('list'), domains: readAPI('domains'), summary: readAPI('summary'), accounts: readAPI('accounts') }, () => ({ domain: 'example.com' }), ref, ...Object.values(state));
 const first = load(); assert.equal(reads.length, 3, 'list and both summaries start together');
@@ -82,13 +82,13 @@ assert.ok(!/import PortalSubscription from/.test(portal));
 assert.equal((read('modules/routing/pages/RoutingRuleEditorPage.vue').match(/policyAPI\.get\(editingId.value\)/g) || []).length, 1);
 console.log('PASS page dependencies: lazy traffic/QR and one parallel policy detail request');
 
-const detail = read('modules/users/pages/UserDetailPage.vue');
+const detail = read('modules/users/components/UserPanel.vue');
 const primaryLoader = detail.slice(detail.indexOf('async function loadPrimaryUser('), detail.indexOf('async function loadPreview('));
 const statusLoader = detail.slice(detail.indexOf('async function refreshUserStatus()'), detail.indexOf('const refreshStatus ='));
 const user = ref({ id: 'u', loginEnabled: false }), loginEnabled = ref(true);
 let statusReads = 0, activityReads = 0;
 const refreshStatus = new Function('document', 'user', 'loginEnabled', 'userAPI', 'loadActivity', 'showToast', 'error', compile(`
-  let loadingUser = false, userGeneration = 0, primaryUserRead;
+  let loadingUser = false, userGeneration = 0, profileVersion = 0, primaryUserRead;
   const resetProfileRetryRequired = { value: false };
   ${primaryLoader}
   ${statusLoader}

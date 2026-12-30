@@ -6,6 +6,7 @@
         v-for="node in nodes"
         :key="node.id"
         v-visible="node.id"
+        :data-href="`/nodes/${node.id}`"
         :draggable="reorderable"
         @dragstart="onDragStart($event, node.id)"
         @dragover.prevent="dropTarget = reorderable && dragging ? node.id : ''"
@@ -29,17 +30,16 @@
               >
                 {{ node.name }}
               </router-link>
-              <span v-if="!hasNodeMeta(node.id)" class="text-xs text-ios-tertiary" aria-label="地区尚未读取">—</span>
-              <span v-else-if="getNodeRegion(node)" class="rounded bg-black/[0.04] px-1.5 py-0.5 text-xs font-semibold text-neutral-600 shrink-0 truncate max-w-[80px]" :title="getNodeRegion(node)">
+              <span v-if="getNodeRegion(node)" class="text-xs shrink-0 truncate max-w-[80px] text-ios-secondary" :title="getNodeRegion(node)">
                 {{ getNodeRegion(node) }}
               </span>
-              <span v-for="item in node.tags || []" :key="item" class="rounded bg-ios-blue/[0.08] px-1.5 py-0.5 text-xs font-semibold text-ios-blue shrink-0 truncate max-w-[96px]" :title="`服务器分组：${item}`">
+              <span v-for="item in node.tags || []" :key="item" class="text-xs shrink-0 truncate max-w-[96px] text-ios-secondary" :title="`服务器分组：${item}`">
                 {{ item }}
               </span>
               <span v-if="node.tuningAdviceCount && node.tuningAdviceCount > 0" class="rounded bg-amber-500/10 text-amber-600 border border-amber-500/20 px-1.5 py-0.5 text-xs font-semibold shrink-0" :title="`有 ${node.tuningAdviceCount} 条调优建议`">
                 调优建议 {{ node.tuningAdviceCount }}
               </span>
-              <span v-if="node.deletedAt" class="rounded-full bg-black/[0.05] px-1.5 py-0.2 text-xs font-semibold text-neutral-400 shrink-0">
+              <span v-if="node.deletedAt" class="text-xs shrink-0 text-ios-secondary">
                 已删除
               </span>
             </div>
@@ -133,7 +133,7 @@
                 ></div>
               </div>
             </div>
-            <MachineTrafficUsage display="metric" :summary="machineTraffic[node.id]" />
+            <MachineTrafficUsage :summary="machineTraffic[node.id]" />
           </div>
 
           <!-- Row 5: 延迟与测试点卡片 (3 个测试点) -->
@@ -176,7 +176,7 @@
           </div>
 
           <!-- Row 6: 到期时间与续费价格 (Renewal Date & Price Info) -->
-          <div class="pt-2 border-t border-black/[0.04] flex items-center justify-between text-xs" :class="{ grayscale: serverStatus(node, clockNow).key === 'offline' }">
+          <div class="pt-2 min-h-[29px] border-t border-black/[0.04] flex items-center justify-between text-xs" :class="{ grayscale: serverStatus(node, clockNow).key === 'offline' }">
             <!-- Left: 到期时间与剩余天数 -->
             <div class="flex items-center gap-1.5 min-w-0">
               <span class="text-neutral-400 shrink-0">到期:</span>

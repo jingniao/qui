@@ -3,17 +3,15 @@
     <!-- Standard iOS Page Header -->
     <PageHeader
       title="系统总览"
-      description="实时监控节点网络状态、处理系统告警、追踪今日流量与用户额度。"
     >
-      <template #actions>
+      <template #lead>
         <!-- Auto-refresh status indicator -->
-        <div class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/[0.04] text-xs text-ios-tertiary font-medium">
+        <div class="inline-flex items-center gap-1.5 text-sm text-ios-secondary">
           <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
           <span>{{ dateRefreshText }}</span>
         </div>
-
-
-
+      </template>
+      <template #actions>
         <button
           :disabled="loading"
           @click="refreshAll"
@@ -28,12 +26,17 @@
     </PageHeader>
 
     <ErrorState v-if="error" :message="error" @retry="refreshAll" />
-    <LoadingSkeleton v-if="!dashboard && !nodesReady && !usersReady && !statistics && !error" />
     <p v-if="nodesError" role="alert" class="text-sm text-ios-red">{{ nodesError }}</p>
     <p v-if="usersError" role="alert" class="text-sm text-ios-red">{{ usersError }}</p>
     <p v-if="runtime.error.value" role="status" class="text-sm text-ios-orange">{{ runtime.error.value }}</p>
 
-    <template v-if="dashboard || nodesReady || usersReady || statistics">
+    <!-- The page's only skeleton: four figures, the live strip and the 480px panels. -->
+    <div v-if="firstLoad" class="space-y-6">
+      <LoadingSkeleton variant="cards" :rows="4" grid-class="sm:grid-cols-2 xl:grid-cols-4 !gap-4" card-class="h-[167px]" />
+      <div aria-hidden="true" class="panel-card h-[46px] animate-pulse"></div>
+      <LoadingSkeleton variant="cards" :rows="isOwner ? 4 : 3" grid-class="sm:grid-cols-2 xl:grid-cols-4 !gap-4" card-class="h-[480px]" />
+    </div>
+    <template v-else>
       <!-- ======================================================== -->
       <!-- 模式一：ADMIN (后台总览)                                   -->
       <!-- 严格对齐各模块高度、外缘边界与排版基线                         -->
@@ -42,7 +45,10 @@
           <!-- 1. 运行概况：4 栏核心状态指标卡片 (高度与基线统一对齐) -->
           <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
             <!-- 节点状态 -->
-            <LoadingSkeleton v-if="!nodesReady" />
+            <div v-if="!nodesReady" class="panel-card p-5 bg-white h-full">
+              <div class="h-8 flex items-center text-xs font-semibold text-ios-tertiary">节点状态</div>
+              <p role="status" class="mt-3 text-sm text-ios-secondary">{{ nodesError ? '暂时没有数据' : '正在加载…' }}</p>
+            </div>
             <div v-else class="panel-card p-5 bg-white flex flex-col justify-between h-full">
               <div>
                 <div class="flex items-center justify-between">
@@ -78,7 +84,10 @@
             <ServerValueCard v-if="nodesReady" :nodes="allNodes" :nodes-error="nodesError" />
 
             <!-- 有效用户 -->
-            <LoadingSkeleton v-if="!usersReady" />
+            <div v-if="!usersReady" class="panel-card p-5 bg-white h-full">
+              <div class="h-8 flex items-center text-xs font-semibold text-ios-tertiary">有效用户</div>
+              <p role="status" class="mt-3 text-sm text-ios-secondary">{{ usersError ? '暂时没有数据' : '正在加载…' }}</p>
+            </div>
             <div v-else class="panel-card p-5 bg-white flex flex-col justify-between h-full">
               <div>
                 <div class="flex items-center justify-between">
@@ -165,21 +174,21 @@
                       </span>
                       <span
                         v-else
-                        class="text-xs px-2 py-0.5 rounded-full font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/80"
+                        class="text-xs text-ios-secondary"
                       >
                         系统正常
                       </span>
                     </div>
-                    <p class="text-xs text-ios-tertiary mt-0.5">异常告警与需人工介入事件</p>
                   </div>
                 </div>
 
                 <!-- 告警列表 -->
                 <div v-if="pendingIssues.length > 0" class="space-y-2 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin">
-                  <div
+                  <router-link
                     v-for="(issue, idx) in pendingIssues"
                     :key="idx"
-                    class="p-3 rounded-2xl border transition-all flex flex-col items-stretch gap-2"
+                    :to="issue.link"
+                    class="row-link p-3 rounded-2xl border transition-all flex flex-col items-stretch gap-2"
                     :class="issue.level === 'danger' ? 'bg-rose-50/50 border-rose-200/70' : 'bg-amber-50/50 border-amber-200/70'"
                   >
                     <div class="flex items-start gap-3 min-w-0">
@@ -199,20 +208,13 @@
                         <div class="font-semibold text-sm text-ios-label break-words">{{ issue.title }}</div>
                         <p class="text-xs text-ios-secondary leading-relaxed">{{ issue.desc }}</p>
                         <div v-if="issue.tag" class="pt-0.5">
-                          <span class="inline-block max-w-full break-all px-2 py-0.5 rounded-md text-xs font-medium bg-black/[0.04] text-ios-secondary border border-black/[0.04]">
+                          <span class="inline-block max-w-full break-all text-xs text-ios-secondary">
                             {{ issue.tag }}
                           </span>
                         </div>
                       </div>
                     </div>
-
-                    <router-link
-                      :to="issue.link"
-                      class="ios-btn-secondary h-7 px-2.5 shrink-0 self-end"
-                    >
-                      去处理 &rarr;
-                    </router-link>
-                  </div>
+                  </router-link>
                 </div>
 
                 <!-- 正常无异常状态 -->
@@ -237,7 +239,6 @@
                 <div class="flex flex-wrap items-center justify-between gap-2 shrink-0">
                   <div>
                     <h2 class="text-ios-label tracking-normal text-base font-semibold leading-normal">节点流量</h2>
-                    <p class="text-xs text-ios-tertiary mt-0.5">节点吞吐与用量分布</p>
                   </div>
                   <!-- 维度切换药丸按钮 -->
                   <div class="inline-flex rounded-lg bg-black/[0.05] p-0.5 text-xs font-medium select-none">
@@ -327,7 +328,6 @@
                 <div class="flex-1 min-h-0 flex flex-col space-y-1.5">
                   <div class="flex items-center justify-between text-xs font-semibold text-ios-secondary px-0.5 shrink-0">
                     <span>各节点用量排行</span>
-                    <span class="text-xs text-ios-tertiary font-normal">实时监控</span>
                   </div>
 
                   <EmptyState
@@ -342,10 +342,11 @@
                   />
 
                   <div v-else class="space-y-1 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin">
-                    <div
+                    <router-link
                       v-for="(item, index) in sortedNodeTrafficList"
                       :key="item.node.id"
-                      class="px-2 py-1 rounded-xl border border-black/[0.04] bg-[#FAFAFA]/70 hover:bg-[#FAFAFA] transition-all grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 text-xs"
+                      :to="`/nodes/${item.node.id}`"
+                      class="row-link px-2 py-1 rounded-xl border border-black/[0.04] bg-[#FAFAFA]/70 hover:bg-[#FAFAFA] transition-all grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 text-xs"
                     >
                       <div class="flex items-center gap-1.5 min-w-0">
                         <span
@@ -365,13 +366,7 @@
                           :title="nodeStatusLabel(item.node)"
                         ></span>
 
-                        <router-link
-                          :to="`/nodes/${item.node.id}`"
-                          class="font-medium text-ios-label hover:text-ios-blue truncate"
-                          :title="item.node.name"
-                        >
-                          {{ item.node.name }}
-                        </router-link>
+                        <span class="font-medium text-ios-label truncate" :title="item.node.name">{{ item.node.name }}</span>
                       </div>
                       <span class="text-ios-label text-xs font-semibold tabular-nums text-right">
                         <TrafficValue v-if="item.measured" :bytes="item.traffic" /><span v-else>—</span>
@@ -389,15 +384,11 @@
                           :style="{ width: `${item.traffic > 0 ? item.percent : 0}%` }"
                         ></div>
                       </div>
-                    </div>
+                    </router-link>
                   </div>
 
                   <!-- 底端辅助栏 -->
-                  <div class="pt-2 border-t border-black/[0.04] flex flex-wrap items-center justify-between gap-2 text-xs text-ios-tertiary shrink-0">
-                    <span class="flex items-center gap-1.5">
-                      <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                      已接入 {{ allNodes.length }} 个节点
-                    </span>
+                  <div class="pt-2 border-t border-black/[0.04] flex justify-end text-xs text-ios-tertiary shrink-0">
                     <router-link to="/nodes" class="hover:text-ios-blue transition-colors font-medium">
                       节点管理 &rarr;
                     </router-link>
@@ -419,7 +410,6 @@
               <div class="flex flex-wrap items-center justify-between gap-2 shrink-0">
                 <div>
                   <h2 class="text-ios-label tracking-normal text-base font-semibold leading-normal">用户用量与到期</h2>
-                  <p class="text-xs text-ios-tertiary mt-0.5">额度使用进度与续约提醒</p>
                 </div>
                 <router-link to="/users" class="text-xs font-semibold text-ios-blue hover:underline">
                   全部用户 &rarr;
@@ -431,16 +421,14 @@
               </div>
 
               <div v-else class="space-y-2 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin">
-                <div
+                <router-link
                   v-for="u in topAttentionUsers"
                   :key="u.id"
-                  class="p-2.5 rounded-2xl border border-black/[0.04] bg-[#FAFAFA] space-y-1.5 text-xs"
+                  :to="`/users?user=${u.id}`"
+                  class="row-link block p-2.5 rounded-2xl border border-black/[0.04] bg-[#FAFAFA] space-y-1.5 text-xs"
                 >
                   <div class="flex items-center justify-between gap-2">
                     <div class="flex items-center gap-2 truncate">
-                      <span class="text-xs font-semibold px-1.5 py-0.5 rounded-md bg-blue-50 text-ios-blue border border-blue-200/60 shrink-0">
-                        账户
-                      </span>
                       <span class="font-semibold text-ios-label truncate">
                         {{ u.displayName || u.username }}
                       </span>
@@ -448,7 +436,7 @@
 
                     <span
                       :class="[
-                        'text-xs font-medium px-2 py-0.5 rounded-full shrink-0',
+                        'text-xs shrink-0',
                         getUserExpiryBadgeClass(u)
                       ]"
                     >
@@ -470,7 +458,7 @@
                       ></div>
                     </div>
                   </div>
-                </div>
+                </router-link>
               </div>
             </section>
 
@@ -484,7 +472,6 @@
               <div class="flex flex-wrap items-center justify-between gap-2 shrink-0">
                 <div>
                   <h2 class="text-ios-label tracking-normal text-base font-semibold leading-normal">近期阻断</h2>
-                  <p class="text-xs text-ios-tertiary mt-0.5">最近被拦截的访问</p>
                 </div>
                 <router-link to="/access?tab=blocked" class="text-xs font-semibold text-ios-blue hover:underline">
                   全部阻断 &rarr;
@@ -542,9 +529,12 @@
 </template>
 
 <script setup lang="ts">
+import { instantLoad } from '../../../app/instantLoad';
 import { formatBytes } from '../../../app/bytes';
 import { ref, computed, onMounted, onUnmounted } from 'vue';
-import { useRoute } from 'vue-router';
+import { pageMemory } from '../../../app/pageMemory';
+import { rememberNodes } from '../../nodes/nodeSnapshots';
+import { onBeforeRouteLeave, useRoute } from 'vue-router';
 import { dashboardAPI, type DashboardBase } from '../api';
 import { liveSummary } from '../liveSummary';
 import { allPages } from '../../../app/pagination';
@@ -769,7 +759,7 @@ const pendingIssues = computed<PendingIssue[]>(() => {
     if (display.key === 'offline') {
       issues.push({
         title: `节点离线: ${n.name}`,
-        desc: '节点离线，心跳中断。',
+        desc: '心跳中断。',
         tag: connectAddress(n) || '未设置连接地址',
         level: 'danger',
         link: `/nodes/${n.id}`
@@ -828,7 +818,7 @@ const pendingIssues = computed<PendingIssue[]>(() => {
         desc: `已消耗超出授权配额 (${formatGiB(u.usedTraffic)} / ${formatGiB(u.trafficLimit)})。`,
         tag: `@${u.username}`,
         level: 'warning',
-        link: `/users/${u.id}`
+        link: `/users?user=${u.id}`
       });
     }
     const rank = userAttentionRank(u, Date.now());
@@ -838,7 +828,7 @@ const pendingIssues = computed<PendingIssue[]>(() => {
         desc: getUserExpiryLabel(u),
         tag: `@${u.username}`,
         level: 'warning',
-        link: `/users/${u.id}`
+        link: `/users?user=${u.id}`
       });
     }
   }
@@ -904,21 +894,21 @@ function latestFailedRevisions(revisions: Revision[]): Revision[] {
 }
 
 function getUserExpiryBadgeClass(u: UserSummary): string {
-  if (u.status !== 'active') return 'bg-black/[0.03] text-ios-secondary';
+  if (u.status !== 'active') return 'text-ios-secondary';
   if (u.trafficLimit && u.usedTraffic >= u.trafficLimit) {
-    return 'bg-rose-50 text-ios-red border border-rose-200/80';
+    return 'px-2 py-0.5 rounded-full font-medium bg-rose-50 text-ios-red border border-rose-200/80';
   }
   if (!u.expiresAt) {
-    return 'bg-black/[0.03] text-ios-secondary';
+    return 'text-ios-secondary';
   }
   const diffDays = (new Date(u.expiresAt).getTime() - Date.now()) / (1000 * 3600 * 24);
   if (diffDays <= 0) {
-    return 'bg-rose-50 text-ios-red border border-rose-200/80';
+    return 'px-2 py-0.5 rounded-full font-medium bg-rose-50 text-ios-red border border-rose-200/80';
   }
   if (diffDays <= 7) {
-    return 'bg-amber-50 text-amber-700 border border-amber-200/80';
+    return 'px-2 py-0.5 rounded-full font-medium bg-amber-50 text-amber-700 border border-amber-200/80';
   }
-  return 'bg-emerald-50 text-emerald-600 border border-emerald-200/80';
+  return 'badge-plain';
 }
 
 function getUserExpiryLabel(u: UserSummary): string {
@@ -964,6 +954,11 @@ async function loadDashboard() {
   }
 }
 
+const memory = pageMemory(() => 'dashboard', () => ({ dashboard: dashboard.value, nodes: allNodes.value, users: allUsers.value }), saved => {
+  dashboard.value = saved.dashboard; allRevisions.value = saved.dashboard?.revisions ?? [];
+  inventoryNodes.value = saved.nodes; allUsers.value = saved.users;
+  nodesReady.value = true; usersReady.value = true;
+});
 let refreshing = false;
 async function loadAll(silent = false) {
   if (refreshing) return;
@@ -971,6 +966,7 @@ async function loadAll(silent = false) {
   if (!silent) loading.value = true;
   try {
     await Promise.all([loadDashboard(), loadTrafficData()]);
+    if (!firstLoad.value && !error.value && !nodesError.value && !usersError.value) memory.confirm();
   } finally {
     loading.value = false;
     refreshing = false;
@@ -984,8 +980,12 @@ function refreshAll() {
   void loadAll();
   void refreshStatistics(true);
 }
+// One skeleton covers the first read; a failed read shows the page and its error.
+const firstLoad = computed(() => !(dashboard.value && nodesReady.value && usersReady.value) && !error.value && !nodesError.value && !usersError.value);
 onMounted(() => {
-  void loadAll();
+  // Heartbeats are judged by the clock of that visit until a fresh status arrives.
+  if (memory.restore()) statusNow.value = memory.at;
+  void instantLoad(loadAll);
   document.addEventListener('visibilitychange', visibilityChanged);
   window.addEventListener('proxy-node-status', onNodeStatus);
   timer = setInterval(() => {
@@ -993,6 +993,8 @@ onMounted(() => {
   }, 30000);
 });
 
+// A server opened from here shows what this page displayed until its own read.
+onBeforeRouteLeave(() => { if (nodesReady.value) rememberNodes(allNodes.value, statusNow.value); });
 onUnmounted(() => {
   displayReadAgain = false;
   if (timer) clearInterval(timer);

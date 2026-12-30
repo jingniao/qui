@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-6">
-    <PageHeader title="服务器列表" parent="服务器" description="查看服务器运行状态、流量与续费信息。">
-      <template #actions><button v-if="isOwner" class="ios-btn-primary" @click="enrollment?.open()">新增服务器</button></template>
+    <PageHeader title="服务器列表" parent="服务器">
+      <template #actions><PageSettings v-if="isOwner" title="接入设置" :panels="settingsPanels" /><button v-if="isOwner" class="ios-btn-primary" @click="enrollment?.open()">新增服务器</button></template>
     </PageHeader>
 
     <!-- Search, Filter & View Mode Toolbar -->
@@ -55,7 +55,8 @@
 
     <p v-if="error && inventoryScope === deleted" role="status" class="text-sm text-ios-red">{{ error }}</p>
     <ErrorState v-if="error && inventoryScope !== deleted" :message="error" @retry="load" />
-    <LoadingSkeleton v-else-if="loading && inventoryScope !== deleted" />
+    <LoadingSkeleton v-else-if="loading && inventoryScope !== deleted && displayMode === 'grid'" variant="cards" :rows="8" grid-class="grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" card-class="h-[301px]" />
+    <LoadingSkeleton v-else-if="loading && inventoryScope !== deleted" variant="table" :rows="8" :columns="8" />
     <template v-else>
       <p v-if="warnings.length || inventoryWarnings.length" role="status" class="text-sm text-ios-orange">{{ [...warnings, ...inventoryWarnings].join('；') }}</p>
       <p v-if="filtered.length && statisticsNotice" role="status" class="text-xs text-ios-secondary">{{ statisticsNotice }}</p>
@@ -74,6 +75,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import { instantLoad, readClock } from '../../../app/instantLoad';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import ServerCardGrid from '../components/ServerCardGrid.vue';
@@ -90,8 +92,13 @@ import { choices } from '../../proxy/api';
 import { getNodeMeta, hasNodeMeta, loadNodeMetadata } from '../nodeMeta';
 import { serverRow } from '../components/serverListModel';
 import { applyServerOrder, matchesTag, reorderServer, tagOptions, UNTAGGED } from '../serverOrder';
+import { recallInventory, rememberInventory } from '../nodeSnapshots';
 import { applyRuntimeSnapshot, RuntimeFeed, type RuntimeSnapshot, type RuntimeSnapshotList } from '../runtimeSnapshots';
 import PageHeader from '../../../components/PageHeader.vue';
+import PageSettings from '../../../components/PageSettings.vue';
+import InstallEndpointPanel from '../../system/components/InstallEndpointPanel.vue';
+import TuningAutoApplyPanel from '../../system/components/TuningAutoApplyPanel.vue';
+import LatencyTargetsPanel from '../../system/components/LatencyTargetsPanel.vue';
 import Pagination from '../../../components/Pagination.vue';
 import ErrorState from '../../../components/ErrorState.vue';
 import EmptyState from '../../../components/EmptyState.vue';
@@ -100,6 +107,8 @@ import ServerInventory from '../components/ServerInventory.vue';
 import ServerEnrollment from '../components/ServerEnrollment.vue';
 import ServerDeleteDialog from '../components/ServerDeleteDialog.vue';
 import ServerBulkActions from '../components/ServerBulkActions.vue';
+
+const settingsPanels = [InstallEndpointPanel, TuningAutoApplyPanel, LatencyTargetsPanel];
 const displayMode = ref<'grid' | 'list'>(localStorage.getItem('qui_server_display_mode') === 'list' ? 'list' : 'grid');
 function setDisplayMode(mode: 'grid' | 'list') {
   displayMode.value = mode;
@@ -222,6 +231,19 @@ let inventoryInvalidation = 0, inventoryConfirmed = 0, lastInventorySuccess = 0;
 const staticInventoryInterval = 5 * 60 * 1000;
 let staticInventoryTimer: ReturnType<typeof setTimeout> | undefined;
 
+// Show the inventory of the last visit while load() reads the current one. The
+// clock stays at that visit until a fresh status arrives.
+function showRemembered() {
+  const remembered = deleted.value ? undefined : recallInventory();
+  if (!remembered) return;
+  now.value = remembered.at;
+  savedOrder.value = remembered.order;
+  orderIds.value = remembered.order.ids;
+  inventory = remembered.nodes;
+  inventoryScope.value = false;
+  updateVisibleInventory();
+}
+
 function refreshAll() {
   void load();
   void refreshStatistics(true);
@@ -251,6 +273,7 @@ async function load() {
   loading.value = true; error.value = '';
   try {
     const groupsRead = Promise.allSettled([isOwner.value ? choices(groupAPI.list) : Promise.resolve([] as NodeGroup[])]);
+    const metaRead = Promise.allSettled([loadNodeMetadata(deleted.value)]);
     const [serverResult, orderResult] = await Promise.allSettled([
       choices((index, size) => nodeAPI.list(index, '', deleted.value, size)),
       nodeAPI.serverOrder()
@@ -272,7 +295,7 @@ async function load() {
     } else if (read === inventoryRead) {
       refreshStaticInventory();
     }
-    const [metaResult] = await Promise.allSettled([loadNodeMetadata(deleted.value)]);
+    const [metaResult] = await metaRead;
     if (read === inventoryRead && visibleGeneration === visibilityGeneration) {
       inventoryWarnings.value = metaResult.status === 'rejected' ? [`元数据读取失败：${(metaResult.reason as Error).message}`] : [];
       if (metaResult.status === 'fulfilled') confirmInventory(invalidation);
@@ -363,7 +386,7 @@ async function calibrateRuntime() {
     const previousInventory = runtime.inventoryRevision;
     if (!runtime.calibrate(snapshot)) return;
     updateVisibleInventory();
-    now.value = Date.now();
+    now.value = readClock();
     statusFresh.value = true;
     if (previousGeneration && (previousGeneration !== runtime.generation || previousInventory !== runtime.inventoryRevision)) {
       refreshStaticInventory();
@@ -441,7 +464,8 @@ onMounted(() => {
   window.addEventListener('proxy-node-status', onNodeStatus);
   window.addEventListener('proxy-deployment-status', refreshStaticInventory);
   document.addEventListener('visibilitychange', onVisibilityChange);
-  void load();
+  showRemembered();
+  void instantLoad(load);
   // Keep the last snapshot's clock until the foreground refresh succeeds.
   timer = setInterval(() => { if (document.visibilityState === 'visible' && statusFresh.value) now.value = Date.now(); }, 5000);
   fallbackTimer = setInterval(() => {
@@ -451,6 +475,7 @@ onMounted(() => {
 onBeforeRouteLeave(async () => {
   // The out-in layout creates a fresh queue when this page is entered again.
   await saveOrder();
+  if (!deleted.value && inventoryScope.value === false) rememberInventory({ nodes: nodes.value, order: savedOrder.value, at: now.value });
 });
 onUnmounted(() => {
   generation++;

@@ -1,12 +1,7 @@
 <template>
   <section class="panel-card p-6 space-y-5">
     <div class="flex flex-wrap justify-between items-center gap-3">
-      <div>
-        <h2 class="text-ios-label text-base font-semibold leading-normal">延迟监控目标库</h2>
-        <p class="text-xs text-ios-secondary mt-1">
-          管理系统探针目标库，并设置全局默认延迟检测目标（最多 5 个）。自定义服务器检测目标可在各服务器详情中单独指定。
-        </p>
-      </div>
+      <h3 class="text-ios-label text-base font-semibold leading-normal">延迟监控目标</h3>
       <div v-if="isOwner" class="flex items-center gap-2">
         <button class="ios-btn-primary" :disabled="loading || saving" @click="startAdd">
           + 添加目标
@@ -20,9 +15,9 @@
     <p v-if="error" role="alert" class="text-sm text-ios-red">{{ error }}</p>
 
     <div v-if="showingForm && isOwner" class="p-4 rounded-xl border border-ios-separator bg-ios-bg/40 max-w-2xl space-y-3">
-      <h3 class="text-ios-label text-base font-semibold leading-normal">
+      <h4 class="text-ios-label text-sm font-semibold leading-normal">
         {{ editingTarget ? '编辑探测目标' : '添加探测目标' }}
-      </h3>
+      </h4>
       <ProbeTargetForm
         :model-value="editingTarget"
         :busy="saving"
@@ -35,12 +30,10 @@
       />
     </div>
 
-    <LoadingSkeleton v-if="loading && !targets.length" />
-
-    <template v-else-if="targets.length">
-      <DataTable>
+    <template v-if="targets.length">
+      <DataTable min-width="min-w-[34rem]">
         <template #header>
-          <th>目标标签</th>
+          <th>名称</th>
           <th>主机与端口</th>
           <th>非公网地址</th>
           <th>系统默认 ({{ scheduledCount }}/5)</th>
@@ -64,13 +57,11 @@
               <label v-if="isOwner && (target.scheduled || scheduledCount < 5)" class="inline-flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
+                  aria-label="设为系统默认"
                   :checked="target.scheduled"
                   :disabled="saving"
                   @change="toggleScheduled(target, $event)"
                 />
-                <span class="text-xs" :class="target.scheduled ? 'text-ios-blue font-medium' : 'text-ios-secondary'">
-                  {{ target.scheduled ? '默认目标' : '未设' }}
-                </span>
               </label>
               <StatusBadge
                 v-else
@@ -104,7 +95,6 @@
     <EmptyState
       v-else-if="!loading"
       title="尚无探测目标"
-      description="点击上方“添加目标”创建第一个探针目标。"
     />
 
     <ConfirmDialog
@@ -130,8 +120,8 @@ import DataTable from '../../../components/DataTable.vue';
 import StatusBadge from '../../../components/StatusBadge.vue';
 import ConfirmDialog from '../../../components/ConfirmDialog.vue';
 import EmptyState from '../../../components/EmptyState.vue';
-import LoadingSkeleton from '../../../components/LoadingSkeleton.vue';
 
+const emit = defineEmits<{ (e: 'settled'): void }>();
 const targets = ref<ProbeTarget[]>([]);
 const loading = ref(false);
 const saving = ref(false);
@@ -152,6 +142,7 @@ async function load() {
     error.value = err.message || '读取探测目标失败';
   } finally {
     loading.value = false;
+    emit('settled');
   }
 }
 

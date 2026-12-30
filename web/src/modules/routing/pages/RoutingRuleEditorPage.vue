@@ -3,7 +3,6 @@
     <PageHeader
       :title="editingId ? '编辑节点策略' : '新建节点策略'"
       parent="分流控制"
-      description="配置服务器端的分流与访问控制规则。保存为草稿后，需发布到对应节点生效。"
     >
       <template #actions>
         <router-link to="/routing/rules" class="ios-btn-secondary">
@@ -13,7 +12,7 @@
     </PageHeader>
 
     <ErrorState v-if="error" :message="error" @retry="load" />
-    <LoadingSkeleton v-else-if="loading && !detailReady" />
+    <LoadingSkeleton v-else-if="loading && !detailReady" variant="cards" :rows="4" grid-class="grid-cols-1" card-class="h-52" />
 
     <form v-else @submit.prevent="save" class="space-y-5">
       <!-- 1. 基础信息 -->
@@ -21,10 +20,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2 pb-3.5 mb-5 border-b border-black/[0.06]">
           <h2 class="text-base font-semibold leading-normal text-ios-label">基础信息</h2>
           <span
-            class="inline-flex items-center gap-1.5 px-2.5 min-h-[24px] rounded-full text-xs font-medium leading-normal border"
-            :class="form.enabled
-              ? 'bg-ios-green/10 text-ios-green border-ios-green/20'
-              : 'bg-ios-bg text-ios-tertiary border-black/[0.08]'"
+            class="inline-flex items-center gap-1.5 px-2.5 min-h-[24px] rounded-full text-xs font-medium leading-normal border badge-plain"
           >
             <span class="w-1.5 h-1.5 rounded-full shrink-0" :class="form.enabled ? 'bg-ios-green' : 'bg-ios-quaternary'"></span>
             <span>{{ form.enabled ? '策略已启用' : '策略已禁用' }}</span>
@@ -79,10 +75,7 @@
             <p class="text-xs text-ios-tertiary mt-0.5">用户和节点组二选一，每类可多选。入口服务器可另选，策略只对同时符合的流量生效。未勾选的类别不限范围。</p>
           </div>
           <span
-            class="inline-flex items-center px-2.5 min-h-[24px] rounded-full text-xs font-medium leading-normal border tabular-nums"
-            :class="selectedUserCount || selectedNodeCount || selectedGroupCount
-              ? 'bg-ios-blue/10 text-ios-blue border-ios-blue/20'
-              : 'bg-ios-bg text-ios-secondary border-black/[0.06]'"
+            class="inline-flex items-center px-2.5 min-h-[24px] rounded-full text-xs font-medium leading-normal border tabular-nums badge-plain"
           >
             {{ scopeSummaryText }}
           </span>
@@ -92,11 +85,10 @@
           <!-- 限定入口服务器节点 -->
           <div role="group" aria-label="限定入口服务器节点" class="p-3 rounded-2xl bg-ios-bg/75 border border-black/[0.05]">
             <div class="flex items-center justify-between gap-2 mb-2.5">
-              <span class="text-xs font-medium text-ios-secondary">限定入口服务器节点</span>
               <div class="flex items-center gap-2">
+                <span class="text-xs font-medium text-ios-secondary">限定入口服务器节点</span>
                 <span
-                  class="px-2 py-0.5 rounded-full text-xs font-medium tabular-nums"
-                  :class="selectedNodeCount ? 'bg-ios-blue/10 text-ios-blue' : 'bg-white text-ios-tertiary border border-black/[0.06]'"
+                  class="px-2 py-0.5 rounded-full text-xs font-medium tabular-nums badge-plain"
                 >
                   {{ selectedNodeCount ? `已选 ${selectedNodeCount} / ${nodes.length}` : '全部节点' }}
                 </span>
@@ -170,8 +162,7 @@
               <span class="text-xs font-medium text-ios-secondary">限定用户</span>
               <div class="flex items-center gap-2">
                 <span
-                  class="px-2 py-0.5 rounded-full text-xs font-medium tabular-nums"
-                  :class="selectedUserCount ? 'bg-ios-blue/10 text-ios-blue' : 'bg-white text-ios-tertiary border border-black/[0.06]'"
+                  class="px-2 py-0.5 rounded-full text-xs font-medium tabular-nums badge-plain"
                 >
                   {{ selectedUserCount ? `已选 ${selectedUserCount} / ${users.length}` : '全部用户' }}
                 </span>
@@ -231,8 +222,7 @@
               <span class="text-xs font-medium text-ios-secondary">限定入口节点分组</span>
               <div class="flex items-center gap-2">
                 <span
-                  class="px-2 py-0.5 rounded-full text-xs font-medium tabular-nums"
-                  :class="selectedGroupCount ? 'bg-ios-blue/10 text-ios-blue' : 'bg-white text-ios-tertiary border border-black/[0.06]'"
+                  class="px-2 py-0.5 rounded-full text-xs font-medium tabular-nums badge-plain"
                 >
                   {{ selectedGroupCount ? `已选 ${selectedGroupCount} / ${groups.length}` : '全部分组' }}
                 </span>
@@ -303,10 +293,7 @@
             <p class="text-xs text-ios-tertiary mt-0.5">以下四类目标条件满足任意一项即触发；全部留空则匹配所有目标地址。</p>
           </div>
           <span
-            class="inline-flex items-center px-2.5 min-h-[24px] rounded-full text-xs font-medium leading-normal border tabular-nums"
-            :class="totalMatchCount
-              ? 'bg-ios-blue/10 text-ios-blue border-ios-blue/20'
-              : 'bg-ios-bg text-ios-tertiary border-black/[0.06]'"
+            class="inline-flex items-center px-2.5 min-h-[24px] rounded-full text-xs font-medium leading-normal border tabular-nums badge-plain"
           >
             {{ totalMatchCount ? `已配置 ${totalMatchCount} 项条件` : '全部目标地址' }}
           </span>
@@ -369,8 +356,7 @@
             <span class="text-xs font-medium text-ios-secondary">关联统一规则集</span>
             <div class="flex items-center gap-2">
               <span
-                class="px-2 py-0.5 rounded-full text-xs font-medium tabular-nums"
-                :class="selectedServiceCount ? 'bg-ios-blue/10 text-ios-blue' : 'bg-white text-ios-tertiary border border-black/[0.06]'"
+                class="px-2 py-0.5 rounded-full text-xs font-medium tabular-nums badge-plain"
               >
                 {{ selectedServiceCount ? `已选 ${selectedServiceCount} / ${services.length}` : '未选择' }}
               </span>
@@ -426,7 +412,6 @@
       <section class="panel-card p-6">
         <div class="pb-3.5 mb-5 border-b border-black/[0.06]">
           <h2 class="text-base font-semibold leading-normal text-ios-label">执行动作</h2>
-          <p class="text-xs text-ios-tertiary mt-0.5">流量命中本策略后，由服务器节点执行的出站或拦截行为。</p>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
@@ -476,7 +461,7 @@
             <strong>服务器阻断</strong>：命中流量将在服务器节点侧直接拒绝。
           </template>
           <template v-else-if="serverEgress">
-            使用最终出站服务器的强制出站 IP，未配置时使用系统默认地址。{{ form.action.type === 'ServerEgressGroup' ? '按组内顺序选择可用服务器，全部不可用时阻断。' : '目标不可用时阻断。' }}
+            使用最终出站服务器的整台服务器出口 IP，未配置时使用系统默认地址。{{ form.action.type === 'ServerEgressGroup' ? '按组内顺序选择可用服务器，全部不可用时阻断。' : '目标不可用时阻断。' }}
           </template>
           <template v-else>
             保留原有旧策略目标与失败容灾行为；切换到新动作类型后将按新动作规则执行。
@@ -498,7 +483,6 @@
       <section class="panel-card p-6">
         <div class="pb-3.5 mb-5 border-b border-black/[0.06]">
           <h2 class="text-base font-semibold leading-normal text-ios-label">记录与备注</h2>
-          <p class="text-xs text-ios-tertiary mt-0.5">控制命中该策略时的审计记录选项及维护说明。</p>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">

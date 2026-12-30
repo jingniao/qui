@@ -1,6 +1,18 @@
-import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
+import { createRouter, createWebHistory, loadRouteLocation, type RouteRecordRaw } from 'vue-router';
 import { setupNavigationGuards } from './guards';
 import { adminEntryPage } from './adminEntry';
+import { authState } from './auth';
+import { trackNavigation } from './navigationProgress';
+
+// `/system/settings?tab=…` addresses whose settings now open on the page of their feature.
+const movedSettings: Record<string, string> = {
+  clash: '/routing/client',
+  clashRules: '/routing/client',
+  accessLog: '/access?settings=1',
+  latency: '/nodes?settings=1',
+  subscription: '/routing/client?settings=1',
+  backup: '/system/backups?settings=1'
+};
 
 const routes: RouteRecordRaw[] = [
   // The site root is the user portal login (v1.5.4). It must stay ahead of the
@@ -53,12 +65,8 @@ const routes: RouteRecordRaw[] = [
         component: () => import('../modules/users/pages/UserListPage.vue'),
         meta: { title: '用户', parent: '用户管理' }
       },
-      {
-        path: 'users/:id',
-        name: 'UserDetail',
-        component: () => import('../modules/users/pages/UserDetailPage.vue'),
-        meta: { title: '用户详情', parent: '用户管理' }
-      },
+      // The user opens beside the list; addresses of the former detail page still work.
+      { path: 'users/:id', redirect: to => ({ path: '/users', query: { user: to.params.id } }) },
 
       { path: 'nodes/versions', component: () => import('../modules/nodes/pages/NodeVersionsPage.vue'), meta: { title: '版本与更新', parent: '服务器' } },
       { path: 'proxy/groups', component: () => import('../modules/proxy/pages/LineGroupPage.vue'), meta: { title: '节点分组', parent: '节点配置' } },
@@ -155,6 +163,8 @@ const routes: RouteRecordRaw[] = [
         path: 'system/settings',
         name: 'SystemSettings',
         component: () => import('../modules/system/pages/SettingsPage.vue'),
+        // Old addresses of settings that moved to the page of their feature.
+        beforeEnter: to => movedSettings[String(to.query.tab)] ?? true,
         meta: { title: '系统设置', parent: '系统管理' }
       }
     ]
@@ -175,6 +185,13 @@ export const router = createRouter({
   }
 });
 
+trackNavigation(router);
+// Fetch the first page's code while the session is being read, not after it.
+router.beforeEach(to => {
+  if (authState.ready || !to.meta.adminPage) return;
+  // The navigation loads the same code and reports its failure.
+  void loadRouteLocation(to).catch(() => {});
+});
 router.beforeEach(setupNavigationGuards);
 
 // Pages are lazy chunks with hashed names. After the panel is upgraded, a tab

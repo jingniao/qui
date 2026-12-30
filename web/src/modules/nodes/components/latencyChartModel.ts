@@ -1,29 +1,7 @@
 import type { LatencyPoint } from '../api';
-import { latencyMs, loss, rollingMedian, usable } from './latencySeries';
-import type { AxisUnit } from './serverMetricsModel';
-
-/** Target colours (hex: Chart.js draws on a canvas and cannot use Tailwind classes). */
-export const TARGET_COLORS = [
-  { stroke: '#f43f5e', bar: 'bg-rose-500' },
-  { stroke: '#06b6d4', bar: 'bg-teal-500' },
-  { stroke: '#8b5cf6', bar: 'bg-purple-500' },
-  { stroke: '#3b82f6', bar: 'bg-blue-500' },
-  { stroke: '#f59e0b', bar: 'bg-amber-500' }
-] as const;
-
-export function targetColor(index: number) {
-  return TARGET_COLORS[(index >= 0 ? index : 0) % TARGET_COLORS.length];
-}
-
-export interface LatencyChartDataset {
-  label: string;
-  color: string;
-  fill: boolean;
-  axis: 'y' | 'y1';
-  dash?: number[];
-  data: { x: number; y: number | null }[];
-  format: (value: number) => string;
-}
+import { latencyMs, loss, usable } from './latencySeries';
+import type { ChartDataset } from './MetricLineChart.vue';
+import { TREND_LINES } from './serverMetricsModel';
 
 /** One chart line with a break (null) at unusable samples and across gaps over 1.5 x the step. */
 export function chartLine(
@@ -49,45 +27,17 @@ export function chartLine(
 export const formatLatencyValue = (v: number) => `${Number.isInteger(v) ? v : v.toFixed(1)} ms`;
 export const formatLossValue = (v: number) => `${Number.isInteger(v) ? v : v.toFixed(1)}%`;
 
-export interface LatencyChartOptions {
-  showLatency: boolean;
-  showLoss: boolean;
-  showSmooth: boolean;
-}
-
-/**
- * Chart datasets for the visible targets. Latency lines use the left axis; loss
- * (percent of failed probes per sample) is a dashed line on the right axis.
- * Smoothing only changes the latency line: loss and the card statistics always
- * come from the raw samples.
- */
+/** One line per target: the latency in ms, or the loss as percent of failed probes per sample. */
 export function buildLatencyDatasets(
   targets: { target: { id: string; label: string }; colorIndex: number; points: LatencyPoint[] }[],
   intervalSeconds: number,
-  options: LatencyChartOptions
-): LatencyChartDataset[] {
-  const out: LatencyChartDataset[] = [];
-  for (const { target, colorIndex, points } of targets) {
-    const color = targetColor(colorIndex).stroke;
-    if (options.showLatency) {
-      const shown = options.showSmooth ? rollingMedian(points, 5) : points;
-      out.push({
-        label: options.showLoss ? `${target.label} 延迟` : target.label, color, fill: !options.showLoss, axis: 'y',
-        data: chartLine(shown, intervalSeconds, p => (usable(p) ? latencyMs(p) : null)), format: formatLatencyValue
-      });
-    }
-    if (options.showLoss) {
-      out.push({
-        label: options.showLatency ? `${target.label} 丢包` : target.label, color, fill: false, axis: options.showLatency ? 'y1' : 'y', dash: [4, 3],
-        data: chartLine(points, intervalSeconds, p => { const l = loss(p); return l === null ? null : l * 100; }), format: formatLossValue
-      });
-    }
-  }
-  return out;
-}
-
-export function latencyAxes(options: LatencyChartOptions): { y: { unit: AxisUnit; max?: number }; y1?: { unit: AxisUnit; max?: number } } {
-  if (options.showLatency && options.showLoss) return { y: { unit: 'ms' }, y1: { unit: 'percent', max: 100 } };
-  if (options.showLoss) return { y: { unit: 'percent', max: 100 } };
-  return { y: { unit: 'ms' } };
+  kind: 'latency' | 'loss'
+): ChartDataset[] {
+  const value = kind === 'latency'
+    ? (p: LatencyPoint) => (usable(p) ? latencyMs(p) : null)
+    : (p: LatencyPoint) => { const l = loss(p); return l === null ? null : l * 100; };
+  return targets.map(({ target, colorIndex, points }) => ({
+    ...TREND_LINES[colorIndex], label: target.label, fill: targets.length === 1,
+    data: chartLine(points, intervalSeconds, value), format: kind === 'latency' ? formatLatencyValue : formatLossValue
+  }));
 }

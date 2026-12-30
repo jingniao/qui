@@ -23,6 +23,7 @@
       <div v-if="toast.title" class="font-semibold text-ios-label text-xs mb-0.5">{{ toast.title }}</div>
       <div class="text-xs text-ios-secondary leading-relaxed">{{ toast.message }}</div>
     </div>
+    <button v-if="toast.action" type="button" class="shrink-0 text-xs font-semibold leading-relaxed text-ios-blue hover:underline" @click="toast.action.run(); $emit('close')">{{ toast.action.label }}</button>
     <button
       @click="$emit('close')"
       class="text-ios-tertiary hover:text-ios-label shrink-0 text-sm ml-1"

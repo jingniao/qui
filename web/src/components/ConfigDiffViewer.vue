@@ -20,18 +20,11 @@
 
 <script setup lang="ts">
 import type { RevisionDiff } from '../modules/system/deploymentApi';
+import { categoryLabel, kindLabel } from '../modules/system/revisionText';
 defineProps<{ diff: RevisionDiff }>();
 
-function categoryLabel(cat: string) {
-  const map: Record<string, string> = {
-    users: '用户', credentials: '凭据', inbounds: '入站', outbounds: '出站',
-    outbound_groups: '出口组', proxy_chains: '代理链', policies: '分流规则', logging: '记录设置', network: '出站网络'
-  };
-  return map[cat] || cat;
-}
-function kindLabel(kind: string) { return ({ added: '新增', removed: '移除', modified: '修改' } as Record<string, string>)[kind] || kind; }
 function fieldLabel(field: string) {
-  return ({ enabled: '启用状态', expires_at: '到期时间', budget: '节点额度', user_id: '所属用户', device_id: '所属设备', protocol: '协议', internal: '内部中转', username: '账号', secret: '协议凭据', public_key: '公钥', listen: '监听地址', port: '端口', credential_ids: '允许凭据', credential_id: '使用凭据', egress_source_ip: '出口 IP', egress_source_mode: '出口 IP 使用方式', egress_source_list: '节点出口名单', default_outbound: '默认出口', subscription_visible: '订阅可见性', address: '目标地址', target_node_id: '目标节点', failure_policy: '失败策略', backup_target_id: '备用目标', support_tcp: 'TCP 支持', support_udp: 'UDP 支持', probe_url: '探测地址', probe_interval: '探测间隔', strategy: '选择方式', members: '成员', failover: '失败策略', node_ids: '节点顺序', outbound_ids: '每跳出站', final_outbound_id: '最终出站', priority: '优先级', scope: '生效范围', match: '匹配条件', action: '执行动作', name: '名称', timezone: '时区', logging: '记录选项', domain_only: '仅记录域名', 'settings.transport': '传输方式', 'settings.security': '安全方式', 'settings.server_name': '服务器名称', 'settings.method': '加密方式', 'settings.flow': '流控', 'settings.path': '传输路径', 'settings.service_name': '服务名称', 'settings.certificate_pem': 'TLS 证书', 'settings.private_key_pem': 'TLS 私钥', 'settings.trusted_ca_pem': '信任证书', 'settings.wireguard.secret_key': 'WireGuard 私钥', 'settings.wireguard.addresses': '隧道地址', 'settings.wireguard.mtu': '隧道 MTU', outbound_source_ip: '核心出站源 IP', outbound_interface: '核心出站网卡', host_source_ipv4: '服务器强制出站 IPv4', host_source_ipv6: '服务器强制出站 IPv6', outbound_source_mode: '核心出站 IP 使用方式', outbound_source_list: '核心出站名单', host_source_mode: '服务器出站 IP 使用方式', host_source_list: '服务器出站名单' } as Record<string, string>)[field] || field;
+  return ({ enabled: '启用状态', expires_at: '到期时间', budget: '节点额度', user_id: '所属用户', device_id: '所属设备', protocol: '协议', internal: '内部中转', username: '账号', secret: '协议凭据', public_key: '公钥', listen: '监听地址', port: '端口', credential_ids: '允许凭据', credential_id: '使用凭据', egress_source_ip: '出口 IP', egress_source_mode: '出口 IP 使用方式', egress_source_list: '节点出口名单', default_outbound: '默认出口', subscription_visible: '订阅可见性', address: '目标地址', target_node_id: '目标节点', failure_policy: '失败策略', backup_target_id: '备用目标', support_tcp: 'TCP 支持', support_udp: 'UDP 支持', probe_url: '探测地址', probe_interval: '探测间隔', strategy: '选择方式', members: '成员', failover: '失败策略', node_ids: '节点顺序', outbound_ids: '每跳出站', final_outbound_id: '最终出站', priority: '优先级', scope: '生效范围', match: '匹配条件', action: '执行动作', name: '名称', timezone: '时区', logging: '记录选项', domain_only: '仅记录域名', 'settings.transport': '传输方式', 'settings.security': '安全方式', 'settings.server_name': '服务器名称', 'settings.method': '加密方式', 'settings.flow': '流控', 'settings.path': '传输路径', 'settings.service_name': '服务名称', 'settings.certificate_pem': 'TLS 证书', 'settings.private_key_pem': 'TLS 私钥', 'settings.trusted_ca_pem': '信任证书', 'settings.wireguard.secret_key': 'WireGuard 私钥', 'settings.wireguard.addresses': '隧道地址', 'settings.wireguard.mtu': '隧道 MTU', outbound_source_ip: '代理流量出口 IP', outbound_interface: '代理流量网卡', host_source_ipv4: '整台服务器出口 IPv4', host_source_ipv6: '整台服务器出口 IPv6', outbound_source_mode: '代理流量出口用法', outbound_source_list: '代理流量名单', host_source_mode: '整台服务器出口用法', host_source_list: '整台服务器名单' } as Record<string, string>)[field] || field;
 }
 function valueLabel(value: string) {
   if (!value) return '未设置';

@@ -5,7 +5,7 @@
     <PageHeader v-if="!personal"
       title="客户端策略"
       parent="分流控制"
-      description="管理 Clash / Mihomo 客户端的分流规则、优先级、策略组与运行参数。通过完整配置订阅下发，用户更新订阅后生效。"
+      description="用户更新订阅后生效。"
     >
       <template #badge>
         <span
@@ -15,17 +15,11 @@
           <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
           <span>未保存草稿</span>
         </span>
-        <span
-          v-else
-          class="px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/60 inline-flex items-center gap-1.5"
-        >
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-          <span>已同步订阅配置</span>
-        </span>
       </template>
 
       <template #actions>
         <div class="flex items-center gap-2.5 min-w-0">
+          <PageSettings v-if="isOwner" title="订阅设置" :panels="settingsPanels" />
           <!-- 新建配置 -->
           <button
             type="button"
@@ -41,8 +35,10 @@
       </template>
     </PageHeader>
 
+    <ErrorState v-if="!personal && policiesError" :message="policiesError" @retry="loadConfiguration" />
+    <LoadingSkeleton v-else-if="!personal && !policiesReady" variant="cards" :rows="4" grid-class="!gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" card-class="h-[285px]" />
     <!-- 主页面：客户端策略配置卡片集合 (已建好的策略配置) -->
-    <div v-if="!personal && savedPolicies.length > 0" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+    <div v-else-if="!personal && savedPolicies.length > 0" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
       <div
         v-for="policy in savedPolicies"
         :key="policy.id"
@@ -58,14 +54,14 @@
               </p>
             </div>
             <span v-if="activePolicyId === policy.id"
-              class="shrink-0 text-xs bg-emerald-50 text-emerald-700 border border-emerald-200/80 font-bold px-2 py-0.5 rounded-full inline-flex items-center gap-1"
+              class="shrink-0 text-xs inline-flex items-center gap-1 text-ios-secondary"
             >
-              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
               已启用
             </span>
             <span
               v-else
-              class="shrink-0 text-xs bg-neutral-100 text-neutral-500 font-medium px-2 py-0.5 rounded-full"
+              class="shrink-0 text-xs text-ios-secondary"
             >
               未启用
             </span>
@@ -131,7 +127,7 @@
             v-else
             type="button"
             disabled
-            class="ios-btn-secondary h-8 px-2 rounded-xl font-semibold inline-flex items-center justify-center gap-1.5 bg-emerald-50 text-emerald-700 border-emerald-200/90 cursor-default opacity-100 shadow-2xs"
+            class="ios-btn-secondary h-8 px-2 rounded-xl font-semibold inline-flex items-center justify-center gap-1.5 text-ios-secondary cursor-default"
             title="该策略当前正在生效中"
           >
             <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
@@ -168,7 +164,6 @@
       </div>
       <div>
         <h3 class="text-neutral-900 text-sm font-semibold leading-normal">暂无客户端策略配置</h3>
-        <p class="text-xs text-neutral-500 mt-1">点击下方按钮创建首个分流策略</p>
       </div>
       <button
         type="button"
@@ -184,7 +179,7 @@
       :model-value="configModalVisible"
       @update:model-value="!$event && handleCloseModal()"
       :title="modalTitle"
-      :description="personal ? '' : '左侧选择配置模块，右侧修改模块内容。订阅模板保存后，客户端更新订阅后生效。'"
+      :description="personal ? '' : '保存后，客户端更新订阅才会生效。'"
       maxWidth="full"
       :max-width-class="simpleEdit ? 'max-w-[760px]' : 'max-w-[1400px] xl:max-w-[1520px] 2xl:max-w-[1640px] w-full'"
       :height-class="simpleEdit ? 'max-h-[92dvh]' : 'h-[88vh] max-h-[900px] min-h-[min(640px,92dvh)]'"
@@ -289,26 +284,25 @@
             <!-- 状态徽标 -->
             <span
               v-if="mod.id === 'groups'"
-              class="text-xs px-1.5 py-0.5 rounded-md font-mono bg-black/[0.04] text-neutral-600 shrink-0"
+              class="text-xs font-mono shrink-0 text-ios-secondary"
             >
               {{ clientConfig.proxyGroups.length }} 组
             </span>
             <span
               v-else-if="mod.id === 'rules'"
-              class="text-xs px-1.5 py-0.5 rounded-md font-mono bg-black/[0.04] text-neutral-600 shrink-0"
+              class="text-xs font-mono shrink-0 text-ios-secondary"
             >
               {{ clientConfig.rules.length }} 条
             </span>
             <span
               v-else-if="mod.id === 'dns'"
-              class="text-xs px-1.5 py-0.5 rounded-md font-medium shrink-0"
-              :class="clientConfig.extra.dns.enable ? 'bg-emerald-50 text-emerald-700' : 'bg-neutral-100 text-neutral-500'"
+              class="text-xs shrink-0 text-ios-secondary"
             >
               {{ clientConfig.extra.dns.enable ? '已启用' : '关闭' }}
             </span>
             <span
               v-else-if="mod.id === 'providers'"
-              class="text-xs px-1.5 py-0.5 rounded-md font-mono bg-black/[0.04] text-neutral-600 shrink-0"
+              class="text-xs font-mono shrink-0 text-ios-secondary"
             >
               {{ clientConfig.extra.providers.length + (personal ? personal.data.services.length + sets.length : serviceSets.length) }}
             </span>
@@ -439,7 +433,6 @@
                     :options="allowLanOptions"
                     @change="markDirty"
                   />
-                  <span class="text-xs text-neutral-400 mt-1 block">绑定 0.0.0.0 提供代理服务</span>
                 </div>
 
                 <div>
@@ -451,7 +444,6 @@
                     :options="logLevelOptions"
                     @change="markDirty"
                   />
-                  <span class="text-xs text-neutral-400 mt-1 block">客户端本地控制台输出等级</span>
                 </div>
               </div>
 
@@ -472,9 +464,6 @@
               <div>
                 <div class="flex items-center gap-2">
                   <h3 class="text-neutral-900 text-base font-semibold leading-normal">代理组编排 (Proxy Groups)</h3>
-                  <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-ios-blue font-semibold border border-blue-100">
-                    双层拓扑
-                  </span>
                 </div>
                 <p class="text-xs text-neutral-500 mt-0.5">
                   地区组按已保存的来源与关键词筛选。最终成员以服务器展开为准，预览见订阅预览；客户端延迟与实际出口未知。
@@ -547,7 +536,7 @@
                   ]"
                 >
                   <span>🎯 用途分组</span>
-                  <span class="text-xs px-1.5 py-0.2 rounded-full font-mono" :class="groupCategoryTab === 'service' ? 'bg-blue-100 text-blue-800 font-bold' : 'bg-neutral-200 text-neutral-600'">
+                  <span class="text-xs font-mono text-ios-secondary">
                     {{ serviceGroupsCount }}
                   </span>
                 </button>
@@ -563,7 +552,7 @@
                   ]"
                 >
                   <span>🌏 地区分组</span>
-                  <span class="text-xs px-1.5 py-0.2 rounded-full font-mono" :class="groupCategoryTab === 'region' ? 'bg-amber-100 text-amber-800 font-bold' : 'bg-neutral-200 text-neutral-600'">
+                  <span class="text-xs font-mono text-ios-secondary">
                     {{ regionGroupsCount }}
                   </span>
                 </button>
@@ -579,7 +568,7 @@
                   ]"
                 >
                   <span>🔀 全部 / 其他</span>
-                  <span class="text-xs px-1.5 py-0.2 rounded-full font-mono" :class="groupCategoryTab === 'all' ? 'bg-neutral-800 text-white font-bold' : 'bg-neutral-200 text-neutral-600'">
+                  <span class="text-xs font-mono text-ios-secondary">
                     {{ classifiedGroups.length }}
                   </span>
                 </button>
@@ -632,8 +621,7 @@
                       @change="renameGroup(item.group, $event.target as HTMLInputElement)"
                     />
                     <span
-                      class="text-xs px-2 py-0.5 rounded-full font-bold uppercase tracking-wider shrink-0 border"
-                      :class="item.category === 'service' ? 'bg-blue-50 text-ios-blue border-blue-200/80' : (item.category === 'region' ? 'bg-amber-50 text-amber-800 border-amber-200/80' : 'bg-purple-50 text-purple-700 border-purple-200/80')"
+                      class="text-xs px-2 py-0.5 rounded-full font-bold uppercase tracking-wider shrink-0 badge-plain"
                     >
                       {{ item.category === 'service' ? '用途分组' : (item.category === 'region' ? '地区分组' : '其他分组') }}
                     </span>
@@ -895,7 +883,7 @@
                             延迟未知
                           </span>
                         </div>
-                        <span class="absolute -top-1.5 -right-1 text-xs bg-emerald-600 text-white font-bold px-1.5 py-0.2 rounded-full shadow-2xs">
+                        <span class="absolute -top-1.5 -right-1 text-xs bg-white text-ios-secondary px-1.5 border border-black/[0.08] rounded-full">
                           运行时决定
                         </span>
                       </div>
@@ -989,7 +977,7 @@
                         <span
                           v-for="rg in getGroupsReferencingGroup(item.group.name)"
                           :key="rg.name"
-                          class="px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200/80 font-bold text-xs"
+                          class="text-xs text-ios-secondary"
                         >
                           🎯 {{ rg.name }}
                         </span>
@@ -1107,7 +1095,7 @@
               <div>
                 <div class="flex items-center gap-2">
                   <h3 class="text-neutral-900 text-base font-semibold leading-normal">分流规则列表 (Rules)</h3>
-                  <span class="text-xs px-2 py-0.5 rounded-full font-mono bg-neutral-100 text-neutral-600 font-medium">
+                  <span class="text-xs font-mono text-ios-secondary">
                     共 {{ clientConfig.rules.length }} 条
                   </span>
                 </div>
@@ -1270,7 +1258,7 @@
                       <td class="py-2.5 px-3">
                         <div class="flex items-center gap-1.5 flex-wrap">
                           <span
-                            :class="['px-2 py-0.5 rounded text-xs font-medium shrink-0', getRuleTypeBadgeClass(rule.type)]"
+                            class="text-xs text-ios-secondary shrink-0"
                             :title="'技术标识: ' + rule.type"
                           >
                             {{ getRuleTypeChineseName(rule.type) }}
@@ -1289,7 +1277,7 @@
                           <span v-else class="font-mono text-neutral-800 font-medium break-all">
                             {{ rule.payload }}
                           </span>
-                          <span v-if="rule.noResolve" class="text-xs bg-neutral-100 text-neutral-600 px-1 py-0.2 rounded font-mono" title="跳过 DNS 解析">
+                          <span v-if="rule.noResolve" class="text-xs font-mono text-ios-secondary" title="跳过 DNS 解析">
                             no-resolve
                           </span>
                         </div>
@@ -1427,7 +1415,7 @@
                       <td class="py-2.5 px-3.5 w-20 align-middle">
                         <div class="flex items-center gap-1.5">
                           <span class="text-xs" title="兜底规则，始终固定在列表末尾">🛡️</span>
-                          <span class="text-xs font-bold text-neutral-600 bg-black/[0.05] px-1.5 py-0.5 rounded">兜底</span>
+                          <span class="text-xs text-ios-secondary">兜底</span>
                         </div>
                       </td>
 
@@ -1742,7 +1730,7 @@
                     <td class="py-3.5 px-4">
                       <div class="flex items-center gap-2">
                         <span class="font-bold text-neutral-900 text-xs">{{ set.name }}</span>
-                        <span v-if="set.builtin" class="px-1.5 py-0.2 rounded text-xs font-bold bg-blue-50 text-ios-blue uppercase">
+                        <span v-if="set.builtin" class="text-xs text-ios-secondary">
                           内置
                         </span>
                       </div>
@@ -1751,7 +1739,7 @@
 
                     <!-- 2. 来源 / 版本 -->
                     <td class="py-3.5 px-3">
-                      <span class="font-mono font-bold text-neutral-700 bg-neutral-100 px-2 py-0.5 rounded-md text-xs">
+                      <span class="font-mono text-xs text-ios-secondary">
                         v{{ set.version || 1 }}
                       </span>
                       <span v-if="set.sources?.length" class="ml-1 text-xs text-neutral-500">
@@ -1847,8 +1835,8 @@
                   <div class="min-w-0 pr-3">
                     <div class="flex items-center gap-2">
                       <span class="text-xs font-bold text-neutral-900 font-mono">{{ prov.name }}</span>
-                      <span class="text-xs px-1.5 py-0.2 rounded bg-black/[0.04] text-neutral-600 font-mono">{{ prov.behavior }}</span>
-                      <span class="text-xs px-1.5 py-0.2 rounded bg-black/[0.04] text-neutral-600 font-mono">{{ prov.format }}</span>
+                      <span class="text-xs font-mono text-ios-secondary">{{ prov.behavior }}</span>
+                      <span class="text-xs font-mono text-ios-secondary">{{ prov.format }}</span>
                     </div>
                     <p class="text-xs text-neutral-400 truncate mt-0.5 font-mono">{{ prov.url }}</p>
                   </div>
@@ -2021,9 +2009,9 @@
             <div class="flex items-center justify-between">
               <div class="flex items-center gap-1.5">
                 <span class="font-bold text-neutral-900">{{ selectedRuleSetDetail.name }}</span>
-                <span v-if="selectedRuleSetDetail.builtin" class="px-1.5 py-0.2 rounded text-xs font-bold bg-blue-50 text-ios-blue uppercase">内置</span>
+                <span v-if="selectedRuleSetDetail.builtin" class="text-xs text-ios-secondary">内置</span>
               </div>
-              <span class="text-xs font-mono font-bold text-purple-700 bg-purple-100/80 px-2 py-0.5 rounded">v{{ selectedRuleSetDetail.version || 1 }}</span>
+              <span class="text-xs font-mono text-ios-secondary">v{{ selectedRuleSetDetail.version || 1 }}</span>
             </div>
             <p class="text-xs text-neutral-500">{{ selectedRuleSetDetail.description || '面板统一维护的服务分流规则集合' }}</p>
             <div class="text-xs text-neutral-600 flex items-center gap-2 font-mono">
@@ -2184,7 +2172,6 @@
     <FormDrawer
       v-model="providerDrawerVisible"
       title="添加外部规则集提供者"
-      description="配置客户端自远端订阅规则集 (rule-provider)。"
       :loading="saving"
       @confirm="addProvider"
     >
@@ -2262,9 +2249,13 @@
 </template>
 
 <script setup lang="ts">
+import { instantLoad } from '../../../app/instantLoad';
+import ErrorState from '../../../components/ErrorState.vue';
+import LoadingSkeleton from '../../../components/LoadingSkeleton.vue';
 import { formatTime as panelTime } from '../../../app/time';
 import { allPages } from '../../../app/pagination';
 import { ref, computed, onMounted, onUnmounted, h, watch } from 'vue';
+import { pageMemory } from '../../../app/pageMemory';
 import {
   clientPolicyAPI,
   clientPolicyProfilesAPI,
@@ -2294,6 +2285,8 @@ import { showToast } from '../../../app/api';
 import { APIError } from '../../../app/apiClient';
 import { authState, formatTime } from '../../../app/auth';
 import PageHeader from '../../../components/PageHeader.vue';
+import PageSettings from '../../../components/PageSettings.vue';
+import SubscriptionSettingsPanel from '../../system/components/SubscriptionSettingsPanel.vue';
 import FormDrawer from '../../../components/FormDrawer.vue';
 import ConfirmDialog from '../../../components/ConfirmDialog.vue';
 import ServiceSetEditor from '../components/ServiceSetEditor.vue';
@@ -2307,6 +2300,8 @@ import { nextTick } from 'vue';
 import SimplePolicyFields from '../../../portal/SimplePolicyFields.vue';
 import type { PersonalEditor } from '../../../portal/personalEditor';
 import type { RoutingLibrary } from '../../../portal/api';
+
+const settingsPanels = [SubscriptionSettingsPanel];
 
 const { personal } = defineProps<{personal?:PersonalEditor}>();
 const sets = ref<RoutingLibrary['sets']>([]);
@@ -3403,7 +3398,7 @@ function formatMemberBadge(member: string) {
     return {
       icon: '🔗',
       label: endpointDisplayName(member),
-      color: 'bg-blue-50 text-blue-700 border-blue-200/80',
+      color: 'bg-white text-ios-label border-black/[0.08]',
       desc: '单个节点'
     };
   }
@@ -3411,7 +3406,7 @@ function formatMemberBadge(member: string) {
     return {
       icon: '🌐',
       label: '全部节点 (@all)',
-      color: 'bg-blue-50 text-blue-700 border-blue-200/80',
+      color: 'bg-white text-ios-label border-black/[0.08]',
       desc: '包含分配给该用户的所有代理节点'
     };
   }
@@ -3419,7 +3414,7 @@ function formatMemberBadge(member: string) {
     return {
       icon: '🚀',
       label: 'DIRECT (直连)',
-      color: 'bg-emerald-50 text-emerald-700 border-emerald-200/80',
+      color: 'bg-white text-ios-label border-black/[0.08]',
       desc: '绕过代理，直接使用本地网络连接'
     };
   }
@@ -3427,7 +3422,7 @@ function formatMemberBadge(member: string) {
     return {
       icon: '🛑',
       label: 'REJECT (拦截)',
-      color: 'bg-rose-50 text-rose-700 border-rose-200/80',
+      color: 'bg-white text-ios-label border-black/[0.08]',
       desc: '客户端直接丢弃连接，用于去广告'
     };
   }
@@ -3437,7 +3432,7 @@ function formatMemberBadge(member: string) {
     return {
       icon: '📁',
       label: ng ? ('节点分组 · ' + ng.name) : ('分组 (' + id.slice(0, 8) + '...)'),
-      color: 'bg-purple-50 text-purple-700 border-purple-200/80',
+      color: 'bg-white text-ios-label border-black/[0.08]',
       desc: ng ? ('包含节点分组【' + ng.name + '】中的节点') : '系统节点分组'
     };
   }
@@ -4322,17 +4317,6 @@ function getRuleSetName(payload: string): string {
   return set ? set.name : (payload || '未指定规则集');
 }
 
-function getRuleTypeBadgeClass(type: ClientRuleType): string {
-  switch (type) {
-    case 'RULE-SET': return 'bg-purple-50 text-purple-700';
-    case 'IP-CIDR':
-    case 'IP-CIDR6': return 'bg-emerald-50 text-emerald-700';
-    case 'MATCH': return 'bg-neutral-100 text-neutral-600';
-    case 'GEOIP':
-    case 'GEOSITE': return 'bg-amber-50 text-amber-700';
-    default: return 'bg-blue-50 text-ios-blue';
-  }
-}
 
 function formatActionLabel(target: string): string {
   switch (target) {
@@ -4455,24 +4439,34 @@ function copyConfig() {
 }
 
 // 加载初始数据
+const policiesReady = ref(false);
+const policiesError = ref('');
+// The saved policies only; an edit always starts from the panel's own copy.
+const memory = pageMemory(() => 'client-policies', () => ({ policies: savedPolicies.value, activeId: activePolicyId.value, revision: activeRevision.value }),
+  saved => { savedPolicies.value = saved.policies; activePolicyId.value = saved.activeId; activeRevision.value = saved.revision; });
 async function loadConfiguration() {
   const current = editGeneration;
+  policiesError.value = '';
   try {
     if (isOwner.value) {
       await loadSavedPolicies();
+      policiesReady.value = true;
       const result = await clientPolicyProfilesAPI.get(activePolicyId.value);
       if (current !== editGeneration) return;
       const active = acceptProfile(result);
+      memory.confirm();
       clientConfig.value = JSON.parse(JSON.stringify(active.config));
     } else {
       clientConfig.value = await clientPolicyAPI.get();
+      policiesReady.value = true;
     }
     originalSnapshot.value = JSON.stringify(clientConfig.value);
     isDirty.value = false;
     loaded.value = true;
 
   } catch (e) {
-    showToast('载入客户端策略失败: ' + (e as Error).message, 'error');
+    if (policiesReady.value) showToast('载入客户端策略失败: ' + (e as Error).message, 'error');
+    else policiesError.value = '载入客户端策略失败: ' + (e as Error).message;
   }
 }
 
@@ -4519,8 +4513,7 @@ onMounted(() => {
     presetTemplates.value.unshift(custom);
     return;
   }
-  void loadConfiguration();
-  void loadChoices();
-  if (isOwner.value) void loadCandidates();
+  if (isOwner.value) policiesReady.value = memory.restore();
+  void instantLoad(() => Promise.all([loadConfiguration(), loadChoices(), isOwner.value ? loadCandidates() : undefined]), () => isDirty.value || configModalVisible.value);
 });
 </script>

@@ -3,7 +3,6 @@
       v-model="editDrawer"
       title="编辑服务器"
       width="lg"
-      description="修改服务器信息、续费价格、整机流量与维护状态。"
       :loading="editingSaving || fetchingLatest"
       @confirm="saveEdit"
     >

@@ -9,7 +9,7 @@
       <p v-if="error" role="alert" class="text-sm text-ios-red">{{ error }}</p>
       <p v-if="!isOwner" class="text-sm text-ios-secondary">当前权限无法读取入站与出站配置，请联系 Owner。</p>
       <template v-else>
-        <p v-if="loading && !inboundReady" class="text-sm text-ios-secondary">正在读取节点…</p>
+        <LoadingSkeleton v-if="loading && !inboundReady" variant="table" :rows="5" :columns="6" />
         <DataTable v-else-if="inbounds.length">
           <template #header>
             <th>节点 / 协议</th>
@@ -71,6 +71,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import LoadingSkeleton from '../../../../components/LoadingSkeleton.vue';
 import { nodeHasUserCore, nodeCores } from '../../coreSummary';
 import { egressModeLabel } from '../../egressListModel';
 import { ref, watch, onUnmounted, type Ref } from 'vue';

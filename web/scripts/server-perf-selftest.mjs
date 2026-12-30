@@ -67,7 +67,7 @@ assert.ok(listRefresh && calibration && confirmation, 'found the static and runt
 const listRefreshCode = ts.transpileModule(`
   const document = { visibilityState: 'visible' }, deleted = { value: false }, inventoryWarnings = { value: [] };
   const isOwner = { value: true };
-  const now = { value: 0 }, statusFresh = { value: false };
+  const now = { value: 0 }, statusFresh = { value: false }, readClock = () => Date.now();
   let refreshingInventory = false, calibrating = false;
   let inventoryInvalidation = 1, inventoryConfirmed = 0, lastInventorySuccess = 0;
   const staticInventoryInterval = 5 * 60 * 1000;

@@ -1,6 +1,6 @@
 <template>
   <div class="space-y-4 text-sm">
-    <p>当前阶段：{{ phase || result?.phase || '等待服务器执行' }}</p>
+    <p>当前阶段：{{ updatePhaseLabel(phase || result?.phase) || '等待服务器执行' }}</p>
     <p v-if="dispatchError" role="alert" class="whitespace-pre-wrap break-words text-red-700">请求投递：{{ dispatchError }}</p>
     <template v-if="result">
       <div v-if="result.error" role="alert" class="whitespace-pre-wrap break-words text-red-700">{{ result.error }}</div>
@@ -17,10 +17,10 @@
       </dl>
       <p v-for="(message, index) in evidenceErrors" :key="index" class="whitespace-pre-wrap break-words text-red-700">{{ message }}</p>
     </template>
-    <div class="flex items-center gap-3">
+    <div class="flex flex-wrap items-center gap-3">
       <button class="ios-btn-secondary" :disabled="loading" @click="loadOutput">{{ loading ? '读取中…' : '读取后续输出' }}</button>
       <button class="ios-btn-secondary" :disabled="!output" @click="copyOutput">{{ copied ? '已复制' : '复制已读输出' }}</button>
-      <a :href="agentUpdatesAPI.logDownload(taskId, attemptId)" class="text-ios-blue">下载完整输出</a>
+      <a :href="agentUpdatesAPI.logDownload(taskId, attemptId)" class="shrink-0 text-ios-blue">下载完整输出</a>
       <span class="text-xs text-ios-secondary">已读取 {{ offset }} 字节{{ complete ? '，输出已收齐' : '，等待后续输出' }}</span>
     </div>
     <p v-if="error" role="alert" class="whitespace-pre-wrap break-words text-red-700">{{ error }}</p>
@@ -31,6 +31,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { agentUpdatesAPI, type AgentSystemUpdateResult, type SystemUpdateStage, type SystemUpdateVersion } from '../agentUpdatesApi';
+import { updatePhaseLabel, updateStageLabel } from '../updateResultText';
 const props = defineProps<{ taskId: string; attemptId: string; phase?: string; dispatchError?: string; result?: AgentSystemUpdateResult }>();
 const output = ref(''), offset = ref(0), error = ref(''), loading = ref(false), complete = ref(false);
 const copied = ref(false), copyError = ref('');
@@ -41,7 +42,7 @@ const recoveryText = computed(() => {
   return `${recovery.success === true ? '恢复成功' : recovery.success === false ? '恢复失败' : '结果待确认'}${recovery.error ? `：${recovery.error}` : ''}`;
 });
 function stageText(stage: SystemUpdateStage): string {
-  return `${stage.status}${stage.exitCode !== null ? `（退出码 ${stage.exitCode}）` : ''}${stage.error ? `：${stage.error}` : ''}`;
+  return `${updateStageLabel(stage.status)}${stage.exitCode !== null ? `（退出码 ${stage.exitCode}）` : ''}${stage.error ? `：${stage.error}` : ''}`;
 }
 function versionText(version: SystemUpdateVersion): string { return [version.version, version.error].filter(Boolean).join('：') || '未取得'; }
 async function copyOutput() {

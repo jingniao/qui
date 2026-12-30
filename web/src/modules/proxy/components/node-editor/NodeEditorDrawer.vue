@@ -1,6 +1,6 @@
 <template>
   <FormDrawer :model-value="true" :title="state.original ? '编辑节点' : '新建节点'" description="填写节点信息与协议设置，保存草稿或发布到服务器。" width="2xl" @update:model-value="close">
-    <p v-if="loading" role="status" class="text-sm text-ios-secondary">正在读取服务器与入站…</p>
+    <LoadingSkeleton v-if="loading" variant="form" :rows="6" />
     <div v-else-if="loadError" class="space-y-2"><p role="alert" class="text-ios-red text-sm">{{ loadError }}</p><button class="ios-btn-secondary" @click="load">重试</button></div>
     <p v-if="error" ref="errorMessage" tabindex="-1" role="alert" class="text-sm text-ios-red outline-none">{{ error }}</p>
     <fieldset v-show="!loading && !loadError" :disabled="busy || loading || !!loadError || !!savedId" class="space-y-6">
@@ -121,6 +121,7 @@
   </FormDrawer>
 </template>
 <script setup lang="ts">
+import LoadingSkeleton from '../../../../components/LoadingSkeleton.vue';
 import { nodeHasUserCore } from '../../../nodes/coreSummary';
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';

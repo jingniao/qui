@@ -140,7 +140,7 @@ async function createRelayScheme() {
 
 return {
   relayNode, quickRelayInboundId, quickRelayImportId, relayError, relayListReady, getNodeRoutes, goToEditRelayRoute,
-  relayCount, linkedRelays, loadNodeRelays, canUseExistingTunnel, canAddRelay,
+  relayCount, linkedRelays, loadNodeRelays, nodeRelays, relayErrors, relayReadComplete, canUseExistingTunnel, canAddRelay,
   handleAddRelay, createRelayScheme, isLinkedRelayRule,
 };
 }

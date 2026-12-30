@@ -3,7 +3,6 @@
     <PageHeader
       title="节点分组"
       parent="节点配置"
-      description="按代理节点灵活管理分组，支持在分流策略与规则中引用。"
     >
       <template #actions>
         <button class="ios-btn-secondary px-3.5 py-1.5 h-8 font-medium inline-flex items-center gap-1.5 shadow-2xs" :disabled="loading || busy" @click="load">
@@ -21,14 +20,8 @@
       </template>
     </PageHeader>
 
-    <p v-if="loading && groups.length" role="status" class="text-sm text-ios-secondary">正在读取分组成员与操作选项…</p>
     <ErrorState v-if="error" :message="error" @retry="load" />
-    <div v-if="loading && !groupsReady" role="status" class="flex items-center justify-center p-12 text-sm text-neutral-400 gap-2">
-      <svg class="w-4 h-4 animate-spin text-ios-blue" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-      </svg>
-      <span>正在加载节点分组…</span>
-    </div>
+    <LoadingSkeleton v-if="loading && !groupsReady" variant="cards" :rows="8" grid-class="md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 !gap-4" card-class="h-[219px]" />
     <EmptyState
       v-else-if="groupsReady && !groups.length"
       title="暂无节点分组"
@@ -75,6 +68,11 @@
           v-for="group in filteredGroups"
           :key="group.id"
           class="panel-card p-5 flex flex-col justify-between space-y-4 hover:shadow-md transition-all border border-black/[0.06]"
+          :class="isOwner ? '' : 'row-link'"
+          :role="isOwner ? undefined : 'button'"
+          :tabindex="isOwner ? undefined : 0"
+          @click="!isOwner && openModalForGroup(group)"
+          @keydown.enter="!isOwner && openModalForGroup(group)"
         >
           <div class="space-y-3">
             <!-- 头部：标题与状态 -->
@@ -96,14 +94,13 @@
               </div>
               <div class="flex flex-col items-end gap-1 shrink-0">
                 <span
-                  class="text-xs px-2 py-0.5 rounded-full font-semibold border"
-                  :class="group.purpose === 'subscription' ? 'bg-blue-50 text-ios-blue border-blue-200/60' : (group.purpose === 'mixed' ? 'bg-purple-50 text-purple-700 border-purple-200/60' : 'bg-amber-50 text-amber-700 border-amber-200/60')"
+                  class="text-xs text-ios-secondary"
                 >
                   {{ groupPurposeNames[group.purpose] || '节点分组' }}
                 </span>
                 <span
                   v-if="!group.subscriptionVisible"
-                  class="text-xs px-1.5 py-0.2 rounded font-medium bg-neutral-100 text-neutral-500 border border-neutral-200/70"
+                  class="text-xs text-ios-secondary"
                 >
                   订阅隐藏
                 </span>
@@ -137,7 +134,7 @@
           </div>
 
           <!-- 卡片底部按钮：编辑、删除 -->
-          <div class="grid grid-cols-2 gap-2 pt-3 border-t border-black/[0.06]">
+          <div v-if="isOwner" class="grid grid-cols-2 gap-2 pt-3 border-t border-black/[0.06]">
             <!-- 1. 编辑 -->
             <button
               type="button"
@@ -154,7 +151,6 @@
 
             <!-- 2. 删除 -->
             <button
-              v-if="isOwner"
               type="button"
               class="h-8 px-2 rounded-xl border border-red-200 bg-red-50/60 hover:bg-red-100/80 text-red-600 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 disabled:pointer-events-none shadow-2xs"
               :disabled="busy"
@@ -166,7 +162,6 @@
               </svg>
               <span>删除</span>
             </button>
-            <div v-else class="text-center text-xs text-neutral-400 self-center">只读模式</div>
           </div>
         </div>
       </div>
@@ -177,7 +172,6 @@
     <AppDialog
       v-model="groupModalVisible"
       :title="selected ? `编辑分组「${selected.name}」` : '节点分组管理'"
-      description="左侧选择管理模块，右侧配置对应的节点成员或授权账号信息。"
       maxWidth="full"
       maxWidthClass="max-w-[1300px] xl:max-w-[1440px] 2xl:max-w-[1560px] w-full"
       heightClass="h-[88vh] max-h-[880px] min-h-[600px]"
@@ -247,10 +241,9 @@
               </div>
               <div class="min-w-0">
                 <span class="text-xs font-bold block truncate">授权账号</span>
-                <span class="text-xs font-mono opacity-60 block uppercase truncate">ACCOUNTS</span>
               </div>
             </div>
-            <span class="text-xs px-1.5 py-0.5 rounded-md font-mono bg-black/[0.04] text-neutral-600 shrink-0 tabular-nums">
+            <span class="text-xs font-mono shrink-0 tabular-nums text-ios-secondary">
               {{ selected.grantedUserIds?.length || 0 }} 位
             </span>
           </button>
@@ -282,10 +275,9 @@
               </div>
               <div class="min-w-0">
                 <span class="text-xs font-bold block truncate">组内节点</span>
-                <span class="text-xs font-mono opacity-60 block uppercase truncate">NODES</span>
               </div>
             </div>
-            <span class="text-xs px-1.5 py-0.5 rounded-md font-mono bg-black/[0.04] text-neutral-600 shrink-0 tabular-nums">
+            <span class="text-xs font-mono shrink-0 tabular-nums text-ios-secondary">
               {{ currentGroupNodes.length }} 个
             </span>
           </button>
@@ -339,13 +331,13 @@
                       </span>
                       <span
                         v-else-if="user.status === 'disabled'"
-                        class="px-1.5 py-0.2 rounded text-xs font-medium bg-neutral-100 text-neutral-500 shrink-0"
+                        class="text-xs shrink-0 text-ios-secondary"
                       >
                         已禁用
                       </span>
                       <span
                         v-else
-                        class="px-1.5 py-0.2 rounded text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/60 shrink-0"
+                        class="text-xs shrink-0 text-ios-secondary"
                       >
                         正常
                       </span>
@@ -385,7 +377,7 @@
                 </p>
               </div>
               <div class="flex flex-wrap items-center gap-2">
-                <span class="rounded-full bg-ios-blue/10 px-2.5 py-0.5 text-xs tabular-nums text-ios-blue">
+                <span class="text-xs tabular-nums text-ios-secondary">
                   已选 {{ checkedMemberIds.size }} / {{ candidateGroupNodes.length }}
                 </span>
                 <template v-if="isOwner && Object.keys(memberEdits).length">
@@ -492,11 +484,14 @@
 </template>
 
 <script setup lang="ts">
+import { instantLoad } from '../../../app/instantLoad';
+import LoadingSkeleton from '../../../components/LoadingSkeleton.vue';
 import { readTogether } from '../../../app/readTogether';
 import { invalidatesRead } from '../../../app/apiClient';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { request, type Page } from '../../../app/apiClient';
+import { pageMemory } from '../../../app/pageMemory';
 import { showToast } from '../../../app/api';
 import { isOwner } from '../../../app/auth';
 import PageHeader from '../../../components/PageHeader.vue';
@@ -739,6 +734,13 @@ const references = computed(() => {
 });
 
 const groupsReady = ref(false);
+const memory = pageMemory(() => 'line-groups', () => ({
+  groups: groups.value, servers: servers.value, inbounds: inbounds.value, policies: policies.value,
+  clientTemplate: clientTemplate.value, users: users.value, tunnelRules: tunnelRules.value
+}), saved => {
+  groups.value = saved.groups; servers.value = saved.servers; inbounds.value = saved.inbounds; policies.value = saved.policies;
+  clientTemplate.value = saved.clientTemplate; users.value = saved.users; tunnelRules.value = saved.tunnelRules;
+});
 let readGeneration = 0;
 async function load() {
   const current = ++readGeneration;
@@ -751,7 +753,7 @@ async function load() {
         if (!revoked && current === readGeneration && !groupsReady.value) { groups.value = items; groupsReady.value = true; syncSelection(); }
         return items;
       }),
-      choices((page, size) => request<Page<NodeView>>(`/nodes/choices?page=${page}&pageSize=${size}`)),
+      choices((page, size) => request<Page<NodeView>>(`/nodes/choices?page=${page}&pageSize=${size}&keyword=`)),
       choices((page, size) => proxyAPI.inbounds('', page, size)),
       choices((page, size) => policyAPI.list(page, '', size)),
       request<StoredRuleTemplate>('/subscription-rules'),
@@ -764,11 +766,13 @@ async function load() {
     [groups.value, servers.value, inbounds.value, policies.value, clientTemplate.value] = data;
     users.value = data[6];
     tunnelRules.value = data[7];
+    memory.confirm();
     syncSelection();
   } catch (e) {
     if (current !== readGeneration) return;
     if (invalidatesRead(e)) {
       revoked = true;
+      memory.forget();
       groupsReady.value = false; groups.value = []; servers.value = []; inbounds.value = [];
       policies.value = []; users.value = []; tunnelRules.value = []; clientTemplate.value = null;
     }
@@ -971,5 +975,8 @@ function runConfirmed() {
   mutate(confirmedAction);
 }
 
-onMounted(load);
+onMounted(() => {
+  if (memory.restore()) { groupsReady.value = true; syncSelection(); }
+  void instantLoad(load);
+});
 </script>

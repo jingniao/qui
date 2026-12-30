@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { retainedQuery, readTogether, removePageItem } from './retained-query-fixture.mjs';
+import { pageMemory, retainedQuery, readTogether, removePageItem } from './retained-query-fixture.mjs';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -18,7 +18,7 @@ function page(path, bindings, names) {
   const script = sfc.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1];
   const source = ts.createSourceFile('page.ts', script, ts.ScriptTarget.Latest, true);
   const setup = source.statements.filter(node => !ts.isImportDeclaration(node)).map(node => node.getText(source)).join('\n');
-  const scope = { ref: Vue.ref, computed: Vue.computed, watch: Vue.watch, reactive: Vue.reactive, onMounted() {}, onUnmounted() {}, useRoute: () => ({ path: '', query: {} }), useRouter: () => ({ replace: async () => {} }), ...bindings };
+  const scope = { defineEmits: () => () => {}, ref: Vue.ref, computed: Vue.computed, watch: Vue.watch, reactive: Vue.reactive, onMounted() {}, onUnmounted() {}, useRoute: () => ({ path: '', query: {} }), useRouter: () => ({ replace: async () => {} }), ...bindings };
   const code = ts.transpileModule(setup, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   return new Function(...Object.keys(scope), code + '\nreturn { ' + names + ' };')(...Object.values(scope));
 }
@@ -34,7 +34,7 @@ function render(path, state) {
 }
 class APIError extends Error { constructor(status, message) { super(message); this.status = status; } }
 const invalid = e => [401, 403, 404].includes(e?.status);
-const common = { removePageItem, readTogether, retainedQuery, APIError, invalidatesRead: invalid };
+const common = { pageMemory, removePageItem, readTogether, retainedQuery, APIError, invalidatesRead: invalid };
 
 for (const [component, name, api] of [
   ['RetentionJobPanel', 'job', 'retentionJobAPI'], ['StorageObservationPanel', 'sample', 'storageObservationAPI']

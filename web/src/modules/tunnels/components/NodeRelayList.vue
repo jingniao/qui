@@ -9,7 +9,7 @@
           <span v-if="variant === 'table'" class="px-1 py-0.2 rounded text-xs font-bold shrink-0" :class="statusTone(rule.status)">{{ publishStatuses[rule.status].label }}</span>
         </div>
         <div v-if="variant === 'card'" class="flex flex-wrap items-center gap-1.5 mt-0.5">
-          <span class="px-1.5 py-0.2 rounded text-xs font-semibold bg-teal-50 text-teal-700">隧道转发</span>
+          <span class="text-xs text-ios-secondary">隧道转发</span>
           <span class="text-neutral-300">·</span>
           <span class="px-1.5 py-0.2 rounded text-xs font-semibold" :class="statusTone(rule.status)">{{ publishStatuses[rule.status].label }}</span>
           <span class="text-neutral-300">·</span>
@@ -46,10 +46,10 @@ function path(rule: TunnelRule) {
 }
 function statusTone(status: PublishStatus) {
   switch (status) {
-    case 'published': return props.variant === 'card' ? 'bg-[#E8F8F0] text-[#12B76A]' : 'bg-emerald-100 text-emerald-800';
+    case 'published': return 'badge-plain';
     case 'modified': case 'needs_publish': return 'bg-amber-100 text-amber-800';
     case 'pending_delete': return 'bg-orange-100 text-orange-800';
-    case 'draft': return props.variant === 'card' ? 'bg-neutral-200 text-neutral-700' : 'bg-neutral-100 text-neutral-600';
+    case 'draft': return 'badge-plain';
   }
 }
 </script>

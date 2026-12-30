@@ -1,6 +1,7 @@
 import { onMounted, onUnmounted, ref } from 'vue';
 import { request } from '../../app/apiClient';
 import { authState } from '../../app/auth';
+import { instantLoad } from '../../app/instantLoad';
 import type { NodeView } from './api';
 import { RuntimeFeed, type RuntimeSnapshot, type RuntimeSnapshotList } from './runtimeSnapshots';
 
@@ -82,7 +83,7 @@ export function useNodeRuntime(options: { onInventoryChanged?: () => void } = {}
     window.addEventListener('proxy-node-runtime-open', onOpen);
     window.addEventListener('proxy-node-runtime-disconnected', onDisconnected);
     document.addEventListener('visibilitychange', onVisibility);
-    void calibrate();
+    void instantLoad(calibrate);
     poll = setInterval(() => { void calibrate(); }, 30000);
     clock = setInterval(() => {
       if (ready.value && !document.hidden && authState.sseStatus === 'connected') {

@@ -1,40 +1,13 @@
 <template>
-  <section class="panel-card p-6 space-y-5 text-sm">
-    <div class="flex flex-wrap justify-between items-center gap-3"><h2 class="text-base font-semibold leading-normal">证书与 DNS</h2><button class="ios-btn-secondary" :disabled="loading || saving" @click="reload">刷新</button></div>
-    <ErrorState v-if="error" :message="error" @retry="reload" /><LoadingSkeleton v-else-if="!saved" />
-    <template v-else>
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <label>ACME 邮箱<input v-model.trim="form.email" type="email" maxlength="254" placeholder="admin@example.com" class="form-input-base mt-2" /></label>
-        <label>CA 环境
-          <select v-model="form.directory" class="form-input-base mt-2"><option value="production">正式（Let's Encrypt）</option><option value="staging">测试（staging，证书不受信任，用于先试流程）</option></select>
-        </label>
-        <label>自动发布开始（{{ timezone }}）
-          <select v-model.number="form.deployStartHour" class="form-input-base mt-2"><option v-for="hour in hours" :key="hour" :value="hour">{{ hourText(hour) }}</option></select>
-        </label>
-        <label>自动发布结束（{{ timezone }}，不含）
-          <select v-model.number="form.deployEndHour" class="form-input-base mt-2"><option v-for="hour in hours" :key="hour" :value="hour">{{ hourText(hour) }}</option></select>
-        </label>
-      </div>
-      <p class="text-xs text-gray-500">续期后的证书在这个时段自动发布到节点；发布会重启该节点全部核心，现有连接会短暂中断。</p>
-      <div class="space-y-2">
-        <label class="block">Cloudflare API Token
-          <input v-model="form.token" type="password" autocomplete="off" maxlength="256" placeholder="粘贴新的 Token 以替换" class="form-input-base mt-2 font-mono" />
-        </label>
-        <p class="text-xs text-gray-500">{{ cloudflareText }}<button v-if="saved.cloudflare.configured" type="button" class="ml-3 text-ios-red font-medium hover:underline" :disabled="saving" @click="clearConfirmation = true">清除</button></p>
-        <p class="text-xs text-gray-500 leading-relaxed">在 Cloudflare 创建只授予「区域 → DNS → 编辑」权限的 API Token，不要使用 Global API Key。Token 加密保存，不会再显示。</p>
-      </div>
-      <p v-if="formError" role="alert" class="text-sm text-ios-red">{{ formError }}</p>
-      <div class="flex flex-wrap justify-between items-center gap-3">
-        <span class="text-xs text-gray-500">{{ saved.revision ? `设置版本 ${saved.revision}` : '当前未设置' }}</span>
-        <button class="ios-btn-primary" :disabled="saving" @click="save()">{{ saving ? '保存中…' : '保存证书设置' }}</button>
-      </div>
-
-      <div class="border-t border-black/[0.06] pt-5 space-y-4">
-        <div class="flex flex-wrap justify-between items-center gap-3">
-          <h3 class="text-base font-semibold leading-normal">证书列表</h3>
-          <button v-if="issuingReady" class="ios-btn-primary" @click="openRequest">申请证书</button>
+  <section class="panel-card divide-y divide-black/[0.05] text-sm">
+    <ErrorState v-if="error" class="mx-6" :message="error" @retry="reload" />
+    <template v-else-if="saved">
+      <div class="space-y-4 px-6 pb-5 pt-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h3 class="text-base font-semibold leading-normal">证书</h3>
+          <button v-if="issuingReady" type="button" class="ios-btn-primary" @click="openRequest">申请证书</button>
         </div>
-        <p v-if="!issuingReady" class="text-xs text-gray-500">请先填写并保存上面的 ACME 邮箱和 Cloudflare API Token，再申请证书。</p>
+        <p v-if="!issuingReady" class="text-xs text-ios-secondary">请先填写并保存下面的 ACME 邮箱和 Cloudflare Token，再申请证书。</p>
         <p v-if="listError" role="alert" class="text-sm text-ios-red">{{ listError }}</p>
         <p v-if="!certificates.length" class="text-xs text-gray-500">还没有证书。</p>
         <ul v-else class="space-y-3">
@@ -56,6 +29,17 @@
           </li>
         </ul>
       </div>
+      <SettingRow v-slot="{ id }" label="ACME 邮箱"><input :id="id" v-model.trim="form.email" type="email" maxlength="254" placeholder="admin@example.com" class="form-input-base min-w-0 !w-60" /></SettingRow>
+      <SettingRow v-slot="{ id }" label="CA 环境" help="测试环境签发的证书不受信任，只用于先试一遍流程。"><select :id="id" v-model="form.directory" class="form-input-base min-w-0 !w-60"><option value="production">正式（Let's Encrypt）</option><option value="staging">测试（staging）</option></select></SettingRow>
+      <SettingRow v-slot="{ id }" label="自动发布时段" :help="`按系统时区 ${timezone}，不含结束的整点。续期后的证书在这个时段自动发布到节点；发布会重启该节点全部核心，现有连接会短暂中断。`">
+        <select :id="id" v-model.number="form.deployStartHour" aria-label="自动发布开始" class="form-input-base min-w-0 !w-28"><option v-for="hour in hours" :key="hour" :value="hour">{{ hourText(hour) }}</option></select>至
+        <select v-model.number="form.deployEndHour" aria-label="自动发布结束" class="form-input-base min-w-0 !w-28"><option v-for="hour in hours" :key="hour" :value="hour">{{ hourText(hour) }}</option></select>
+      </SettingRow>
+      <SettingRow v-slot="{ id }" label="Cloudflare Token" :help="`${cloudflareText}。\n在 Cloudflare 创建只授予「区域 → DNS → 编辑」权限的 API Token，不要使用 Global API Key。Token 加密保存，不会再显示。`">
+        <button v-if="saved.cloudflare.configured" type="button" class="shrink-0 font-medium text-ios-red hover:underline" :disabled="saving" @click="clearConfirmation = true">清除</button>
+        <input :id="id" v-model="form.token" type="password" autocomplete="off" maxlength="256" :placeholder="saved.cloudflare.configured ? '已设置，粘贴新的可替换' : '未设置'" class="form-input-base min-w-0 !w-60" />
+      </SettingRow>
+      <SettingSave :dirty="dirty" :saving="saving" :error="formError" @save="save()" @reset="fill(saved); formError = ''" />
     </template>
     <ConfirmDialog v-model="clearConfirmation" title="清除 Cloudflare Token" message="清除后不能再申请或续期证书，已签发的证书继续有效。" warning-details="自动申请的证书到期前须重新保存 Token，否则无法续期。" confirm-text="确认清除" @confirm="save('')" />
     <ConfirmDialog :model-value="!!deleting" title="删除证书" :message="`确认删除证书 ${deleting?.domains.join('、') || ''}？`" confirm-text="确认删除" @update:model-value="deleting = null" @confirm="removeCertificate" />
@@ -86,15 +70,18 @@ import { showToast } from '../../../app/api';
 import { choices } from '../../proxy/api';
 import { nodeAPI, type NodeView } from '../../nodes/api';
 import ErrorState from '../../../components/ErrorState.vue';
-import LoadingSkeleton from '../../../components/LoadingSkeleton.vue';
 import ConfirmDialog from '../../../components/ConfirmDialog.vue';
 import AppDialog from '../../../components/AppDialog.vue';
+import SettingRow from '../../../components/SettingRow.vue';
+import SettingSave from '../../../components/SettingSave.vue';
 import { CERTIFICATE_STATUS_LABELS, certificatesAPI, certificatesInProgress, deployWindowError, parseDomainLines, type CertificateSettings, type CertificateStatus, type ManagedCertificate } from '../certificatesApi';
 
+// Tells the settings drawer that the first read has answered or failed.
+const emit = defineEmits<{ (e: 'settled'): void }>();
 const timezone = computed(() => authState.timezone);
 const hours = Array.from({ length: 24 }, (_, hour) => hour);
 const hourText = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
-const saved = ref<CertificateSettings | null>(null), loading = ref(false), saving = ref(false), error = ref(''), formError = ref('');
+const saved = ref<CertificateSettings | null>(null), saving = ref(false), error = ref(''), formError = ref('');
 const form = reactive({ email: '', directory: 'production' as 'production' | 'staging', deployStartHour: 3, deployEndHour: 6, token: '' });
 const certificates = ref<ManagedCertificate[]>([]), listError = ref(''), busyId = ref('');
 const clearConfirmation = ref(false), deleting = ref<ManagedCertificate | null>(null);
@@ -108,17 +95,16 @@ const cloudflareText = computed(() => {
 });
 // The saved values decide whether issuing can start, not the unsaved form.
 const issuingReady = computed(() => !!saved.value?.email && !!saved.value.cloudflare.configured);
-const badgeClass = (status: CertificateStatus) => status === 'valid' ? 'bg-ios-green/10 text-ios-green' : status === 'failed' ? 'bg-ios-red/10 text-ios-red' : 'bg-ios-blue/10 text-ios-blue';
+const badgeClass = (status: CertificateStatus) => status === 'failed' ? 'bg-ios-red/10 text-ios-red' : 'badge-plain';
 
+const dirty = computed(() => !!saved.value && (!!form.token || (['email', 'directory', 'deployStartHour', 'deployEndHour'] as const).some(key => form[key] !== saved.value![key])));
 function fill(result: CertificateSettings) {
   saved.value = result;
   Object.assign(form, { email: result.email, directory: result.directory, deployStartHour: result.deployStartHour, deployEndHour: result.deployEndHour, token: '' });
 }
 async function loadSettings() {
-  loading.value = true;
   try { fill(await certificatesAPI.settings()); error.value = ''; }
   catch (e) { error.value = (e as Error).message; }
-  finally { loading.value = false; }
 }
 async function loadList() {
   try {
@@ -135,7 +121,7 @@ function schedulePoll() {
   if (disposed || !certificatesInProgress(certificates.value)) return;
   timer = window.setTimeout(() => { if (document.visibilityState === 'visible') void loadList(); else schedulePoll(); }, 5000);
 }
-function reload() { void loadSettings(); void loadList(); }
+function reload() { void Promise.all([loadSettings(), loadList()]).finally(() => emit('settled')); }
 
 // token undefined keeps the stored one, '' clears it, a typed value replaces it.
 async function save(clearToken?: ''): Promise<void> {

@@ -13,7 +13,7 @@
       <select v-model="nodeFilter" class="ios-filter-select" aria-label="按入口节点筛选"><option value="">全部入口节点</option><option v-for="n in nodes" :key="n.id" :value="n.id">{{ n.name }}</option></select>
     </div>
     <ErrorState v-if="error" :message="error" @retry="load" />
-    <p v-if="loading && !ready" class="text-sm text-ios-tertiary">加载中…</p>
+    <LoadingSkeleton v-if="loading && !ready" variant="table" :rows="5" :columns="6" :row-class="rulesTab ? 'h-28' : 'h-20'" />
     <div v-if="ready && !rulesTab">
       <EmptyState v-if="!tunnels.length" title="暂无隧道" description="创建入口到出口的加密隧道，再添加转发规则。" />
       <DataTable v-else><template #header><th>名称 / 路径</th><th>传输</th><th>接收端口</th><th>规则数</th><th>状态</th><th v-if="isOwner">操作</th></template>
@@ -44,7 +44,10 @@
   </div>
 </template>
 <script setup lang="ts">
+import { instantLoad } from '../../../app/instantLoad';
+import LoadingSkeleton from '../../../components/LoadingSkeleton.vue';
 import { readTogether } from '../../../app/readTogether';
+import { pageMemory } from '../../../app/pageMemory';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { isOwner } from '../../../app/auth';
@@ -127,16 +130,19 @@ async function follow(run: () => Promise<PublishResult>, selection: PublishSelec
   finally { mutating.value = false; if (mounted) await load(); }
 }
 const ready = ref(false);
+// Both tabs read the same data, so switching between them shows it at once.
+const memory = pageMemory(() => 'tunnels', () => ({ tunnels: tunnels.value, rules: rules.value, nodes: nodes.value, inbounds: inbounds.value, imports: imports.value }),
+  saved => { tunnels.value = saved.tunnels; rules.value = saved.rules; nodes.value = saved.nodes; inbounds.value = saved.inbounds; imports.value = saved.imports; });
 let loadGeneration = 0;
 async function load() {
   const current = ++loadGeneration;
   loading.value = true; error.value = '';
   try { const [ts, rs, choices] = await readTogether([tunnelAPI.list(), tunnelRuleAPI.list(), loadTunnelChoices(isOwner.value)]); if (current !== loadGeneration) return;
-    ready.value = true; tunnels.value = ts.items; rules.value = rs.items; nodes.value = choices.nodes; inbounds.value = choices.inbounds; imports.value = choices.imports; }
+    ready.value = true; tunnels.value = ts.items; rules.value = rs.items; nodes.value = choices.nodes; inbounds.value = choices.inbounds; imports.value = choices.imports; memory.confirm(); }
   catch (e) {
     if (current !== loadGeneration) return;
     if (invalidatesRead(e)) {
-      ready.value = false;
+      ready.value = false; memory.forget();
       tunnels.value = []; rules.value = []; nodes.value = []; imports.value = []; inbounds.value = [];
       editor.value = false;
     }
@@ -172,5 +178,5 @@ async function performAction() {
   if (next) await apply(...next);
 }
 watch(rulesTab, () => { editor.value = false; });
-onMounted(() => { void load(); void followActiveJob(); });
+onMounted(() => { ready.value = memory.restore(); void instantLoad(load); void followActiveJob(); });
 </script>

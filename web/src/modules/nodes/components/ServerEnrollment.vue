@@ -32,8 +32,8 @@
           <span class="text-xs text-ios-tertiary">注册码一次性，{{ formatTime(enrollment?.expiresAt || '') }} 前有效</span>
         </div>
         <CodePreview v-if="command" :code="command" title="一键安装命令" wrap />
-        <p v-else class="text-sm text-ios-red">面板地址无效，请在 系统设置 → 节点安装连接地址 中设置</p>
-        <p class="text-xs text-ios-tertiary">面板 <code class="font-mono">{{ host }}:{{ port }}</code> · Agent gRPC <code class="font-mono">{{ grpcEndpoint }}</code>（{{ fromSettings ? '取自 系统设置 → 节点安装连接地址' : '当前浏览器地址，可在 系统设置 → 节点安装连接地址 修改' }}）。重新生成会撤销旧注册码。</p>
+        <p v-else class="text-sm text-ios-red">面板地址无效，请在 服务器列表 → 接入设置 中设置</p>
+        <p class="text-xs text-ios-tertiary">面板 <code class="font-mono">{{ host }}:{{ port }}</code> · Agent gRPC <code class="font-mono">{{ grpcEndpoint }}</code>（{{ fromSettings ? '取自 服务器列表 → 接入设置' : '当前浏览器地址，可在 系统设置 → 节点安装连接地址 修改' }}）。重新生成会撤销旧注册码。</p>
       </section>
     </div>
     <p v-else-if="recoveryId" role="alert" class="text-sm text-ios-red">当前面板缺少发布版本或证书摘要，无法生成重装命令。</p>

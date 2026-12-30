@@ -55,7 +55,7 @@
     <!-- Table States -->
     <ErrorState v-if="error" :message="error" @retry="load" />
     <ErrorState v-if="publicationError" :message="publicationError" @retry="refreshPublications" />
-    <LoadingSkeleton v-if="loading && !display.ready" />
+    <LoadingSkeleton v-if="loading && !display.ready" variant="table" :rows="6" :columns="6" />
     <EmptyState
       v-else-if="display.ready && !rules.length"
       title="暂无节点策略"
@@ -88,7 +88,7 @@
           <!-- 2. Scope -->
           <td class="text-xs text-ios-secondary">
             <div class="flex flex-wrap gap-1">
-              <span class="px-2 py-0.5 rounded-md bg-neutral-100 text-neutral-700 font-medium">
+              <span class="text-ios-secondary">
                 {{ scopeSummary(rule) }}
               </span>
             </div>
@@ -120,7 +120,7 @@
           <td class="text-xs">
             <div v-if="publications[rule.id]" class="flex flex-col items-start gap-1">
               <span
-                class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium"
+                class="inline-flex items-center gap-1.5"
                 :class="publicationLabels[publications[rule.id].status].style"
               >
                 <span class="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true"></span>
@@ -248,6 +248,7 @@
 </template>
 
 <script setup lang="ts">
+import { instantLoad } from '../../../app/instantLoad';
 import { readTogether } from '../../../app/readTogether';
 import { APIError } from '../../../app/apiClient';
 import { retainedQuery, removePageItem } from '../../../app/retainedQuery';
@@ -299,11 +300,11 @@ const confirmVisible = ref(false);
 const publications = ref<Record<string, PolicyPublication>>({});
 const publicationError = ref('');
 const publicationLabels = {
-  pending: { text: '待发布', style: 'bg-orange-50 text-orange-700' },
-  publishing: { text: '发布中', style: 'bg-blue-50 text-ios-blue' },
-  published: { text: '已发布', style: 'bg-emerald-50 text-emerald-700' },
-  disabled: { text: '未启用', style: 'bg-neutral-100 text-neutral-600' },
-  failed: { text: '发布失败', style: 'bg-red-50 text-ios-red' }
+  pending: { text: '待发布', style: 'whitespace-nowrap rounded-full px-2.5 py-0.5 font-medium bg-orange-50 text-orange-700' },
+  publishing: { text: '发布中', style: 'text-ios-secondary' },
+  published: { text: '已发布', style: 'text-ios-secondary' },
+  disabled: { text: '未启用', style: 'text-ios-secondary' },
+  failed: { text: '发布失败', style: 'whitespace-nowrap rounded-full px-2.5 py-0.5 font-medium bg-red-50 text-ios-red' }
 };
 
 function targetName(type: string, id: string) {
@@ -349,15 +350,15 @@ function matchSummary(rule: PolicyRecord) {
 function getActionBadgeClass(type: string): string {
   switch (type) {
     case 'Direct':
-      return 'bg-emerald-50 text-emerald-700';
+      return 'text-ios-secondary';
     case 'Block':
-      return 'bg-red-50 text-red-600';
+      return 'text-ios-secondary';
     case 'Outbound':
     case 'ServerEgress':
-      return 'bg-blue-50 text-ios-blue';
+      return 'text-ios-secondary';
     case 'OutboundGroup':
     case 'ServerEgressGroup':
-      return 'bg-purple-50 text-purple-700';
+      return 'text-ios-secondary';
     case 'ProxyChain':
       return 'bg-amber-50 text-amber-700';
     default:
@@ -385,7 +386,18 @@ function getActionDotClass(type: string): string {
 }
 
 let generation = 0;
-const display = retainedQuery(() => { rules.value = []; total.value = 0; });
+const display = retainedQuery(() => { rules.value = []; total.value = 0; }, {
+  name: 'routing-rules',
+  read: () => ({
+    rows: rules.value, count: total.value, services: services.value, outbounds: outbounds.value, outboundGroups: outboundGroups.value,
+    chains: chains.value, servers: servers.value, egressGroups: egressGroups.value, publications: publications.value
+  }),
+  show: saved => {
+    rules.value = saved.rows; total.value = saved.count; services.value = saved.services; outbounds.value = saved.outbounds;
+    outboundGroups.value = saved.outboundGroups; chains.value = saved.chains; servers.value = saved.servers;
+    egressGroups.value = saved.egressGroups; publications.value = saved.publications;
+  }
+});
 async function load() {
   display.begin(page.value, keyword.value);
   const current = ++generation;
@@ -665,7 +677,7 @@ async function cancelPublish() {
 onMounted(() => {
   window.addEventListener('proxy-deployment-status', refreshPublications);
   window.addEventListener('proxy-node-runtime-open', refreshPublications);
-  void load();
+  void instantLoad(load);
 });
 onUnmounted(() => {
   mounted = false;

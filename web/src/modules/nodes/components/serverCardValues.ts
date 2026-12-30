@@ -10,9 +10,9 @@ function statusCapsuleClass(node: NodeView): string {
   const tone = serverStatus(node, clockNow.value).tone;
   if (tone === 'error') return 'bg-ios-red/10 text-ios-red';
   if (tone === 'warning') return 'bg-ios-orange/10 text-ios-orange';
-  if (tone === 'online') return 'bg-ios-green/10 text-ios-green';
-  if (tone === 'applying') return 'bg-ios-blue/10 text-ios-blue';
-  return 'bg-ios-fill text-ios-secondary';
+  if (tone === 'online') return 'badge-plain';
+  if (tone === 'applying') return 'badge-plain';
+  return 'badge-plain';
 }
 function statusDotClass(node: NodeView): string {
   const tone = serverStatus(node, clockNow.value).tone;

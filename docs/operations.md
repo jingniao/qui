@@ -134,7 +134,7 @@ systemctl start proxy-agent.service
 3. **恢复前勿运行 `uninstall.sh agent`**：残留 `/var/lib/proxycontrol-install/agent.removed` 会让 `node-install.sh` 拒绝安装。若已触发，确认 `/var/lib/proxycontrol-install` 为 root `0700` 后执行 `mv /var/lib/proxycontrol-install/agent.removed /root/agent.removed.bak` 再重跑，或改用同发布包 `deploy/linux/install.sh --node … --reinstall`。
 4. 确认节点页变为“已核销”并完成重下发（失败查 `redeploy_code` 后手工发布）。旧证指纹永久作废（备份恢复不复活），旧机重连记 WARN `node certificate refused`。
 
-> **面板在 Cloudflare / 反向代理后**：Agent gRPC 必须直连面板（灰云或 IPv4），`--http-port` 填面板自身 Web 端口（默认 22550），安装器仅验面板自身证书；在「系统设置 → 节点安装连接地址」统一配置，预检错误见[部署与升级](deployment.md#一键安装推荐)。
+> **面板在 Cloudflare / 反向代理后**：Agent gRPC 必须直连面板（灰云或 IPv4），`--http-port` 填面板自身 Web 端口（默认 22550），安装器仅验面板自身证书；在「服务器列表 → 接入设置 → 节点安装连接地址」统一配置，预检错误见[部署与升级](deployment.md#一键安装推荐)。
 
 ## 6. 额度与连接限制（软执行）
 

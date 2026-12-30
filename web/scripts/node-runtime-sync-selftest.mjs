@@ -11,9 +11,9 @@ const mount = [], unmount = [], reads = [], timers = [];
 const window = new EventTarget(), document = Object.assign(new EventTarget(), { hidden: false });
 const authState = { sseStatus: 'connected' };
 let now = Date.parse('2026-11-21T10:00:00Z');
-const useNodeRuntime = new Function('onMounted', 'onUnmounted', 'ref', 'request', 'RuntimeFeed', 'window', 'document', 'authState', 'setInterval', 'clearInterval', 'Date', compile(hook).replace('export function', 'function') + '\nreturn useNodeRuntime;')(
+const useNodeRuntime = new Function('onMounted', 'onUnmounted', 'ref', 'request', 'RuntimeFeed', 'window', 'document', 'authState', 'instantLoad', 'setInterval', 'clearInterval', 'Date', compile(hook).replace('export function', 'function') + '\nreturn useNodeRuntime;')(
   fn => mount.push(fn), fn => unmount.push(fn), ref,
-  () => new Promise((resolve, reject) => { resolve.reject = reject; reads.push(resolve); }), RuntimeFeed, window, document, authState,
+  () => new Promise((resolve, reject) => { resolve.reject = reject; reads.push(resolve); }), RuntimeFeed, window, document, authState, load => load(),
   fn => { timers.push(fn); return timers.length; }, () => {}, { now: () => now, parse: Date.parse }
 );
 const runtime = useNodeRuntime();

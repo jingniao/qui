@@ -2,7 +2,7 @@ import { settingsAPI, type InstallEndpoint } from '../system/settingsApi';
 
 // The three install dialogs (server enrollment, original-identity recovery and
 // the core panel on the versions page) default the panel address to what the
-// Owner saved once in 系统设置 → 节点安装连接地址. When nothing is saved, or the
+// Owner saved once in 服务器列表 → 接入设置. When nothing is saved, or the
 // setting cannot be read (Viewer, offline, old panel), they keep the address the
 // browser used to reach the panel — the behaviour before that setting existed.
 export interface ResolvedInstallEndpoint {

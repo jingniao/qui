@@ -12,7 +12,7 @@ import { portalAPI, type RoutingCards, type Subscription } from './api';
 const props = defineProps<{ subscription: Subscription; routing?: RoutingCards; preview?: boolean }>();
 const emit = defineEmits<{ update: [Subscription] }>();
 const busy = ref(false), resetVisible = ref(false), helpVisible = ref(false);
-const visible = ref(false), selected = ref(''), format = ref(''), qr = ref('');
+const visible = ref(false), selected = ref(''), format = ref(''), qr = ref(''), qrOpen = ref(false);
 const profile = computed(() => props.routing?.library.profiles.find(p => p.id === selected.value));
 const available = computed(() => props.subscription.state === 'ready' && !busy.value);
 const recovery = computed(() => props.subscription.state === 'missing'
@@ -39,11 +39,12 @@ const url = computed(() => {
   }
   return result.href;
 });
-watch(url, () => { qr.value = ''; }, { flush: 'sync' });
+watch(url, () => { qr.value = ''; qrOpen.value = false; }, { flush: 'sync' });
 function openLinks(id = '') {
   selected.value = id;
   format.value = choices.value[0]?.format ?? '';
   qr.value = '';
+  qrOpen.value = false;
   visible.value = true;
 }
 async function copyLink() {
@@ -56,17 +57,19 @@ async function copyLink() {
   }
 }
 async function toggleQR() {
-  if (qr.value) { qr.value = ''; return; }
+  if (qrOpen.value) { qr.value = ''; qrOpen.value = false; return; }
   const target = url.value;
+  qrOpen.value = !!target;
   try {
     const { generateQRCodeSVG } = await import('../app/qrcode');
     if (visible.value && target && target === url.value) qr.value = generateQRCodeSVG(target, 200);
-  } catch (error) { showToast((error as Error).message, 'error'); }
+  } catch (error) { qrOpen.value = false; showToast((error as Error).message, 'error'); }
 }
 function quickLink(action: 'copy' | 'qr') {
   selected.value = '';
   format.value = '';
   qr.value = '';
+  qrOpen.value = false;
   if (action === 'copy') void copyLink();
   else { visible.value = true; void toggleQR(); }
 }
@@ -142,9 +145,10 @@ async function reset() {
         <input class="form-input-base font-mono select-all" readonly :value="url" aria-label="订阅链接" @click="($event.target as HTMLInputElement).select()"/>
         <div class="flex gap-3">
           <button class="ios-btn-primary flex-1" :disabled="!url" @click="copyLink">复制链接</button>
-          <button class="ios-btn-secondary" :disabled="!url" @click="toggleQR">{{ qr ? '收起二维码' : '二维码' }}</button>
+          <button class="ios-btn-secondary" :disabled="!url" @click="toggleQR">{{ qrOpen ? '收起二维码' : '二维码' }}</button>
         </div>
-        <div v-if="qr" class="w-fit mx-auto p-2 border rounded-xl" v-html="qr"></div>
+        <!-- Sized before the code is generated, so the dialog does not jump. -->
+        <div v-if="qrOpen" class="box-content w-[200px] h-[200px] mx-auto p-2 border rounded-xl" :class="qr ? 'bg-white' : 'bg-black/[0.06] animate-pulse'" v-html="qr"></div>
         <p v-if="url.startsWith('http://127.0.0.1:')" class="text-sm text-amber-700">仅限本机访问</p>
         <p class="text-xs text-ios-secondary">订阅链接包含接入凭据，请妥善保存。</p>
       </template>

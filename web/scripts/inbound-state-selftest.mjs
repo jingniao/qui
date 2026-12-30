@@ -222,10 +222,10 @@ const loadData = list.match(/async function loadData\(\)[\s\S]*?\n}/)[0];
 const pendingInbounds = [];
 let snapshot = [{ id: 's', status: 'online' }];
 const interleavedServers = { value: [] };
-const interleaved = new Function('loading', 'proxyNodeStore', 'choices', 'inventory', 'servers', 'serverInbounds', 'loadNodeRelays', 'canvasAPI', 'isOwner', 'loadCanvasSchemes', 'showToast', 'document', ts.transpileModule('let serverRefreshGeneration = 0, loadAgain = false, publishStateDisposed = false;\n' + loadData + '\n' + refresh + '\nreturn { loadData, refreshServersOnNodeStatus };', { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText)(
+const interleaved = new Function('loading', 'proxyNodeStore', 'choices', 'inventory', 'servers', 'serverInbounds', 'loadNodeRelays', 'canvasAPI', 'isOwner', 'loadCanvasSchemes', 'showToast', 'document', ts.transpileModule('let serverRefreshGeneration = 0, loadAgain = false, publishStateDisposed = false;\nconst listReady = { value: false }, memory = { confirm() {} };\n' + loadData + '\n' + refresh + '\nreturn { loadData, refreshServersOnNodeStatus };', { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText)(
   { value: false }, {}, async fetch => (await fetch()).items,
   { readServers: async () => snapshot, readInbounds: () => new Promise(resolve => pendingInbounds.push(resolve)) },
-  interleavedServers, { value: [] }, () => {}, { list: async () => ({ items: [] }) }, { value: false }, async () => {}, error => { throw new Error(error); }, { hidden: false });
+  interleavedServers, { value: [] }, async () => {}, { list: async () => ({ items: [] }) }, { value: false }, async () => {}, error => { throw new Error(error); }, { hidden: false });
 const settle = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 const initialLoad = interleaved.loadData();
 await settle();

@@ -14,9 +14,11 @@
         </div>
       </div>
 
-      <p v-if="nodesError" class="mt-3 text-sm text-ios-red break-words" role="alert">{{ nodesError }}</p>
-      <p v-else-if="loading" class="mt-3 text-sm text-ios-secondary" role="status">正在读取财务数据</p>
-      <p v-else-if="error" class="mt-3 text-sm text-ios-red break-words" role="alert">{{ error }}</p>
+      <!-- Loading and failure keep the figure and footer lines, so the card
+           stays as tall as the others in the row. -->
+      <div v-if="!ready" class="mt-3 flex items-baseline" aria-hidden="true">
+        <span class="text-3xl font-bold text-ios-tertiary tracking-normal">—</span>
+      </div>
       <!-- The rate table and pricing details stay hidden until the figure is
            hovered or focused; the layer floats below it without resizing the card. -->
       <div v-else-if="exchangeRates" class="group relative mt-3">
@@ -56,6 +58,19 @@
       <span class="text-ios-secondary">月均支出 <span class="font-medium text-ios-label tabular-nums">{{ money(monthlyMetric) }}</span></span>
       <span class="text-ios-tertiary tabular-nums font-medium">已计价 {{ summary.priced }} / {{ metadata.length }} 台</span>
     </div>
+    <div v-else class="relative mt-4 pt-3 border-t border-black/[0.04] flex items-center justify-between gap-2 text-xs">
+      <template v-if="failure">
+        <span class="min-w-0 truncate font-medium text-ios-red" role="alert">{{ failure.summary }}</span>
+        <!-- The full error floats below the card instead of stretching it. -->
+        <div class="group shrink-0">
+          <button type="button" class="text-ios-blue hover:underline" aria-describedby="server-value-error">查看原因</button>
+          <div class="absolute left-0 right-0 top-full z-20 hidden pt-2 group-hover:block group-focus-within:block">
+            <div id="server-value-error" role="tooltip" tabindex="-1" class="max-h-48 overflow-auto rounded-xl border border-black/[0.08] bg-white p-3 shadow-lg outline-none text-ios-secondary leading-normal whitespace-pre-wrap break-words select-text">{{ failure.detail }}</div>
+          </div>
+        </div>
+      </template>
+      <span v-else class="text-ios-secondary" role="status">正在读取价格和汇率</span>
+    </div>
   </section>
 </template>
 
@@ -77,7 +92,8 @@ const currencyOptions = CURRENCY_LIST.map(item => ({ value: item.code, label: it
 const metadata = ref<NodeMeta[]>([]);
 const exchangeRates = ref<ExchangeRates | null>(null);
 const loading = ref(true);
-const error = ref('');
+const error = ref<{ summary: string; detail: string } | null>(null);
+const failure = computed(() => props.nodesError ? { summary: '服务器列表读取失败', detail: props.nodesError } : error.value);
 const rateDate = computed(() => exchangeRates.value ? new Intl.DateTimeFormat('zh-CN', {
   timeZone: authState.timezone, dateStyle: 'medium'
 }).format(new Date(exchangeRates.value.updatedAt)) : '');
@@ -146,7 +162,7 @@ watch([() => props.nodes, () => props.nodes.map(node => nodeFinanceRevisions[nod
   if (todaysRates && !staleIds.length) {
     metadata.value = ids.map(id => financeCache.metas.get(id)!.meta);
     exchangeRates.value = todaysRates;
-    error.value = '';
+    error.value = null;
     loading.value = false;
     return;
   }
@@ -180,12 +196,13 @@ watch([() => props.nodes, () => props.nodes.map(node => nodeFinanceRevisions[nod
     fresh.forEach((meta, id) => financeCache.metas.set(id, { day, revision: revisions.get(id)!, meta }));
     metadata.value = metas;
     exchangeRates.value = rates;
-    error.value = '';
+    error.value = null;
   } catch (e) {
     if (!current) return;
     exchangeRates.value = null;
     error.value = e instanceof APIError && e.code === 'exchange_rates_unavailable'
-      ? `读取汇率失败（HTTP ${e.status}）：${e.message}` : (e as Error).message;
+      ? { summary: '汇率读取失败', detail: `HTTP ${e.status}，${e.message}` }
+      : { summary: '剩余价值算不出来', detail: (e as Error).message };
   } finally {
     if (current) loading.value = false;
   }

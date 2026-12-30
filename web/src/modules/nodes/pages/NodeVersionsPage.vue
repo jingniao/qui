@@ -3,7 +3,6 @@
     <PageHeader
       title="版本与更新"
       parent="服务器"
-      description="查看服务器程序版本，管理 Agent 与代理核心更新任务。"
     >
       <template #actions>
         <button

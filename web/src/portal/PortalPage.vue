@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-6">
     <ErrorState v-if="error" :message="error" @retry="load" />
-    <LoadingSkeleton v-if="loading && !ready" />
+    <LoadingSkeleton v-if="loading && !ready" v-bind="skeletons[section]" />
     <template v-else-if="ready">
       <PortalOverview v-if="section === 'overview'" :me="me!" :subscription="subscription!" :addresses="onlineAddresses" :preview="preview" />
       <PortalSubscription v-else-if="section === 'subscription'" :subscription="subscription!" :routing="routing"
@@ -24,6 +24,13 @@ const PortalSubscription = defineAsyncComponent(() => sections.subscription());
 const PortalNodes = defineAsyncComponent(() => sections.nodes());
 const PortalTraffic = defineAsyncComponent(() => sections.traffic());
 const PortalAccount = defineAsyncComponent(() => sections.account());
+const skeletons: Record<string, { variant: 'cards' | 'list'; rows: number; gridClass?: string; cardClass?: string }> = {
+  overview: { variant: 'cards', rows: 3, gridClass: '', cardClass: 'h-40' },
+  subscription: { variant: 'cards', rows: 3, gridClass: 'md:grid-cols-2 lg:grid-cols-3', cardClass: 'h-56' },
+  nodes: { variant: 'list', rows: 8 },
+  traffic: { variant: 'cards', rows: 1, gridClass: '', cardClass: 'h-[22rem]' },
+  account: { variant: 'cards', rows: 2, gridClass: '', cardClass: 'h-44' }
+};
 const props = defineProps<{ section: string; preview?: boolean; snapshot?: Snapshot }>();
 const me = ref<Profile>(), subscription = ref<Subscription>(), nodes = ref<PortalNode[]>([]);
 const loading = ref(false), error = ref('');

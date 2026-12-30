@@ -17,11 +17,11 @@
             class="p-2 rounded-xl bg-black/[0.02] border border-black/[0.06] space-y-0.5"
           >
             <div class="flex flex-wrap items-center gap-1.5">
-              <span class="px-1.5 py-0.5 rounded-md bg-black/[0.04] text-xs font-mono">#{{ item.entryIndex + 1 }}</span>
+              <span class="text-xs font-mono text-ios-secondary">#{{ item.entryIndex + 1 }}</span>
               <ProtocolBadge v-if="item.protocol" :protocol="item.protocol" compact />
               <span
                 class="px-1.5 py-0.5 rounded-md text-xs"
-                :class="item.stage === 'duplicate' ? 'bg-sky-500/10 text-sky-700' : 'bg-amber-500/10 text-amber-700'"
+                :class="item.stage === 'duplicate' ? 'badge-plain' : 'bg-amber-500/10 text-amber-700'"
               >
                 {{ item.stage === 'duplicate' ? '重复' : '解析' }}
               </span>

@@ -3,6 +3,16 @@ let adminScope = 0;
 export function advanceRequestScope() { adminScope++; }
 export function requestScope() { return adminScope; }
 const pendingGets = new Map<string, { result: Promise<unknown>; shared: boolean }>();
+// Rises with every write of this session; remembered page data is only valid
+// until the next one.
+let changes = 0;
+export function changeCount() { return changes; }
+// Answers kept for opening pages; instantLoad.ts decides when one may be used.
+interface ReadStore { recall(path: string): { value: unknown } | undefined; keep(path: string, value: unknown): void; drop(path: string): void }
+let readStore: ReadStore | undefined;
+export function useReadStore(store: ReadStore) { readStore = store; }
+// Speculative downloads wait for these reads.
+export function hasPendingReads() { return pendingGets.size > 0; }
 function pendingGetKey(path: string, timeoutMs = 15000) {
   return JSON.stringify([adminScope, path, timeoutMs]);
 }
@@ -102,16 +112,27 @@ export function translateAPIMessage(message: string): string {
   return Object.prototype.hasOwnProperty.call(messages, message) ? messages[message]! : message;
 }
 
-export async function request<T>(path: string, method = 'GET', body?: unknown, options: { timeoutMs?: number } = {}): Promise<T> {
+export async function request<T>(path: string, method = 'GET', body?: unknown, options: { timeoutMs?: number; readOnly?: boolean; fresh?: boolean } = {}): Promise<T> {
+  // A calculation sent as POST changes nothing.
+  if (options.readOnly) return performRequest<T>(path, method, body, options);
   if (method !== 'GET' || body !== undefined) {
-    pendingGets.clear();
+    pendingGets.clear(); changes++;
     try { return await performRequest<T>(path, method, body, options); }
-    finally { pendingGets.clear(); }
+    finally { pendingGets.clear(); changes++; }
   }
+  const known = options.fresh ? undefined : readStore?.recall(path);
+  if (known) return known.value as T;
   const key = pendingGetKey(path, options.timeoutMs);
   let pending = pendingGets.get(key);
   if (!pending) {
-    const result = performRequest<T>(path, method, body, options).finally(() => {
+    const scope = adminScope, before = changes;
+    const result = performRequest<T>(path, method, body, options).then(value => {
+      if (scope === adminScope && before === changes) readStore?.keep(path, value);
+      return value;
+    }, error => {
+      if (invalidatesRead(error)) readStore?.drop(path);
+      throw error;
+    }).finally(() => {
       if (pendingGets.get(key) === pending) pendingGets.delete(key);
     });
     pending = { result, shared: false };
@@ -160,9 +181,9 @@ async function performRequest<T>(path: string, method: string, body: unknown, op
 
 // Multipart uploads retain cookie/CSRF rules and let the browser set the boundary.
 export async function upload<T>(path: string, body: FormData, timeoutMs = 310000): Promise<T> {
-  pendingGets.clear();
+  pendingGets.clear(); changes++;
   try { return await performUpload<T>(path, body, timeoutMs); }
-  finally { pendingGets.clear(); }
+  finally { pendingGets.clear(); changes++; }
 }
 
 async function performUpload<T>(path: string, body: FormData, timeoutMs: number): Promise<T> {

@@ -11,14 +11,15 @@ export default defineConfig({
   plugins: [vue(), {
     name: 'local-admin-login',
     configureServer(server) {
-      // Only compress the dev module graph. Leave proxied requests and HMR alone.
+      // Compress the dev module graph and the panel's JSON, as the panel does for
+      // itself. Sessions, the event stream and HMR are left alone.
       // compression supports Connect at runtime, but its declarations target Express.
       const compress = compression({
         threshold: 1024, level: 4,
         brotli: { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } }
       }) as Connect.NextHandleFunction
       server.middlewares.use((req, res, next) => {
-        if (req.method !== 'GET' || !/^\/(src|node_modules\/\.vite|@vite)\//.test(req.url ?? '')) return next()
+        if (req.method !== 'GET' || !/^\/(src|node_modules\/\.vite|@vite|api\/v1(?!\/(auth|events)\b))\//.test(req.url ?? '')) return next()
         compress(req, res, next)
       })
     },
@@ -68,6 +69,11 @@ export default defineConfig({
     alias: {
       '@': path.resolve(__dirname, 'src')
     }
+  },
+  build: {
+    // Opening a page used to fetch about twenty files of 1 KB each. Fold small
+    // shared modules together so a distant browser waits for fewer round trips.
+    rollupOptions: { output: { experimentalMinChunkSize: 10000 } }
   },
   server: {
     host: '0.0.0.0',

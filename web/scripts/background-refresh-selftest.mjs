@@ -28,13 +28,13 @@ h.toggleOpen();
 h.toggleOpen();
 await tick();
 assert.equal(notificationFilters.at(-1), true, 'reopening resets the previous all-notifications filter');
-const detail = read('modules/users/pages/UserDetailPage.vue');
+const detail = read('modules/users/components/UserPanel.vue');
 const primary = detail.slice(detail.indexOf('function observeUserDenial('), detail.indexOf('async function loadPreview('));
 const activity = detail.slice(detail.indexOf('function loadActivity('), detail.indexOf('const refreshStatus ='));
 const user = ref({ id: 'u', username: 'user', usedTraffic: 4 });
 const traffic = ref({ observations: 8 }), accesses = ref([{ id: 'a' }]), operations = ref([{ id: 7 }]);
 const activityToasts = [];
-const run = new Function('accessAPI', 'request', 'trafficSummary', 'recentAccessList', 'userOperations', 'user', 'userAPI', 'loginEnabled', 'document', 'showToast', 'invalidateDeniedUser', compile('let userGeneration = 0, activityGeneration = 0, loadingUser = false, primaryUserRead;\nconst resetProfileRetryRequired = { value: false }, userOperationReadPaths = new Set();\n' + primary + activity + '\nreturn { loadActivity, refreshUserStatus };'))(
+const run = new Function('accessAPI', 'request', 'trafficSummary', 'recentAccessList', 'userOperations', 'user', 'userAPI', 'loginEnabled', 'document', 'showToast', 'invalidateDeniedUser', compile('let userGeneration = 0, activityGeneration = 0, profileVersion = 0, loadingUser = false, primaryUserRead;\nconst resetProfileRetryRequired = { value: false }, userOperationReadPaths = new Set(), activity = { traffic: "ready", access: "ready", operations: "ready" };\n' + primary + activity + '\nreturn { loadActivity, refreshUserStatus };'))(
   { accounts: reject, list: reject }, reject, traffic, accesses, operations, user, { get: reject }, ref(false), { hidden: false }, (...args) => activityToasts.push(args), () => false);
 run.loadActivity(user.value.id, 0, Promise.resolve(user.value)); await tick(); await run.refreshUserStatus();
 assert.deepEqual(activityToasts.map(([message]) => message).sort(), [

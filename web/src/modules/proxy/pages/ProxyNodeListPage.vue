@@ -5,10 +5,9 @@
     <PageHeader
       title="节点配置"
       parent="节点配置"
-      description="统一展示与管理落地节点及中转线路。支持直连地址查看、中转方案多跳追溯，并与画布编辑器实现双向联动。"
     >
       <template #actions>
-        <!-- 1. Subscription Manager -->
+        <NodeSettings v-if="isOwner" />
         <button
           type="button"
           v-if="isOwner"
@@ -21,7 +20,6 @@
           <span>机场订阅管理 ({{ airportSubscriptions.length }})</span>
         </button>
 
-        <!-- 2. Import External Node -->
         <button
           type="button"
           v-if="isOwner"
@@ -34,7 +32,6 @@
           <span>导入节点</span>
         </button>
 
-        <!-- 3. Primary Action: Create Self-Hosted Node -->
         <button v-if="isOwner"
           type="button"
           @click="openCreateNodeModal"
@@ -119,7 +116,15 @@
     </div>
 
     <!-- Loading Skeleton & Empty State -->
-    <LoadingSkeleton v-if="loading && !allNodes.length" />
+    <LoadingSkeleton
+      v-if="!listReady"
+      :variant="displayMode === 'list' ? 'table' : 'cards'"
+      :rows="displayMode === 'list' ? 6 : 8"
+      :columns="6"
+      row-class="h-[7.5rem]"
+      grid-class="md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+      card-class="h-56"
+    />
     <EmptyState
       v-else-if="!filteredNodes.length"
       :title="allNodes.length ? '未找到匹配的代理节点' : '暂无代理节点'"
@@ -127,13 +132,12 @@
     />
 
     <!-- ================= Mode 1: Table List View (Aligned with Server Page DataTable) ================= -->
-    <DataTable v-else-if="displayMode === 'list'">
+    <DataTable v-else-if="displayMode === 'list'" class="node-table" min-width="md:min-w-[860px]">
       <template #header>
         <th>节点名称</th>
-        <th>传输</th>
         <th>直连地址</th>
-        <th>中转线路 (数量)</th>
-        <th>真实状态 / 延迟</th>
+        <th>中转线路</th>
+        <th>状态 / 延迟</th>
         <th class="text-right pr-6">操作</th>
       </template>
       <template #body>
@@ -146,34 +150,19 @@
                 {{ getCountryInfo(node).flag }}
               </span>
               <div class="min-w-0">
-                <div class="flex items-center gap-1.5">
-                  <span class="font-bold text-base text-neutral-900 truncate tracking-normal" :title="node.name">
-                    {{ node.name }}
-                  </span>
-                </div>
+                <p class="break-words font-bold text-base text-neutral-900 tracking-normal">{{ node.name }}</p>
                 <div class="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
                   <ProtocolBadge :protocol="node.protocol" compact class="uppercase" />
-                  <span v-if="node.sourceType !== 'self_hosted'" class="px-1.5 py-0.5 rounded font-semibold" :class="sourceCapsuleColor(node.sourceType)">{{ node.sourceName }}</span>
+                  <span v-if="node.sourceType !== 'self_hosted'" class="text-xs text-ios-secondary">{{ node.sourceName }}</span>
                   <EntryRouteSummary :summary="entryRouteSummaries.get(node.inboundId || '')" :show-scheme-link="isOwner" :show-type="false" />
                 </div>
                 <p v-if="node.sourceType !== 'self_hosted' && node.sourceId" class="text-xs text-ios-secondary">所属分组：{{ importedGroupNames(node) }}</p>
-                <p class="text-xs text-neutral-400 font-mono mt-0.5 truncate">
-                  {{ networkLabel(node) }}
-                </p>
+                <p class="mt-0.5 text-xs text-neutral-400 font-mono">{{ networkLabel(node) }} · {{ transportLabel(node) }}</p>
               </div>
             </div>
           </td>
 
-          <!-- 2. Protocol & Transport -->
-          <td>
-            <div class="space-y-0.5">
-              <div class="text-xs text-neutral-400 font-mono">
-                {{ transportLabel(node) }}
-              </div>
-            </div>
-          </td>
-
-          <!-- 3. Direct Server Address & Port -->
+          <!-- 2. Direct Server Address & Port -->
           <td class="font-mono text-xs">
             <div v-if="node.onlyViaRelay" class="text-neutral-400 italic">
               仅中转提供 (无直连入口)
@@ -195,7 +184,7 @@
             </div>
           </td>
 
-          <!-- 4. Relay Routes Summary Column -->
+          <!-- 3. Relay Routes Summary Column -->
           <td class="text-xs">
             <div v-if="!relayCount(node) && relayListReady(node)" class="text-neutral-400">
               无额外中转入口
@@ -210,7 +199,7 @@
                   <span class="font-semibold truncate max-w-[150px]">{{ r.pathDisplay }}</span>
                   <span
                     class="px-1 py-0.2 rounded text-xs font-bold shrink-0"
-                    :class="!r.published ? 'bg-neutral-100 text-neutral-600' : (r.hasUnpublishedChanges ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800')"
+                    :class="r.published && r.hasUnpublishedChanges ? 'bg-amber-100 text-amber-800' : 'badge-plain'"
                   >
                     {{ !r.published ? '草稿' : (r.hasUnpublishedChanges ? '未发布修改' : '已发布') }}
                   </span>
@@ -221,10 +210,10 @@
             <NodeRelayList :relays="linkedRelays(node)" :error="relayError(node)" variant="table" :is-owner="isOwner" :entry-address="relayEntryAddress" @copy="copyAddress" />
           </td>
 
-          <!-- 5. Real Status & Latency (Same as Server Page) -->
+          <!-- 4. Real Status & Latency (Same as Server Page) -->
           <td>
             <div class="flex items-center gap-2">
-              <span class="inline-flex shrink-0 select-none items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold" :class="nodeStatus(node).capsule" :title="nodeStatus(node).title">
+              <span class="inline-flex shrink-0 select-none items-center gap-1.5 text-xs" :class="nodeStatus(node).capsule" :title="nodeStatus(node).title">
                 <span class="h-1.5 w-1.5 rounded-full" :class="nodeStatus(node).dot"></span>
                 <span>{{ nodeStatus(node).label }}</span>
               </span>
@@ -234,7 +223,7 @@
             </div>
           </td>
 
-          <!-- 6. Actions (Aligned with Server Page Buttons) -->
+          <!-- 5. Actions (Aligned with Server Page Buttons) -->
           <td class="text-right pr-6 space-x-1.5 whitespace-nowrap">
             <button v-if="canAddRelay(node)"
               type="button"
@@ -243,34 +232,19 @@
             >
               添加中转
             </button>
-            <button v-if="canUseExistingTunnel(node)"
-              type="button"
-              @click="relayNode = node"
-              class="ios-action-btn-secondary"
-            >
-              使用已有隧道
-            </button>
             <button
               type="button"
               @click="openNodeDetail(node)"
               class="ios-action-btn-secondary"
             >
-              {{ inboundState(node)?.code ? '查看失败原因' : '详情' }}
+              {{ inboundState(node)?.code ? '失败原因' : '详情' }}
             </button>
-            <button v-if="isOwner && node.sourceType !== 'subscription'"
-              type="button"
-              @click="openEditNode(node)"
-              class="ios-action-btn-secondary"
-            >
-              {{ node.sourceType === 'manual' ? '改名' : '编辑' }}
-            </button>
-            <button v-if="isOwner && node.sourceType !== 'subscription'"
-              type="button"
-              @click="deleteNode(node)"
-              class="ios-action-btn-danger"
-            >
-              删除
-            </button>
+            <RowMenu v-if="(isOwner && node.sourceType !== 'subscription') || (node.sourceType === 'self_hosted' && node.inboundId)" class="ios-action-btn-secondary">
+              <button v-if="canUseExistingTunnel(node)" type="button" role="menuitem" @click="relayNode = node">使用已有隧道</button>
+              <button v-if="isOwner" type="button" role="menuitem" @click="openEditNode(node)">{{ node.sourceType === 'manual' ? '改名' : '编辑' }}</button>
+              <button v-if="node.sourceType === 'self_hosted' && node.inboundId" type="button" role="menuitem" @click="testSingleNode(node)">面板连通性检查</button>
+              <button v-if="isOwner" type="button" role="menuitem" class="text-ios-red" @click="deleteNode(node)">删除</button>
+            </RowMenu>
           </td>
         </tr>
       </template>
@@ -292,7 +266,7 @@
     >
       <div
         v-for="node in filteredNodes"
-        :class="{ 'defer-card': activeMoreId !== node.id && filteredNodes.length > 24 }"
+        :class="{ 'defer-card': filteredNodes.length > 24 }"
         :key="node.id"
         class="bg-white rounded-[24px] p-5 shadow-[0_4px_24px_rgba(0,0,0,0.03)] border border-black/[0.05] hover:shadow-[0_8px_30px_rgba(0,0,0,0.08)] hover:-translate-y-0.5 transition-all duration-300 flex flex-col justify-between space-y-4"
       >
@@ -319,7 +293,7 @@
           <div class="flex items-center justify-between gap-2">
             <div class="flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-xs text-neutral-400 font-mono tracking-normal">
               <ProtocolBadge :protocol="node.protocol" compact class="uppercase shrink-0" />
-              <span v-if="node.sourceType !== 'self_hosted'" class="shrink-0 px-1.5 py-0.5 rounded text-xs font-semibold" :class="sourceCapsuleColor(node.sourceType)">{{ node.sourceName }}</span>
+              <span v-if="node.sourceType !== 'self_hosted'" class="shrink-0 text-xs text-ios-secondary">{{ node.sourceName }}</span>
               <EntryRouteSummary inline :summary="entryRouteSummaries.get(node.inboundId || '')" :show-scheme-link="isOwner" :show-type="false" class="min-w-0 font-sans" />
               <span class="shrink-0 text-neutral-300">·</span>
               <span class="truncate" :title="transportLabel(node)">{{ transportLabel(node) }}</span>
@@ -328,7 +302,7 @@
                 <span class="shrink-0 font-bold text-emerald-600">{{ node.latencyMs }} ms</span>
               </template>
             </div>
-            <span class="inline-flex shrink-0 select-none items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold" :class="nodeStatus(node).capsule" :title="nodeStatus(node).title">
+            <span class="inline-flex shrink-0 select-none items-center gap-1.5 text-xs" :class="nodeStatus(node).capsule" :title="nodeStatus(node).title">
               <span class="h-1.5 w-1.5 rounded-full" :class="nodeStatus(node).dot"></span>
               <span>{{ nodeStatus(node).label }}</span>
             </span>
@@ -410,8 +384,8 @@
                     </span>
                     <span class="text-neutral-300">·</span>
                     <span
-                      class="px-1.5 py-0.2 rounded text-xs font-semibold"
-                      :class="!r.published ? 'bg-neutral-200 text-neutral-700' : (r.hasUnpublishedChanges ? 'bg-amber-100 text-amber-800' : 'bg-[#E8F8F0] text-[#12B76A]')"
+                      class="text-xs"
+                      :class="r.published && r.hasUnpublishedChanges ? 'px-1.5 py-0.5 rounded font-semibold bg-amber-100 text-amber-800' : 'text-ios-secondary'"
                     >
                       {{ !r.published ? '草稿' : (r.hasUnpublishedChanges ? '有未发布修改' : '已发布') }}
                     </span>
@@ -458,56 +432,15 @@
           </button>
 
           <!-- 3. 更多操作下拉 -->
-          <div v-if="(isOwner && node.sourceType !== 'subscription') || (node.sourceType === 'self_hosted' && node.inboundId)" class="relative">
-            <button
-              type="button"
-              @click.stop="toggleMoreDropdown(node.id)"
-              class="w-full py-1.5 rounded-xl bg-[#F8F9FA] text-neutral-700 hover:bg-[#EBECEF] font-semibold text-xs text-center transition-colors flex items-center justify-center"
-              title="更多操作"
-            >
-              ···
-            </button>
-
-            <div
-              v-if="activeMoreId === node.id"
-              class="absolute right-0 bottom-full mb-1.5 w-32 bg-white rounded-xl shadow-lg border border-black/[0.08] py-1 z-30 text-xs"
-            >
-              <button v-if="canUseExistingTunnel(node)"
-                type="button"
-                @click="relayNode = node; activeMoreId = null"
-                class="w-full text-left px-3 py-1.5 hover:bg-black/5 text-ios-label text-sm"
-              >
-                使用已有隧道
-              </button>
-              <button v-if="isOwner"
-                type="button"
-                @click="openEditNode(node); activeMoreId = null"
-                class="w-full text-left px-3 py-1.5 hover:bg-black/5 text-ios-label"
-              >
-                {{ node.sourceType === 'manual' ? '改名' : '编辑节点' }}
-              </button>
-              <button
-                v-if="node.sourceType === 'self_hosted' && node.inboundId"
-                type="button"
-                @click="testSingleNode(node); activeMoreId = null"
-                class="w-full text-left px-3 py-1.5 hover:bg-black/5 text-ios-label"
-              >
-                面板连通性检查
-              </button>
-              <button v-if="isOwner"
-                type="button"
-                @click="deleteNode(node); activeMoreId = null"
-                class="w-full text-left px-3 py-1.5 hover:bg-rose-50 text-rose-600"
-              >
-                删除节点
-              </button>
-            </div>
-          </div>
+          <RowMenu v-if="(isOwner && node.sourceType !== 'subscription') || (node.sourceType === 'self_hosted' && node.inboundId)" label="···" title="更多操作" class="py-1.5 rounded-xl bg-[#F8F9FA] text-neutral-700 hover:bg-[#EBECEF] font-semibold text-xs text-center transition-colors">
+            <button v-if="canUseExistingTunnel(node)" type="button" role="menuitem" @click="relayNode = node">使用已有隧道</button>
+            <button v-if="isOwner" type="button" role="menuitem" @click="openEditNode(node)">{{ node.sourceType === 'manual' ? '改名' : '编辑' }}</button>
+            <button v-if="node.sourceType === 'self_hosted' && node.inboundId" type="button" role="menuitem" @click="testSingleNode(node)">面板连通性检查</button>
+            <button v-if="isOwner" type="button" role="menuitem" class="text-ios-red" @click="deleteNode(node)">删除</button>
+          </RowMenu>
         </div>
       </div>
     </div>
-
-
 
     <ImportedProxyDialog v-if="importAction" :node="importAction.node" :mode="importAction.mode"
       @close="importAction = null" @saved="importAction = null; loadData()" />
@@ -571,33 +504,24 @@
               v-for="(r, idx) in getNodeRoutes(selectedDetailNode)"
               :key="idx"
               class="p-3 rounded-xl border border-black/[0.06] bg-white space-y-2 shadow-2xs"
+              :class="isOwner && r.canRestoreToCanvas ? 'row-link' : ''"
+              :role="isOwner && r.canRestoreToCanvas ? 'button' : undefined"
+              :tabindex="isOwner && r.canRestoreToCanvas ? 0 : undefined"
+              @click="openRouteInCanvas(r)"
+              @keydown.enter="openRouteInCanvas(r)"
             >
               <div class="flex items-center justify-between">
                 <span class="font-bold text-neutral-900 text-xs">{{ r.pathDisplay }}</span>
                 <span
-                  class="px-2 py-0.5 rounded text-xs font-semibold"
-                  :class="!r.published ? 'bg-neutral-100 text-neutral-600' : (r.hasUnpublishedChanges ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800')"
+                  class="text-xs"
+                  :class="r.published && r.hasUnpublishedChanges ? 'px-2 py-0.5 rounded font-semibold bg-amber-100 text-amber-800' : 'text-ios-secondary'"
                 >
                   {{ !r.published ? '草稿' : (r.hasUnpublishedChanges ? '有未发布修改' : '已发布') }}
                 </span>
               </div>
 
               <!-- Restorable Info -->
-              <div v-if="r.canRestoreToCanvas" class="p-2 rounded-lg bg-emerald-50/70 border border-emerald-200/60 text-emerald-800 text-xs flex items-center justify-between">
-                <div class="flex items-center gap-1.5">
-                  <svg class="w-4 h-4 text-emerald-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
-                  </svg>
-                  <span>配置完整，已准备可编辑画布拓扑。</span>
-                </div>
-                <button v-if="isOwner"
-                  type="button"
-                  @click="openDetailModal = false; goToEditRelayRoute(r)"
-                  class="px-2 py-0.5 rounded bg-emerald-600 text-white font-semibold hover:bg-emerald-700 transition-colors"
-                >
-                  去画布编辑
-                </button>
-              </div>
+              <div v-if="r.canRestoreToCanvas" class="text-xs" :class="isOwner ? 'text-ios-blue' : 'text-ios-secondary'">{{ isOwner ? '去画布编辑' : '可在画布编辑' }}</div>
               <div v-else class="p-2 rounded-lg bg-amber-50/80 border border-amber-200/80 text-amber-800 text-xs space-y-1">
                 <div class="flex items-center gap-1.5 font-bold">
                   <svg class="w-4 h-4 text-amber-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -691,7 +615,6 @@
     <AppDialog
       v-model="openSubModal"
       title="导入来源管理"
-      description="添加并管理外部机场订阅源与单独导入的节点内容；两类来源都可在此编辑与删除，并可在「节点分组」中分配所属节点组。"
       max-width="2xl"
       :show-confirm="false"
     >
@@ -910,15 +833,14 @@
                   <div class="flex items-center gap-2 min-w-0">
                     <span class="font-bold text-sm text-ios-label truncate" :title="sub.name">{{ sub.name }}</span>
                     <span
-                      class="px-2 py-0.5 rounded-full text-xs font-medium"
-                      :class="sub.kind === 'content' ? 'bg-blue-100 text-ios-blue' : 'bg-purple-100 text-purple-700'"
+                      class="text-xs text-ios-secondary"
                     >
                       {{ sub.kind === 'content' ? '单独导入' : '机场订阅' }}
                     </span>
                     <span class="text-xs text-ios-secondary">通过节点分组可用：{{ sub.userIds?.length ?? 0 }} 个用户</span>
                     <span
                       v-if="sub.kind === 'content'"
-                      class="px-2 py-0.5 rounded-full text-xs font-medium bg-black/[0.04] text-ios-secondary border border-black/[0.06]"
+                      class="text-xs text-ios-secondary"
                     >
                       内容导入
                     </span>
@@ -930,23 +852,23 @@
                     </span>
                     <span
                       v-else-if="sub.latestResult?.outcome === 'partial'"
-                      class="px-2 py-0.5 rounded-full text-xs font-medium bg-sky-500/10 text-sky-600 border border-sky-500/20"
+                      class="text-xs text-ios-secondary"
                     >
                       部分导入
                     </span>
                     <span
                       v-else-if="sub.lastStatus === 'pending'"
-                      class="px-2 py-0.5 rounded-full text-xs font-medium bg-black/[0.04] text-ios-secondary border border-black/[0.08]"
+                      class="text-xs text-ios-secondary"
                     >
                       等待抓取
                     </span>
                     <span
                       v-else
-                      class="px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-600 border border-emerald-500/20"
+                      class="text-xs text-ios-secondary"
                     >
                       正常运行
                     </span>
-                    <span class="px-2 py-0.5 rounded-md text-xs font-mono bg-black/[0.04] text-ios-secondary">
+                    <span class="text-xs font-mono text-ios-secondary">
                       {{ sub.nodeCount }} 个节点
                     </span>
                   </div>
@@ -1033,6 +955,7 @@
 </template>
 
 <script setup lang="ts">
+import { instantLoad } from '../../../app/instantLoad';
 import { formatTime as panelTime } from '../../../app/time';
 import InboundDeleteDialog from '../components/InboundDeleteDialog.vue';
 import ImportedProxyDialog from '../components/ImportedProxyDialog.vue';
@@ -1053,6 +976,8 @@ import type { NodeGroup } from '../../nodes/groupsApi';
 import { importAPI, loadImports, airportSources, describeImportResult, importCountsLine, failedImportResult } from '../importApi';
 import type { ImportResult } from '../importApi';
 import PageHeader from '../../../components/PageHeader.vue';
+import NodeSettings from '../components/NodeSettings.vue';
+import RowMenu from '../../../components/RowMenu.vue';
 import ProtocolBadge from '../../../components/ProtocolBadge.vue';
 import DataTable from '../../../components/DataTable.vue';
 import Pagination from '../../../components/Pagination.vue';
@@ -1066,6 +991,7 @@ import { throttleTrailing, nodeStatusEventChangesInventory } from '../../../app/
 import { useNodeRuntime } from '../../nodes/useNodeRuntime';
 import { proxyPageInventory } from '../proxyPageInventory';
 import { request } from '../../../app/apiClient';
+import { pageMemory } from '../../../app/pageMemory';
 import { checkNodeReachability } from '../reachability';
 import type { NodeView } from '../../nodes/api';
 import { serverStatus } from '../../nodes/components/serverListModel';
@@ -1092,6 +1018,9 @@ import {
 } from '../proxyNodes';
 
 const loading = ref(false);
+// Imported nodes arrive before the servers and relays of the same list. Show it
+// once, complete, instead of letting it grow and shrink under the pointer.
+const listReady = ref(false);
 
 // Display Mode: 'list' (Table, Default aligned with Server page) or 'grid' (Cards)
 const displayMode = ref<'grid' | 'list'>(
@@ -1129,20 +1058,6 @@ function isRelayCollapsed(nodeId: string, routeCount: number): boolean {
 function toggleRelayCollapse(nodeId: string, routeCount: number) {
   collapsedRelayState[nodeId] = !isRelayCollapsed(nodeId, routeCount);
 }
-
-// More Actions Dropdown
-const activeMoreId = ref<string | null>(null);
-function toggleMoreDropdown(nodeId: string) {
-  if (activeMoreId.value === nodeId) {
-    activeMoreId.value = null;
-  } else {
-    activeMoreId.value = nodeId;
-  }
-}
-
-function closeMoreDropdown() { activeMoreId.value = null; }
-onMounted(() => window.addEventListener('click', closeMoreDropdown));
-onUnmounted(() => window.removeEventListener('click', closeMoreDropdown));
 
 // Modals
 const openDetailModal = ref(false);
@@ -1205,6 +1120,12 @@ const pageSize = 12;
 
 // Load real data
 let loadAgain = false;
+const memory = pageMemory(() => 'proxy-nodes', () => ({
+  servers: displayServers.value, inbounds: serverInbounds.value, groups: nodeGroups.value, relays: nodeRelays.value, relayErrors: relayErrors.value, relaysRead: relayReadComplete.value, states: inboundStateMap.value
+}), saved => {
+  servers.value = saved.servers; serverInbounds.value = saved.inbounds; nodeGroups.value = saved.groups;
+  nodeRelays.value = saved.relays; relayErrors.value = saved.relayErrors; relayReadComplete.value = saved.relaysRead; inboundStateMap.value = saved.states;
+});
 async function loadData() {
   if (loading.value) { loadAgain = true; return; }
   const generation = ++serverRefreshGeneration;
@@ -1216,7 +1137,10 @@ async function loadData() {
     ]).then(([, inboundRes]) => {
       if (publishStateDisposed) return;
       serverInbounds.value = inboundRes;
-      void loadNodeRelays();
+      void loadNodeRelays().finally(() => {
+        listReady.value = true;
+        if (generation === serverRefreshGeneration || servers.value.length) memory.confirm();
+      });
     });
     // Relay routes shown on this page come from the schemes the canvas stores on
     // the server. Fetch them alongside the resources, then resolve references.
@@ -1232,6 +1156,7 @@ async function loadData() {
       if (result.status === 'rejected') showToast(`${labels[index]}读取失败：${(result.reason as Error).message}`, 'error');
     });
     const [schemes, resourceResult] = results;
+    if (resourceResult.status === 'rejected') listReady.value = true;
     if (schemes.status === 'fulfilled' && resourceResult.status === 'fulfilled') {
       await loadCanvasSchemes({ servers: servers.value, inbounds: serverInbounds.value, imported: proxyNodeStore.manualNodes }, schemes.value);
     }
@@ -1312,7 +1237,7 @@ function applyFilter() {
 
 const {
   relayNode, quickRelayInboundId, quickRelayImportId, relayError, relayListReady, getNodeRoutes: computeNodeRoutes, goToEditRelayRoute,
-  linkedRelays, loadNodeRelays, canUseExistingTunnel, canAddRelay,
+  linkedRelays, loadNodeRelays, nodeRelays, relayErrors, relayReadComplete, canUseExistingTunnel, canAddRelay,
   handleAddRelay, createRelayScheme, isLinkedRelayRule,
 } = useNodeRelayActions(isOwner, servers, serverInbounds);
 
@@ -1358,20 +1283,20 @@ function networkLabel(node: Pick<ProxyNodeItem, 'supportTcp' | 'supportUdp'>): s
   return parts.length ? parts.join(' · ') : '—';
 }
 
-function sourceCapsuleColor(sourceType: string): string {
-  if (sourceType === 'self_hosted') return 'bg-emerald-100 text-emerald-800';
-  if (sourceType === 'subscription') return 'bg-purple-100 text-purple-800';
-  return 'bg-blue-100 text-ios-blue';
+function openRouteInCanvas(r: Parameters<typeof goToEditRelayRoute>[0]) {
+  if (!isOwner.value || !r.canRestoreToCanvas) return;
+  openDetailModal.value = false;
+  goToEditRelayRoute(r);
 }
 
 // One badge per node: the server's reachability and the inbound's publish state
 // combined, showing the state that needs attention; the tooltip names both.
 const statusLook = {
-  green: { capsule: 'bg-[#E8F8F0] text-[#12B76A]', dot: 'bg-[#12B76A]' },
-  yellow: { capsule: 'bg-amber-50 text-amber-700', dot: 'bg-amber-500' },
-  blue: { capsule: 'bg-blue-50 text-blue-600', dot: 'bg-blue-500' },
-  red: { capsule: 'bg-red-50 text-red-600', dot: 'bg-red-500' },
-  gray: { capsule: 'bg-neutral-100 text-neutral-500', dot: 'bg-neutral-400' },
+  green: { capsule: 'text-ios-secondary', dot: 'bg-[#12B76A]' },
+  yellow: { capsule: 'rounded-full px-2.5 py-0.5 font-semibold bg-amber-50 text-amber-700', dot: 'bg-amber-500' },
+  blue: { capsule: 'text-ios-secondary', dot: 'bg-blue-500' },
+  red: { capsule: 'rounded-full px-2.5 py-0.5 font-semibold bg-red-50 text-red-600', dot: 'bg-red-500' },
+  gray: { capsule: 'text-ios-secondary', dot: 'bg-neutral-400' },
 };
 function nodeStatus(node: ProxyNodeItem): { label: string; capsule: string; dot: string; title: string } {
   const reach = node.displayStatus?.label ?? (node.status === 'reconnecting' ? '连接中断，等待恢复' : node.status === 'online' ? '在线' : node.status === 'untested' ? '未检测' : '离线');
@@ -1401,7 +1326,7 @@ function copyAddress(text: string) {
 function copyNodeLink(node: ProxyNodeItem) {
   const link = buildProxyLink(node);
   if (!link) {
-    showToast('自建节点的链接请在用户详情中通过订阅获取', 'info');
+    showToast('自建节点的链接请在用户页通过订阅获取', 'info');
     return;
   }
   navigator.clipboard.writeText(link);
@@ -1772,7 +1697,9 @@ onMounted(() => {
     }
   }, 5000);
   if (isOwner.value) void loadProtocolSupport().catch(e => showToast(`协议支持表读取失败：${(e as Error).message}`, 'error'));
-  loadData();
+  // Heartbeats are judged by the clock of that visit until a fresh status arrives.
+  if (memory.restore()) { listReady.value = true; statusNow.value = memory.at; }
+  void instantLoad(loadData);
   window.addEventListener('proxy-deployment-status', onDeploymentStatus);
   window.addEventListener('proxy-draft-changed', queueDraftRefresh);
   window.addEventListener('proxy-node-status', onNodeStatus);
@@ -1793,3 +1720,53 @@ onUnmounted(() => {
   window.removeEventListener('proxy-node-status', onNodeStatus);
 });
 </script>
+
+<style scoped>
+/* Every column has to fit beside the pinned action column on a laptop screen. */
+.node-table :deep(th),
+.node-table :deep(td) {
+  padding-inline: 0.75rem;
+}
+.node-table :deep(th:first-child),
+.node-table :deep(td:first-child) {
+  padding-left: 1.25rem;
+}
+/* On phones the pinned action column is wider than the screen and would cover the
+   node name, so each row stacks: name, details, then its buttons. */
+@media (max-width: 767px) {
+  .node-table :deep(thead) {
+    display: none;
+  }
+  .node-table :deep(table),
+  .node-table :deep(tbody) {
+    display: block;
+  }
+  .node-table :deep(tbody tr) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    padding: 1rem;
+  }
+  .node-table :deep(tbody td) {
+    min-width: 0;
+    padding: 0;
+  }
+  .node-table :deep(tbody td:first-child),
+  .node-table :deep(tbody td:last-child) {
+    width: 100%;
+  }
+  .node-table :deep(tbody td:last-child) {
+    position: static;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    margin-top: 0.25rem;
+    background-color: transparent;
+  }
+  .node-table :deep(tbody td:last-child > *) {
+    margin: 0;
+    padding-inline: 0.5rem;
+  }
+}
+</style>

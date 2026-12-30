@@ -5,7 +5,6 @@
       <PageHeader
         title="规则集"
         parent="分流控制"
-        description="管理分流和出口名单使用的域名、关键字、IP 与 CIDR 集合。"
       >
         <template #actions>
           <button type="button" @click="openCreate" class="ios-btn-primary inline-flex items-center gap-1.5">
@@ -24,11 +23,10 @@
 
     <!-- Table States -->
     <ErrorState v-if="error" :message="error" @retry="load" />
-    <LoadingSkeleton v-if="loading && !display.ready" />
+    <LoadingSkeleton v-if="loading && !display.ready" variant="table" :rows="6" row-class="h-[4.75rem]" :columns="purpose === 'routing' ? 7 : 6" />
     <EmptyState
       v-else-if="display.ready && !services.length"
       title="暂无规则集"
-      description="点击右上角“创建规则集”即可维护统一的域名和 IP 集合。"
     />
 
     <!-- Rule Sets Table -->
@@ -48,7 +46,7 @@
           <td class="p-4">
             <div class="flex items-center gap-2 whitespace-nowrap">
               <span class="font-bold text-neutral-900 text-base">{{ service.name }}</span>
-              <span v-if="service.builtin" class="px-1.5 py-0.2 rounded text-xs font-bold bg-blue-50 text-ios-blue uppercase">
+              <span v-if="service.builtin" class="text-xs text-ios-secondary">
                 内置
               </span>
             </div>
@@ -57,7 +55,7 @@
 
           <!-- 2. Source & Version -->
           <td class="text-xs">
-            <span class="font-mono font-bold text-neutral-700 bg-neutral-100 px-2 py-0.5 rounded-md">
+            <span class="font-mono text-ios-secondary">
               v{{ service.version }}
             </span>
             <template v-if="service.sources.length">
@@ -145,6 +143,7 @@
 </template>
 
 <script setup lang="ts">
+import { instantLoad } from '../../../app/instantLoad';
 import { retainedQuery, removePageItem } from '../../../app/retainedQuery';
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -184,7 +183,9 @@ const providerModalVisible = ref(false);
 const selectedService = ref<ServiceSet | null>(null);
 
 let generation = 0;
-const display = retainedQuery(() => { services.value = []; total.value = 0; });
+const display = retainedQuery(() => { services.value = []; total.value = 0; }, {
+  name: 'service-sets', read: () => ({ rows: services.value, count: total.value }), show: saved => { services.value = saved.rows; total.value = saved.count; }
+});
 async function load() {
   const size = pageSize.value;
   display.begin(purpose.value, page.value, size);
@@ -309,6 +310,8 @@ let resizeObserver: ResizeObserver | undefined;
 onMounted(() => {
   const heading = pageHeading.value!;
   const main = pageRoot.value!.closest('main')!;
+  let opening = true;
+  const read = () => { void (opening ? instantLoad(load) : load()); };
   const fitPage = () => {
     const bottomPadding = parseFloat(getComputedStyle(main).paddingBottom);
     const available = main.getBoundingClientRect().bottom - heading.getBoundingClientRect().bottom - bottomPadding;
@@ -318,10 +321,11 @@ onMounted(() => {
     const firstRow = (page.value - 1) * pageSize.value;
     pageSize.value = size;
     page.value = Math.floor(firstRow / size) + 1;
-    void load();
+    read();
   };
   fitPage();
-  if (pageSize.value === 1) void load();
+  if (pageSize.value === 1) read();
+  opening = false;
   resizeObserver = new ResizeObserver(fitPage);
   resizeObserver.observe(main);
   resizeObserver.observe(heading);

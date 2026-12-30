@@ -4,7 +4,7 @@
     <div class="panel-card p-3 mt-2 flex flex-col gap-2">
       <RouterLink :to="`/nodes/${node.id}?tab=settings`" class="text-ios-blue">编辑与续费设置</RouterLink>
       <RouterLink :to="`/nodes/${node.id}?tab=config`" class="text-ios-blue">发布 / 回滚配置</RouterLink>
-      <RouterLink :to="`/nodes/${node.id}?tab=testing`" class="text-ios-blue">线路探测</RouterLink>
+      <RouterLink :to="`/nodes/${node.id}`" class="text-ios-blue">线路探测</RouterLink>
       <RouterLink to="/nodes/versions" class="text-ios-blue">版本与更新</RouterLink>
       <button
         v-if="!node.deletedAt"

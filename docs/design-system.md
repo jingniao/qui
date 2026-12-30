@@ -108,7 +108,7 @@
 
 | 级别 | 字号 (px) | Tailwind 类名 | 默认字重 | 行高 | 典型应用组件/位置 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Page Title** | 20px | `text-xl` | `font-bold` (700) | `leading-snug` | `PageHeader.vue`、节点详情页主标题，移动端同字号 |
+| **Page Title** | 20px | `text-xl` | `font-bold` (700) | `leading-snug` | 详情页、编辑页主标题，移动端同字号；菜单页不显示标题，由侧栏和页签标明位置 |
 | **Card / Dialog Title** | 18px | `text-lg` | `font-semibold` (600) | `leading-snug` | 主要卡片标题、`FormDrawer` / `AppDialog` / `ConfirmDialog` 标题 |
 | **Entity Card Name** | 18px | `text-lg` | `font-bold` (700) | `leading-snug` 或默认行高 | 服务器、节点、节点组、客户端配置卡片的主名称；各页面同类卡片保持一致 |
 | **Section Title** | 16px | `text-base` | `font-semibold` (600) | `leading-normal` | 分区标题、表格首列重点对象名 |
@@ -124,7 +124,7 @@
 - Owner 于 2026-11-18 明确允许服务器卡片标题行的网速数值与单位试用 10px 字号、12px 行高（`ServerCardGrid.vue`），作为上述最小字号与单位字号规则的局部例外；其他文字仍按标准字阶显示。
 - 默认字距为 `normal`，不对中文正文、标签和数据施加负字距。短英文分类可保留正字距。
 - 保留浏览器和操作系统的原生字体平滑，不全局强制 `antialiased`、`-webkit-font-smoothing` 或 `text-rendering: optimizeLegibility`。字体清晰度仍受系统缩放、浏览器缩放及屏幕像素密度影响，CSS 不保证消除所有锯齿。
-- 侧栏恢复原有半透明毛玻璃背景；导航 14px，普通项字重 400、选中项 600，一级分类保留 `tracking-wide` 字距。
+- 侧栏恢复原有半透明毛玻璃背景；导航与页签 16px，普通项字重 500（页签 400）、选中项 600。
 - 标题使用 1.375 行高，正文和说明采用 1.5；带文字徽标不使用 `leading-none` 压缩行高，状态徽标最小高度 24px。固定大小图标可以使用独立行高。
 - 常用字重为 400 / 500 / 600 / 700；不使用细字重或文字描边来补偿小字号。不要通过长期 `transform: scale(...)` 缩小普通界面文字；代理画布的用户缩放属于画布交互。
 - 新增页面优先复用公共标题、表格、表单和徽标组件；浏览器检查至少覆盖中文长名称、弹窗、紧凑标签和窄屏，确认文字不裁切。
@@ -220,6 +220,7 @@
 ### 1. 弹出面板容器与圆角
 - **确认弹窗 (`ConfirmDialog`)**：居中，最大宽度 448px (`max-w-md`)，圆角 **24px** (`rounded-3xl`)，柔和边框与深层投影。
 - **表单弹窗 (`FormDrawer`)**：**居中模态**（`fixed inset-0` + `flex items-center justify-center`），圆角 **24px** (`rounded-3xl`)，宽度按 `width` 属性取 `max-w-md`（默认，448px）/ `max-w-lg` / `max-w-xl` / `max-w-2xl`，最高 `85vh`，内容区独立滚动；头部与底部操作条都是 `#F5F5F7` 背景。组件名沿用旧称，**它不再是右侧抽屉**。
+- **设置抽屉 (`PageSettings` / `SettingsDrawer`)**：只属于某个功能的设置放在该功能页，由页头按钮打开右侧抽屉（宽 `max-w-2xl`，手机占满屏），`?settings=1` 可直接打开；系统设置页只放平台、通知、登录安全与系统信息。设置一行一项用 `SettingRow`，说明收进问号；改动后才出现 `SettingSave` 的“放弃修改 / 保存”。
 - **背景蒙层**：统一采用 `bg-black/40 backdrop-blur-md` 毛玻璃模糊效果（`FormDrawer` 为 `bg-black/45`）。
 
 ### 2. 动效曲线规范
@@ -236,10 +237,11 @@
 ## 七、侧边栏与导航系统 (Navigation & Sidebar)
 
 ### 1. 展开态 (Expanded State)
-- **宽度**：`17rem` (272px)，`web/src/layouts/MainLayout.vue` 使用 `w-[17rem]` 固定展开宽度。Tailwind 3.4 默认间距表没有 `68`，因此不能用 `w-68`。
-- **分组标题**：`text-xs font-semibold tracking-wider uppercase text-ios-tertiary px-3.5 pt-4 pb-1.5`。
-- **一级折叠菜单项**：14px，普通字重 400、选中项 600，分类标题保留 `tracking-wide`；展开/激活通过 `text-ios-blue bg-ios-blue/10` 等颜色与背景区分，右侧 Chevron 箭头平滑旋转 90 度。
-- **二级子路由项**：缩进 `pl-9`，字号使用 `text-sm`（14px），通过缩进表达树形层级。
+- **宽度**：`w-56` (224px)，在 `web/src/layouts/MainLayout.vue` 设置。
+- **结构**：侧栏只有 7 个大项，没有可展开的下级；菜单统一定义在 `web/src/app/adminNav.ts`，按角色过滤。
+- **分组标题**：`text-xs font-semibold text-ios-tertiary`，只起分隔作用，不可点击。
+- **菜单项**：高 44px，`rounded-2xl`，20px 图标；选中项为 `bg-ios-blue/10 border-ios-blue/25`，图标用 `text-ios-blue`。
+- **页签**：同一大项的页面由 `SectionTabs.vue` 显示在页面顶部，右侧放页面按钮；只有一个页面的大项不显示页签，改用 `PageHeader` 的 `lead` 插槽。
 
 ### 2. 折叠态 (Collapsed State)
 - **宽度**：`w-20` (80px)。

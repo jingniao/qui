@@ -1,7 +1,7 @@
 <template>
   <span
     :class="[
-      'inline-flex items-center gap-1.5 px-2.5 min-h-[24px] rounded-full text-xs font-medium leading-normal border tracking-normal select-none shrink-0 whitespace-nowrap transition-colors',
+      'inline-flex items-center gap-1.5 min-h-[24px] text-xs leading-normal tracking-normal select-none shrink-0 whitespace-nowrap transition-colors',
       classes[tone]
     ]"
   >
@@ -26,18 +26,21 @@ const tone = computed<Tone>(() => {
   if (['expired', 'quota_exceeded', 'unhealthy', 'failed', 'error'].includes(status)) return 'red';
   return 'gray';
 });
+// Only states that need someone to act get a filled pill. Normal, idle and
+// in-progress states stay plain text with a dot.
+const pill = 'px-2.5 rounded-full border font-medium';
 const classes: Record<Tone, string> = {
-  green: 'bg-emerald-50 text-emerald-800 border-emerald-200/80',
-  yellow: 'bg-amber-50 text-amber-800 border-amber-200/80',
-  red: 'bg-rose-50 text-rose-800 border-rose-200/80',
-  gray: 'bg-black/[0.04] text-ios-secondary border-black/[0.08]',
-  blue: 'bg-blue-50 text-[#0071E3] border-blue-200/80'
+  green: 'text-ios-secondary',
+  yellow: `${pill} bg-amber-50 text-amber-700 border-amber-200`,
+  red: `${pill} bg-red-50 text-red-600 border-red-200`,
+  gray: 'text-ios-secondary',
+  blue: 'text-ios-secondary'
 };
 const dots: Record<Tone, string> = {
   green: 'bg-emerald-500',
   yellow: 'bg-amber-500',
   red: 'bg-rose-500',
   gray: 'bg-[#8E8E93]',
-  blue: 'bg-[#0071E3]'
+  blue: 'bg-blue-500'
 };
 </script>

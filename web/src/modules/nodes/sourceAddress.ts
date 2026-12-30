@@ -35,14 +35,14 @@ export function describeHostListAlert(alert: HostListAlert): string {
   const parts: string[] = [];
   if (alert.pending.length) parts.push(`${alert.pending.length} 个域名等待解析（${alert.pending.join('、')}）`);
   if (alert.failed.length) parts.push(`${alert.failed.length} 个域名解析失败，暂用上次结果（${alert.failed.join('、')}）`);
-  return `服务器出站名单：${parts.join('；')}`;
+  return `整台服务器名单：${parts.join('；')}`;
 }
 
 export function describeSourceIssue(issue: SourceAddressIssue): string {
   const where = [issue.address, issue.interface ? `网卡 ${issue.interface}` : ''].filter(Boolean).join(' / ');
   switch (issue.kind) {
-    case 'host_source': return `服务器强制出站 ${issue.address?.includes(':') ? 'IPv6' : 'IPv4'} ${where}`;
-    case 'core_source': return `核心出站源 ${where}`;
+    case 'host_source': return `整台服务器出口 ${issue.address?.includes(':') ? 'IPv6' : 'IPv4'} ${where}`;
+    case 'core_source': return `代理流量出口 ${where}`;
     case 'inbound_egress': return `代理节点出口 IP ${where}`;
     case 'outbound_source': return `出站源绑定 ${where}`;
   }

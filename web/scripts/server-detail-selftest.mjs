@@ -244,14 +244,14 @@ const tuningSfc = readFileSync(new URL('../src/modules/nodes/components/detail/S
   assert.match(page.html, /本次允许按需补装 Ubuntu/);
   checkbox.props['onUpdate:modelValue'](true);
   page = await view();
-  const button = page.find(v => v.type === 'button' && String(v.children).includes('一键应用'));
+  const button = page.find(v => v.type === 'button' && String(v.children).includes('重新应用'));
   assert.ok(button && !button.props.disabled, 'slow recommendations must not delay loaded state or its apply button');
   backgroundRead(); // This GET started before submission and must not overwrite its result.
   button.props.onClick(); page = await view();
   const confirmation = page.find(v => v.type === dialog);
   assert.equal(confirmation.props.modelValue, true);
   assert.match(confirmation.props.message, /允许安装与运行内核完全匹配/);
-  assert.match(confirmation.props.message, /net\.core\.rmem_max/, 'filtered previous key will revert');
+  assert.match(confirmation.props.message, /恢复初始值：全局接收缓冲上限/, 'filtered previous key will revert');
   confirmation.props.onConfirm(); page=await view();
   assert.match(page.html, /正在发送/);
   assert.deepEqual(submitted.settings, {[key]:'bbr'});
@@ -276,14 +276,14 @@ const tuningSfc = readFileSync(new URL('../src/modules/nodes/components/detail/S
   assert.equal(statusReads,5,'manual refresh can still obtain the late receipt');
   next.resolve({...previous, requestId:'owner-b', result:{requestId:'owner-b',status:'failed',keys:[{error:'actual kernel error'}]}});
   await after(); page=await view();
-  assert.match(page.html.slice(0,page.html.indexOf('白名单参数')), /owner-b[^<]*actual kernel error/);
-  assert.equal(page.find(v => v.type === 'button' && String(v.children).includes('一键应用')).props.disabled, false);
+  assert.match(page.html.slice(0,page.html.indexOf('逐项微调')), /owner-b[^<]*actual kernel error/);
+  assert.equal(page.find(v => v.type === 'button' && String(v.children).includes('重新应用')).props.disabled, false);
   assert.equal(adviceReads,1,'progress must not re-read recommendations');
   advice.reject(new Error('advice stalled')); await after(); page=await view();
-  assert.match(page.html,/advice stalled/); assert.match(page.html.slice(0,page.html.indexOf('白名单参数')), /actual kernel error/);
+  assert.match(page.html,/advice stalled/); assert.match(page.html.slice(0,page.html.indexOf('逐项微调')), /actual kernel error/);
   console.log('PASS tuning button: confirmed settings, accepted request, kernel error and independent advice');
 }
-const hostComputeds = tuningSfc.slice(tuningSfc.indexOf('const hostInfo ='), tuningSfc.indexOf('const essentialFields ='));
+const hostComputeds = tuningSfc.slice(tuningSfc.indexOf('const hostInfo ='), tuningSfc.indexOf('function isKeyAvailable('));
 const hostJs = ts.transpileModule(hostComputeds, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
 const { computed } = await import('vue');
 function tuningHost(host) {
@@ -319,11 +319,10 @@ assert.match(tuningSfc, /limit\.soft/);
 assert.match(tuningSfc, /limit\.hard/);
 assert.match(tuningSfc, /v-if="!fdLimits.length"[^>]*>未知</);
 assert.doesNotMatch(tuningSfc, /重启后保持|persistAcrossReboot/);
-assert.match(tuningSfc, /当前与期望一致/);
+assert.match(tuningSfc, /status === 'applied' && !awaitingHeartbeat\.value \? `\$\{desiredCount\.value\} 项已生效`/, 'in effect only once the server reported it');
 assert.match(tuningSfc, /<p v-if="error"[^>]*text-ios-red[^>]*>\{\{ error \}\}<\/p>/);
-assert.equal((tuningSfc.match(/v-if="!isKeyAvailable\(field.key\)"/g) || []).length, 2, 'both tables hide unavailable inputs');
-assert.match(tuningSfc, /v-if="canEdit && adoptableAdviceKeys\.has\(item.key\)"/);
-assert.equal((tuningSfc.match(/v-if="canEdit && adoptableAdviceKeys\.has\(field.key\)"/g) || []).length, 2, 'both tables hide unavailable recommendation actions');
+assert.equal((tuningSfc.match(/v-if="!isKeyAvailable\(field.key\)"/g) || []).length, 1, 'unavailable inputs are hidden');
+assert.match(tuningSfc, /const adviceItems = [^;]*applyAdvice\(\{\}, \[item\], availableKeys\.value, hostInfo\.value/, 'advice this server cannot take is not offered');
 
 // A15: validation, save and recommendation failures all reach the rendered error.
 const script = tuningSfc.split('<script setup lang="ts">')[1].split('</script>')[0];

@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-3.5">
     <!-- Header Section with Back Button directly to the left of the server name -->
-    <div class="flex items-center justify-between gap-3">
+    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
       <div class="flex items-center gap-2 sm:gap-2.5 min-w-0">
         <router-link
           to="/nodes"
@@ -18,13 +18,21 @@
           {{ node?.name || '服务器详情' }}
         </h1>
         <StatusBadge v-if="node" :status="status.tone" :label="status.label" class="shrink-0" /><RelayCleanupBadge v-if="node" :node="node" /><SourceAddressBadge v-if="displayNode" :node="displayNode" :status-key="status.key" />
-        <span v-if="stateReset && stateReset.state !== 'not_needed'" class="rounded-full bg-amber-500/10 text-amber-700 border border-amber-500/20 px-2 py-0.5 text-xs font-semibold shrink-0">旧数据清理：{{ stateResetLabel }}</span>
+        <span v-if="stateReset && !['not_needed', 'success'].includes(stateReset.state)" class="rounded-full bg-amber-500/10 text-amber-700 border border-amber-500/20 px-2 py-0.5 text-xs font-semibold shrink-0">旧数据清理：{{ stateResetLabel }}</span>
+      </div>
+      <div v-if="node && displayNode && !pending" class="flex items-center gap-4 text-xs text-ios-secondary tabular-nums">
+        <span :title="'心跳报告: ' + (displayNode.lastHeartbeat ? formatTime(displayNode.lastHeartbeat) : '从未上报')">{{ displayNode.lastHeartbeat ? relativeHeartbeat(displayNode.lastHeartbeat, statusNow) : '—' }}</span>
+        <span>{{ !node.enabled ? '已停用' : node.maintenance ? '维护中' : node.allowSubscription ? '允许订阅' : '订阅隐藏' }}</span>
+        <button type="button" class="text-ios-blue hover:underline" :title="'复制完整服务器 ID: ' + node.id" @click="copyId">复制 ID</button>
       </div>
     </div>
 
     <p v-if="runtimeError" role="status" class="rounded-xl bg-ios-orange/10 p-3 text-sm text-ios-orange">{{ runtimeError }}</p>
-    <ErrorState v-if="error && !node" :message="error" @retry="load" />
-    <LoadingSkeleton v-else-if="!node" />
+    <ErrorState v-if="error && awaiting" :message="error" @retry="load" />
+    <div v-else-if="!node || awaiting" class="space-y-3.5">
+      <div aria-hidden="true" class="h-10 w-72 max-w-full rounded-xl bg-black/[0.03] animate-pulse"></div>
+      <LoadingSkeleton v-for="(part, index) in skeleton" :key="index" v-bind="part" />
+    </div>
     <p v-else-if="!displayNode" role="status" class="rounded-xl bg-ios-orange/10 p-4 text-sm text-ios-orange">服务器已删除或不存在。</p>
     <template v-else>
       <p v-if="status.key === 'core_error' && displayNode.heartbeat?.spool_status?.failure_code === 'queue_unavailable'" role="status" class="rounded-xl bg-ios-red/10 p-3 text-sm text-ios-red">Agent 无法打开流量队列，代理服务已阻断。请查看 Agent 日志，恢复流量队列后重启 Agent。</p>
@@ -45,7 +53,6 @@
         <p v-if="offline" class="rounded-xl bg-ios-orange/10 p-4 text-sm text-ios-orange">{{ status.label }} · 最后心跳 {{ formatTime(displayNode.lastHeartbeat) }}</p>
         <ServerOverview v-if="activeTab === 'overview'" :key="node.id" :node="node" :display-node="displayNode" :status-now="statusNow" :meta="meta" :now="now" :node-traffic="nodeTraffic" :machine-traffic="machineTraffic" :statistics-notice="trafficStatus" :latest-revision="latestRevision" @changed="load" @tab="selectTab" />
         <ServerNodes v-else-if="activeTab === 'nodes'" :key="node.id" :refresh="nodeRefresh" :node="node" :unpublished="unpublished" @edit="openEditor" @saved="nodeSaved" @publish="revisionsPanel?.publishCurrent()" />
-        <ServerMonitoring v-else-if="activeTab === 'monitoring'" :key="node.id" :node="node" :live-node="displayNode" :now="now" />
         <ServerRevisions v-show="activeTab === 'revisions'" :key="node.id" ref="revisionsPanel" :node="node" :refresh="revisionRefresh" :active="activeTab === 'revisions'" :latest-revision="latestRevision" @changed="load" @published="published" />
         <ServerTuning v-if="activeTab === 'tuning' && !node.deletedAt" :key="node.id" :node="node" :is-owner="isOwner" @refresh-node="refreshNode" />
         <NodeEditorDrawer v-if="editorOpen && isOwner" :server-id="node.id" :inbound="editing" origin="server" @close="editorOpen = false" @saved="nodeSaved" />
@@ -58,14 +65,17 @@
   </div>
 </template>
 <script setup lang="ts">
+import { instantLoad } from '../../../app/instantLoad';
 import { invalidatesRead } from '../../../app/apiClient';
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 import { nodeAPI, type NodeView, type StateResetStatus } from '../api';
 import { getNodeMeta, loadNodeMeta } from '../nodeMeta';
+import { forgetInventory, recallNode, updateRemembered } from '../nodeSnapshots';
 import { useNodeRuntime } from '../useNodeRuntime';
 import { deploymentAPI, type Revision } from '../../system/deploymentApi';
 import { isOwner } from '../../../app/auth';
+import { showToast } from '../../../app/api';
 import { nodeStatusMatches } from '../../../app/nodeStatusEvents';
 import { useStatistics } from '../../../app/useStatistics';
 import ErrorState from '../../../components/ErrorState.vue';
@@ -74,7 +84,7 @@ import StatusBadge from '../../../components/StatusBadge.vue';
 import RelayCleanupBadge from '../components/RelayCleanupBadge.vue';
 import SourceAddressBadge from '../components/SourceAddressBadge.vue';
 import ConfirmDialog from '../../../components/ConfirmDialog.vue';
-import { serverStatus } from '../components/serverListModel';
+import { relativeHeartbeat, serverStatus } from '../components/serverListModel';
 import { describeHostListAlert, describeSourceIssue, hostListAlert, sourceAddressAlert } from '../sourceAddress';
 import { unhealthyCoreLabel } from '../coreSummary';
 import { detailState } from '../components/detail/serverDetailModel';
@@ -84,7 +94,6 @@ import type { Inbound } from '../../proxy/api';
 import { formatTime } from '../../../app/auth';
 import ServerOverview from '../components/detail/ServerOverview.vue';
 import ServerNodes from '../components/detail/ServerNodes.vue';
-import ServerMonitoring from '../components/detail/ServerMonitoring.vue';
 import ServerRevisions from '../components/detail/ServerRevisions.vue';
 import ServerTuning from '../components/detail/ServerTuning.vue';
 import ServerSettings from '../components/detail/ServerSettings.vue';
@@ -92,7 +101,11 @@ import ServerEnrollment from '../components/ServerEnrollment.vue';
 import ServerDeleteDialog from '../components/ServerDeleteDialog.vue';
 
 const route = useRoute(), router = useRouter();
-const node = ref<NodeView | null>(null), error = ref(''), loading = ref(false), warnings = ref<string[]>([]);
+// Opened from the list, the server it displayed is shown until load() replaces it.
+const remembered = recallNode(String(route.params.id || ''));
+const node = ref<NodeView | null>(remembered ?? null), confirmed = ref(!remembered);
+watch(node, value => { confirmed.value = true; if (value) updateRemembered(value); });
+const error = ref(''), loading = ref(false), warnings = ref<string[]>([]);
 const stateReset = ref<StateResetStatus | null>(null);
 const stateResetLabel = computed(() => ({ pending: '待执行', queued: '排队中', running: '清理中', success: '已完成', failed: '失败', blocked: '受阻' } as Record<string, string>)[stateReset.value?.state || ''] || stateReset.value?.state || '');
 const revisions = ref<Revision[]>([]), now = ref(Date.now());
@@ -120,6 +133,16 @@ function nodeSaved() {
 
 function published() {
   unpublished.value = false;
+}
+
+async function copyId() {
+  if (!node.value) return;
+  try {
+    await navigator.clipboard.writeText(node.value.id);
+    showToast('已复制服务器 ID');
+  } catch {
+    showToast('复制失败，请手动复制 ID', 'error');
+  }
 }
 
 const discardOpen = ref(false);
@@ -158,18 +181,42 @@ const meta = computed(() => node.value ? getNodeMeta(node.value.id) : {});
 const latestRevision = computed(() => revisions.value.length ? Math.max(...revisions.value.map(rev => rev.id)) : undefined);
 const tabs = computed(() => [
   { key: 'overview', label: '概况' },
-  { key: 'monitoring', label: '监控' },
   { key: 'nodes', label: '节点' },
   { key: 'revisions', label: '配置版本' },
   { key: 'tuning', label: '调优' },
   ...(isOwner.value ? [{ key: 'settings', label: '设置' }] : [])
 ]);
 
-const aliases: Record<string, string> = { testing: 'monitoring', config: 'revisions' };
+// Any other name, such as the former monitoring tab, opens 概况.
+const aliases: Record<string, string> = { config: 'revisions' };
 const activeTab = computed(() => {
   const raw = typeof route.query.tab === 'string' ? route.query.tab : '';
   const key = aliases[raw] || raw;
   return tabs.value.some(tab => tab.key === key) ? key : 'overview';
+});
+// Only 概况 may show remembered data; the other tabs edit what the panel has now.
+const awaiting = computed(() => !node.value || (!confirmed.value && activeTab.value !== 'overview'));
+// The first load shows the shape of the tab that is about to open.
+const skeleton = computed(() => {
+  switch (activeTab.value) {
+    case 'nodes': return [{ variant: 'table' as const, rows: 5, columns: 6 }];
+    case 'revisions': return [{ variant: 'timeline' as const, rows: 8, cardClass: 'panel-card p-5 pt-[113px] sm:pt-[70px]' }];
+    case 'tuning': return ['h-[324px] sm:h-[308px] xl:h-[188px]', 'h-[54px]', 'h-[54px]'].map(cardClass => ({ variant: 'cards' as const, rows: 1, gridClass: '', cardClass }));
+    case 'settings': return [
+      {
+        variant: 'cards' as const, rows: 3,
+        gridClass: '!gap-4 md:grid-cols-2 xl:grid-cols-3 [&>:nth-child(3)]:h-[344px] md:[&>:nth-child(3)]:col-span-2 md:[&>:nth-child(3)]:h-[352px] xl:[&>:nth-child(3)]:col-span-1 xl:[&>:nth-child(3)]:h-[576px]',
+        cardClass: 'h-[552px] md:h-[576px]'
+      },
+      { variant: 'cards' as const, rows: 1, gridClass: 'pt-0.5', cardClass: 'h-[77px] sm:h-[49px]' }
+    ];
+    default: return [
+      { variant: 'cards' as const, rows: 1, gridClass: '', cardClass: 'h-[934px] md:h-[498px] xl:h-[478px] 2xl:h-[250px]' },
+      { variant: 'cards' as const, rows: 1, gridClass: '', cardClass: 'h-[281px] sm:h-[169px] 2xl:h-[121px]' },
+      // The padding stands for the 监控 heading row.
+      { variant: 'cards' as const, rows: 1, gridClass: 'pt-[50px]', cardClass: 'h-[986px] lg:h-[510px]' }
+    ];
+  }
 });
 const { data: statistics, notice: statisticsNotice } = useStatistics(() => {
   const current = node.value;
@@ -193,6 +240,7 @@ const enrollment = ref<InstanceType<typeof ServerEnrollment>>();
 const deletion = ref<InstanceType<typeof ServerDeleteDialog>>();
 
 function deleted() {
+  forgetInventory();
   void router.push('/nodes');
 }
 
@@ -314,7 +362,7 @@ watch(() => route.params.id, () => {
 
 onMounted(() => {
   mounted = true;
-  void load();
+  void instantLoad(load);
   refreshTimer = setInterval(visibilityChanged, 60000);
   document.addEventListener('visibilitychange', visibilityChanged);
   timer = setInterval(() => {

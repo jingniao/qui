@@ -38,10 +38,10 @@ assert.match(bell, /import \{ isOwner \} from '\.\.\/app\/auth'/, 'NotificationB
 const events = read('app/events.ts');
 assert.match(events, /connection\.addEventListener\('notification',\s*\(\)\s*=>\s*window\.dispatchEvent\(new Event\('proxy-notification'\)\)\)/, 'events.ts must handle notification event');
 
-// 4. SettingsPage.vue has '通知' tab restricted to isOwner
+// 4. SettingsPage.vue has the 通知 card restricted to isOwner
 const settings = read('modules/system/pages/SettingsPage.vue');
-assert.match(settings, /通知/, 'SettingsPage must have a notification tab');
-assert.match(settings, /isOwner/, 'SettingsPage notification tab/panel must check isOwner');
+assert.match(settings, /通知/, 'SettingsPage must have a notification card');
+assert.match(settings, /isOwner/, 'SettingsPage notification card must check isOwner');
 
 // 5. NotificationSettings.vue doesn't echo botToken / url plaintext in table/list
 const notifSettings = read('modules/system/components/NotificationSettings.vue');
@@ -66,6 +66,8 @@ const formModule = await import('data:text/javascript;base64,' + Buffer.from(ts.
 const ref = value => ({value});
 const reactive = value => value;
 const onMounted = () => {};
+const computed = read => ({ get value() { return read(); } });
+const defineEmits = () => () => {};
 const showToast = () => {};
 const notificationsAPI = {saveChannel: async value => globalThis.__notificationCalls.push(JSON.parse(JSON.stringify(value))), channels: async () => []};
 `)).toString('base64'));

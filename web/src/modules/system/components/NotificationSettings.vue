@@ -1,42 +1,23 @@
 <template>
-  <div class="space-y-6">
+  <div class="divide-y divide-black/[0.08]">
     <!-- 1. Notification Rules Section -->
-    <section class="panel-card p-6 space-y-5">
+    <section class="space-y-4 px-6 py-5">
       <div class="flex flex-wrap justify-between items-center gap-3">
-        <div>
-          <h2 class="text-base font-semibold leading-normal">通知规则</h2>
-          <p class="text-xs text-gray-500 mt-1">配置监控指标的触发阈值、持续窗口与告警冷却间隔。</p>
-        </div>
-        <div class="flex items-center gap-2">
-          <button
-            class="ios-btn-secondary"
-            :disabled="rulesLoading || rulesSaving"
-            @click="loadRules"
-          >
-            刷新规则
-          </button>
-          <button
-            class="ios-btn-primary"
-            :disabled="rulesLoading || rulesSaving"
-            @click="saveRules"
-          >
-            {{ rulesSaving ? '保存中…' : '保存规则' }}
-          </button>
-        </div>
+        <h3 class="text-base font-semibold leading-normal">通知规则</h3>
+        <button v-if="rulesDirty || rulesSaving" type="button" class="ios-btn-primary" :disabled="rulesSaving" @click="saveRules">
+          {{ rulesSaving ? '保存中…' : '保存规则' }}
+        </button>
       </div>
 
-      <div v-if="rulesLoading && rules.length === 0" class="py-6 text-center text-xs text-ios-tertiary">
-        加载中…
-      </div>
-      <div v-else class="overflow-x-auto">
+      <div class="overflow-x-auto">
         <table class="w-full text-sm text-left border-collapse">
           <thead>
             <tr class="border-b border-black/[0.06] text-xs text-ios-tertiary">
-              <th class="py-2.5 px-3 font-medium">启用</th>
-              <th class="py-2.5 px-3 font-medium">规则类型</th>
-              <th class="py-2.5 px-3 font-medium">触发阈值</th>
-              <th class="py-2.5 px-3 font-medium">持续时间</th>
-              <th class="py-2.5 px-3 font-medium">告警冷却</th>
+              <th class="whitespace-nowrap py-2.5 px-3 font-medium">启用</th>
+              <th class="whitespace-nowrap py-2.5 px-3 font-medium">规则类型</th>
+              <th class="whitespace-nowrap py-2.5 px-3 font-medium">触发阈值</th>
+              <th class="whitespace-nowrap py-2.5 px-3 font-medium">持续时间</th>
+              <th class="whitespace-nowrap py-2.5 px-3 font-medium">告警冷却</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-black/[0.04]">
@@ -62,7 +43,7 @@
                     min="1"
                     max="100"
                     v-model.number="rule.threshold"
-                    class="form-input-base w-20 py-1 text-xs"
+                    class="form-input-base min-w-0 !w-20 py-1 text-xs"
                   />
                   <span class="text-xs text-ios-tertiary">%</span>
                 </div>
@@ -76,9 +57,9 @@
                     min="0"
                     max="1440"
                     v-model.number="rule.durationMinutes"
-                    class="form-input-base w-20 py-1 text-xs"
+                    class="form-input-base min-w-0 !w-20 py-1 text-xs"
                   />
-                  <span class="text-xs text-ios-tertiary">分钟</span>
+                  <span class="whitespace-nowrap text-xs text-ios-tertiary">分钟</span>
                 </div>
                 <span v-else class="text-xs text-ios-tertiary">&mdash;</span>
               </td>
@@ -91,9 +72,9 @@
                     min="0"
                     max="1440"
                     v-model.number="rule.cooldownMinutes"
-                    class="form-input-base w-20 py-1 text-xs"
+                    class="form-input-base min-w-0 !w-20 py-1 text-xs"
                   />
-                  <span class="text-xs text-ios-tertiary">分钟</span>
+                  <span class="whitespace-nowrap text-xs text-ios-tertiary">分钟</span>
                 </div>
               </td>
             </tr>
@@ -103,12 +84,9 @@
     </section>
 
     <!-- 2. Notification Channels Section -->
-    <section class="panel-card p-6 space-y-5">
+    <section class="space-y-4 px-6 py-5">
       <div class="flex flex-wrap justify-between items-center gap-3">
-        <div>
-          <h2 class="text-base font-semibold leading-normal">通知渠道</h2>
-          <p class="text-xs text-gray-500 mt-1">配置将告警与通知外发至外部平台（如 Telegram Bot 或自定义 Webhook）。</p>
-        </div>
+        <h3 class="text-base font-semibold leading-normal">通知渠道</h3>
         <button
           type="button"
           class="ios-btn-primary"
@@ -118,22 +96,19 @@
         </button>
       </div>
 
-      <div v-if="channelsLoading && channels.length === 0" class="py-6 text-center text-xs text-ios-tertiary">
-        加载中…
-      </div>
-      <div v-else-if="channels.length === 0" class="py-8 text-center text-xs text-ios-tertiary border border-dashed border-black/[0.08] rounded-xl">
+      <div v-if="channels.length === 0" class="py-8 text-center text-xs text-ios-tertiary border border-dashed border-black/[0.08] rounded-xl">
         暂未配置任何通知渠道。添加渠道后，产生的告警与通知将自动推送。
       </div>
       <div v-else class="overflow-x-auto">
         <table class="w-full text-sm text-left border-collapse">
           <thead>
             <tr class="border-b border-black/[0.06] text-xs text-ios-tertiary">
-              <th class="py-2.5 px-3 font-medium">启用</th>
-              <th class="py-2.5 px-3 font-medium">渠道名称</th>
-              <th class="py-2.5 px-3 font-medium">类型</th>
-              <th class="py-2.5 px-3 font-medium">密钥/地址摘要</th>
-              <th class="py-2.5 px-3 font-medium">最近投递状态</th>
-              <th class="py-2.5 px-3 font-medium text-right">操作</th>
+              <th class="whitespace-nowrap py-2.5 px-3 font-medium">启用</th>
+              <th class="whitespace-nowrap py-2.5 px-3 font-medium">渠道名称</th>
+              <th class="whitespace-nowrap py-2.5 px-3 font-medium">类型</th>
+              <th class="whitespace-nowrap py-2.5 px-3 font-medium">密钥/地址摘要</th>
+              <th class="whitespace-nowrap py-2.5 px-3 font-medium">最近投递状态</th>
+              <th class="whitespace-nowrap py-2.5 px-3 font-medium text-right">操作</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-black/[0.04]">
@@ -150,7 +125,7 @@
                 {{ ch.name }}
               </td>
               <td class="py-3 px-3">
-                <span class="px-2 py-0.5 text-xs rounded-full bg-black/[0.05] font-medium text-ios-secondary">
+                <span class="text-xs text-ios-secondary">
                   {{ ch.kind === 'telegram' ? 'Telegram' : webhookFormats[ch.format || 'generic'].label }}
                 </span>
               </td>
@@ -327,7 +302,7 @@
 
 <script setup lang="ts">
 import { formatTime as panelTime } from '../../../app/time';
-import { ref, reactive, onMounted } from 'vue';
+import { computed, ref, reactive, onMounted } from 'vue';
 import { showToast } from '../../../app/api';
 import AppDialog from '../../../components/AppDialog.vue';
 import {
@@ -340,7 +315,8 @@ import {
 
 // 1. Rules Logic
 const rules = ref<NotificationRule[]>([]);
-const rulesLoading = ref(false);
+const savedRules = ref('');
+const rulesDirty = computed(() => JSON.stringify(rules.value) !== savedRules.value);
 const rulesSaving = ref(false);
 
 function ruleKindLabel(kind: string): string {
@@ -377,14 +353,14 @@ function hasDuration(kind: string): boolean {
   return ['node_offline', 'cpu', 'memory', 'disk'].includes(kind);
 }
 
+// Tells the settings drawer that both reads have answered or failed.
+const emit = defineEmits<{ (e: 'settled'): void }>();
 async function loadRules() {
   try {
-    rulesLoading.value = true;
     rules.value = await notificationsAPI.rules();
+    savedRules.value = JSON.stringify(rules.value);
   } catch (e) {
     showToast((e as Error).message, 'error');
-  } finally {
-    rulesLoading.value = false;
   }
 }
 
@@ -402,6 +378,7 @@ async function saveRules() {
       }
     }
     await notificationsAPI.saveRules(rules.value);
+    savedRules.value = JSON.stringify(rules.value);
     showToast('通知规则已保存');
   } catch (e) {
     showToast((e as Error).message, 'error');
@@ -412,7 +389,6 @@ async function saveRules() {
 
 // 2. Channels Logic
 const channels = ref<NotificationChannel[]>([]);
-const channelsLoading = ref(false);
 const testingChannelId = ref<string | null>(null);
 
 const channelModalOpen = ref(false);
@@ -466,12 +442,9 @@ function formatTimestamp(value?: string): string {
 
 async function loadChannels() {
   try {
-    channelsLoading.value = true;
     channels.value = await notificationsAPI.channels();
   } catch (e) {
     showToast((e as Error).message, 'error');
-  } finally {
-    channelsLoading.value = false;
   }
 }
 
@@ -611,8 +584,5 @@ async function deleteChannel(ch: NotificationChannel) {
   }
 }
 
-onMounted(() => {
-  loadRules();
-  loadChannels();
-});
+onMounted(() => { void Promise.all([loadRules(), loadChannels()]).finally(() => emit('settled')); });
 </script>

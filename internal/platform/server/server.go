@@ -592,6 +592,7 @@ func newServer(c config.Panel, database *sql.DB, files fs.FS, logger *slog.Logge
 			handler = readtiming.Middleware(handler, logger)
 		}
 	}
+	handler = compressJSON(handler)
 	s.HTTP = &http.Server{Addr: c.HTTPAddress, Handler: s.admission.wrap(securityHeaders(handler, !c.Development)), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
 	if !c.Development {
 		s.HTTP.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS13}
